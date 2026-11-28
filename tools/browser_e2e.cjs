@@ -25,6 +25,7 @@ function fail(message) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(30000);
   const steps = [];
+  let delayJobStatus = false;
   const shot = async (name) => {
     if (ART) { try { await page.screenshot({ path: ART + '/' + name + '.png', fullPage: true }); } catch (e) {} }
     steps.push(name);
@@ -39,20 +40,32 @@ function fail(message) {
         page.locator('button[type=submit], input[type=submit]').first().click()
       ]);
     }
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.clearBrowserCache');
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+    await page.route('**/ubus/**', async (route) => {
+      if (delayJobStatus && (route.request().postData() || '').includes('job_status')) await new Promise((r) => setTimeout(r, 12000));
+      await route.continue();
+    });
     await page.goto(BASE + '/cgi-bin/luci/admin/services/blockcheckw', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(2500);
     const check = page.locator('button').filter({ hasText: 'Проверить доступность' }).first();
     await check.waitFor({ state: 'visible', timeout: 30000 });
+    const srcInfo = await page.evaluate(async () => { const t = await (await fetch('/luci-static/resources/view/blockcheckw/main.js')).text(); return { len: t.length, cancel: t.includes('showLongJobCancel'), jobStop: t.includes('job_stop') }; });
+    console.log('SOURCE ' + JSON.stringify(srcInfo));
+    await page.evaluate(() => { window.__app = []; const orig = document.body.appendChild.bind(document.body); document.body.appendChild = function(n) { try { window.__app.push((n.textContent || '').trim().slice(0, 80)); } catch (e) {} return orig(n); }; });
     await shot('01-page');
+    delayJobStatus = true;
     await check.click();
-    // Keep the cancellable window deterministic even if a short `test` finishes
-    // before the UI polls it: delay only job_status RPCs.
-    await page.route('**/ubus/**', async (route) => {
-      const body = route.request().postData() || '';
-      if (body.includes('job_status')) await new Promise((r) => setTimeout(r, 8000));
-      await route.continue();
-    });
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(3000);
+    const dbg = await page.evaluate(() => ({
+      buttons: Array.from(document.querySelectorAll('button')).map((b) => (b.textContent || '').trim()).filter(Boolean).slice(-25),
+      modal: Array.from(document.querySelectorAll('.cbi-modal, .modal')).map((m) => (m.textContent || '').trim().slice(-300)).slice(-2),
+      body: (document.body.innerText || '').slice(-500)
+    }));
+    dbg.appended = await page.evaluate(() => window.__app || []);
+    console.log('DEBUG_AFTER_CLICK ' + JSON.stringify(dbg));
     const cancel = page.locator('button').filter({ hasText: 'Отменить' }).first();
     await cancel.waitFor({ state: 'attached', timeout: 45000 });
     await shot('02-running');
@@ -62,6 +75,27 @@ function fail(message) {
     if (await page.getByText('Служба не готова к работе', { exact: false }).count()) {
       fail('repair banner appeared after cancellation');
     }
+    delayJobStatus = false;
+    // Speedtest: real limited HTTP sample must produce a result modal.
+    await page.locator('button').filter({ hasText: 'Замер скорости' }).first().click();
+    await page.getByText('Измеренная скорость', { exact: false }).first().waitFor({ state: 'visible', timeout: 90000 });
+    await shot('05-speedtest');
+    await page.locator('button').filter({ hasText: 'Закрыть' }).last().click();
+    await page.waitForTimeout(500);
+    // Diagnostics: cancel selftest in the modal; delayed job_status keeps the
+    // cancel window deterministic.
+    delayJobStatus = true;
+    await page.locator('button').filter({ hasText: 'Диагностика' }).first().click();
+    await page.getByText('Диагностика службы', { exact: false }).first().waitFor({ state: 'visible', timeout: 30000 });
+    await page.waitForTimeout(1000);
+    const diagCancel = page.locator('button').filter({ hasText: 'Отменить' }).first();
+    await diagCancel.waitFor({ state: 'attached', timeout: 30000 });
+    await diagCancel.click({ force: true });
+    await page.getByText('Проверка отменена', { exact: true }).first().waitFor({ state: 'visible', timeout: 30000 });
+    await shot('06-diagnostics');
+    await page.locator('button').filter({ hasText: 'Закрыть' }).last().click();
+    delayJobStatus = false;
+    await page.waitForTimeout(500);
     // Mobile viewport smoke: key action must stay reachable and page must not
     // overflow horizontally (LuCI sidebar is expected to collapse).
     await page.setViewportSize({ width: 390, height: 844 });

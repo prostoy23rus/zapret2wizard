@@ -299,6 +299,8 @@ apk/ipk/SDK удаляет stale `bcw_service.removing`/`stopped` перед res
 | Уведомление «Проверка отменена», без красного баннера | PASS |
 | После отмены helper-процессов нет, служба running, test optimal | PASS |
 | Mobile viewport 390×844, overflow 0 | PASS |
+| Speedtest result modal | PASS |
+| Diagnostics selftest cancel | PASS |
 
 Скрипт: [tools/browser_e2e.cjs](tools/browser_e2e.cjs), инструкция: [docs/BROWSER-E2E.md](docs/BROWSER-E2E.md).
 CI не запускает: требуется живой роутер и браузер.
