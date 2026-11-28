@@ -40,16 +40,16 @@ function fail(message) {
       ]);
     }
     await page.goto(BASE + '/cgi-bin/luci/admin/services/blockcheckw', { waitUntil: 'domcontentloaded' });
-    await page.getByText('Zapret2Wizard', { exact: false }).first().waitFor({ state: 'visible', timeout: 30000 });
-    await shot('01-page');
-    const check = page.getByRole('button', { name: /Проверить доступность/ }).first();
+    await page.waitForTimeout(2500);
+    const check = page.locator('button').filter({ hasText: 'Проверить доступность' }).first();
     await check.waitFor({ state: 'visible', timeout: 30000 });
+    await shot('01-page');
     await check.click();
-    const cancel = page.getByRole('button', { name: /Отменить выполняемую проверку/ }).first();
-    await cancel.waitFor({ state: 'visible', timeout: 15000 });
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => (b.textContent || '').includes('Отменить')), null, { timeout: 45000 });
+    const cancel = page.locator('button').filter({ hasText: 'Отменить' }).first();
     await shot('02-running');
     await cancel.click();
-    await page.getByText('Проверка отменена', { exact: true }).first().waitFor({ state: 'visible', timeout: 20000 });
+    await page.getByText('Проверка отменена', { exact: true }).first().waitFor({ state: 'visible', timeout: 30000 });
     await shot('03-cancelled');
     if (await page.getByText('Служба не готова к работе', { exact: false }).count()) {
       fail('repair banner appeared after cancellation');

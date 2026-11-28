@@ -92,9 +92,9 @@ function showLongJobCancel(name, args, onStop) {
 		if (btn.disabled) return;
 		btn.disabled = true;
 		btn.textContent = '⏹ Отмена…';
-		fs.exec(HELPER_BIN, ['job_stop', '--name', name]).then(function() {
-			onStop();
-		}).catch(function() {
+		// Set the flag before RPC: the status poll can observe the kill first.
+		onStop();
+		fs.exec(HELPER_BIN, ['job_stop', '--name', name]).catch(function() {
 			btn.disabled = false;
 			btn.textContent = '⏹ Отменить ' + title;
 			ui.addNotification(null, E('p', {}, 'Не удалось отменить проверку'), 'warning');
