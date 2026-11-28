@@ -1,0 +1,55 @@
+name: E2E aarch64
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag, e.g. v0.39.1"
+        required: true
+        default: "v0.39.1"
+
+permissions:
+  contents: read
+
+jobs:
+  aarch64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y zstd qemu-user unzip
+      - name: Build cortex-a53 rootfs (ImageBuilder)
+        run: |
+          set -eux
+          export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          curl -LfsS -o ib.tar.zst \
+            https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/filogic/openwrt-imagebuilder-25.12.6-mediatek-filogic.Linux-x86_64.tar.zst
+          mkdir -p ib && cd ib
+          zstd -dc ../ib.tar.zst | tar -xf -
+          cd openwrt-imagebuilder-*
+          mkdir -p tmp && export TMPDIR=$PWD/tmp
+          make image PROFILE=abt_asr3000
+          ROOT=$PWD/build_dir/target-aarch64_cortex-a53_musl/root-mediatek
+          test -d "$ROOT"
+          echo "ROOT=$ROOT" >> $GITHUB_ENV
+      - name: Download aarch64 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eux
+          URL=$(curl -LfsS -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(a["browser_download_url"] for a in d["assets"] if a["name"].endswith("aarch64_cortex-a53.apk")))')
+          VER=${VERSION#v}
+          echo "$VER" > /tmp/ver
+          curl -LfsS -o /tmp/pkg.apk "$URL"
+      - name: Clean install + upgrade + uninstall
+        run: |
+          set -eux
+          sudo python3 tools/e2e_clean_install.py \
+            --rootfs-dir "$ROOT" \
+            --qemu qemu-aarch64 \
+            --pkg /tmp/pkg.apk \
+            --expect-version "$(cat /tmp/ver)"
