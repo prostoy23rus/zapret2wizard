@@ -231,3 +231,20 @@ opkg-индекс (`feed/opkg/<arch>/Packages`) и apk-индекс (`feed/apk/<
 | Freeze/правило /24 | покрыто офлайн-тестами `tools/test_dead_clusters.py` (9 тестов) |
 
 Граница: эффект «видео с первого раза» проверяется на линии с SYN-drop (AS21017); на РТК мёртвых IP не обнаружено, поэтому RST-правило не активно. Управление: LuCI-карточка или `dead_clusters_toggle 1/0`.
+
+## P0.1: единый job-фреймворк (0.39.1, live + CI)
+
+| Проверка | Результат |
+|---|---|
+| `job_start/job_status` на роутере | `test preset_youtube`: start 0 мс, завершение 38 с, `code=0`, результат `optimal` |
+| UI-путь | `test`/`selftest` запускаются через `job_*` и опрос статуса — без 30-с RPC-таймаута |
+| Офлайн-тесты | `tools/test_job_framework.py`: завершение, nonzero, busy, timeout=124 |
+
+## P0.3: E2E clean install (первый срез, 0.39.1)
+
+| Матрица | Результат |
+|---|---|
+| OpenWrt 25.12.6, x86_64, apk | clean install 0.38.8, upgrade 0.38.7→0.38.8, uninstall без остатков — PASS |
+| CI на тег | шаг E2E в `build.yml` прошёл на v0.39.1; релиз/feed собраны |
+
+Ограничение: пока одна ячейка матрицы. Следующие: opkg/24.10, aarch64 через QEMU, реальные роутеры (armv7/aarch64), предупреждения/миграции конфигов.
