@@ -45,6 +45,13 @@ function fail(message) {
     await check.waitFor({ state: 'visible', timeout: 30000 });
     await shot('01-page');
     await check.click();
+    // Keep the cancellable window deterministic even if a short `test` finishes
+    // before the UI polls it: delay only job_status RPCs.
+    await page.route('**/ubus/**', async (route) => {
+      const body = route.request().postData() || '';
+      if (body.includes('job_status')) await new Promise((r) => setTimeout(r, 8000));
+      await route.continue();
+    });
     await page.waitForTimeout(1000);
     const cancel = page.locator('button').filter({ hasText: 'Отменить' }).first();
     await cancel.waitFor({ state: 'attached', timeout: 45000 });
@@ -55,7 +62,17 @@ function fail(message) {
     if (await page.getByText('Служба не готова к работе', { exact: false }).count()) {
       fail('repair banner appeared after cancellation');
     }
-    console.log(JSON.stringify({ ok: true, steps }));
+    // Mobile viewport smoke: key action must stay reachable and page must not
+    // overflow horizontally (LuCI sidebar is expected to collapse).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(2000);
+    const mobileCheck = page.locator('button').filter({ hasText: 'Проверить доступность' }).first();
+    await mobileCheck.waitFor({ state: 'visible', timeout: 30000 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    await shot('04-mobile');
+    if (overflow > 2) fail('horizontal overflow on mobile: ' + overflow + 'px');
+    console.log(JSON.stringify({ ok: true, steps, mobileOverflowPx: overflow }));
   } catch (e) {
     await shot('99-failure').catch(() => {});
     console.error('BROWSER_E2E_FAIL: ' + (e && e.stack ? e.stack.split('\n').slice(0, 8).join('\n') : String(e)));

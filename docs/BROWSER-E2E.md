@@ -34,8 +34,10 @@ node tools/browser_e2e.cjs
 - запуск `test` через кнопку;
 - кнопка «Отменить проверку» и `job_stop`;
 - уведомление «Проверка отменена»;
-- отсутствие «Служба не готова к работе» после отмены.
+- отсутствие «Служба не готова к работе» после отмены;
+- mobile viewport 390×844: ключевая кнопка доступна, горизонтальный overflow = 0.
 
 Проверено на OpenWrt 25.12.6 / aarch64 / Chrome headless: PASS.
 После отмены helper-процессов нет, служба running, `test preset_youtube` = optimal.
+Последний прогон: `mobileOverflowPx: 0`, steps `01-page, 02-running, 03-cancelled, 04-mobile`.
 
