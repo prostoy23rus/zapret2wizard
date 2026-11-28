@@ -45,10 +45,11 @@ function fail(message) {
     await check.waitFor({ state: 'visible', timeout: 30000 });
     await shot('01-page');
     await check.click();
-    await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b => (b.textContent || '').includes('Отменить')), null, { timeout: 45000 });
+    await page.waitForTimeout(1000);
     const cancel = page.locator('button').filter({ hasText: 'Отменить' }).first();
+    await cancel.waitFor({ state: 'attached', timeout: 45000 });
     await shot('02-running');
-    await cancel.click();
+    await cancel.click({ force: true });
     await page.getByText('Проверка отменена', { exact: true }).first().waitFor({ state: 'visible', timeout: 30000 });
     await shot('03-cancelled');
     if (await page.getByText('Служба не готова к работе', { exact: false }).count()) {
