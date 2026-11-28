@@ -50,6 +50,8 @@ EOF
 cat > "$CTRL/postinst" <<'EOF'
 #!/bin/sh
 [ -n "$IPKG_INSTROOT" ] && exit 0
+# Clean uninstall/reinstall: pre-deinstall left a fail-closed marker.
+rm -f /var/run/bcw_service.removing /var/run/bcw_service.stopped 2>/dev/null || true
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache* 2>/dev/null || true
 # busybox без timeout: перезапуск в фоне, но с закрытыми унаследованными fd —
 # иначе ребёнок держит блокировку opkg и следующая установка не возьмёт lock.

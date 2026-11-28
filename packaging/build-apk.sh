@@ -61,6 +61,9 @@ echo "/etc/config/zapret2wizard" > "$PAYLOAD/lib/apk/packages/$PKGNAME.conffiles
 
 cat > "$WORK/post-install" <<'EOF'
 #!/bin/sh
+# Clean uninstall/reinstall: pre-deinstall left a fail-closed marker and the
+# service was previously stopped. A package install is an explicit start.
+rm -f /var/run/bcw_service.removing /var/run/bcw_service.stopped 2>/dev/null || true
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache* 2>/dev/null || true
 ( /etc/init.d/rpcd restart >/dev/null 2>&1 </dev/null & )
 ( /etc/init.d/uhttpd restart >/dev/null 2>&1 </dev/null & )

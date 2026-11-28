@@ -5,7 +5,7 @@ LUCI_DEPENDS:=+luci-base +luci-compat +curl +coreutils-timeout +nftables +ca-bun
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-blockcheckw
-PKG_VERSION:=0.40.0
+PKG_VERSION:=0.40.1
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 
@@ -19,6 +19,14 @@ if [ "$$1" = upgrade ]; then
 else
     bcw_lifecycle_prepare_remove || exit 1
 fi
+exit 0
+endef
+
+define Package/luci-app-blockcheckw/postinst
+#!/bin/sh
+[ -n "$IPKG_INSTROOT" ] && exit 0
+# A package install is an explicit start; clear fail-closed removal markers.
+rm -f /var/run/bcw_service.removing /var/run/bcw_service.stopped 2>/dev/null || true
 exit 0
 endef
 

@@ -1,9 +1,9 @@
 {
-  "version": "0.40.0",
+  "version": "0.40.1",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0.1: «Замер скорости» переведён на job_start/job_status (120с), больше не упирается в 30-с RPC-таймаут"
+    "fix(pkg): clean reinstall after uninstall clears BCW service removing/stopped markers so post-install starts nfqws2"
   ]
 }

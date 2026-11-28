@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.40.1] (2026-11-29)
+
+### fix(pkg): clean reinstall после uninstall не поднимал службу
+
+- `pre-deinstall` создаёт fail-closed маркер `/var/run/bcw_service.removing`
+  и останавливает службу. После удаления пакета маркер никто не убирает;
+  повторная установка выполняла post-install restart, но init отказывался
+  стартовать → `active with no instances`, 0 nfqws2, test degraded.
+- post-install/postinst (apk, ipk, SDK) теперь удаляют stale
+  `bcw_service.removing`/`bcw_service.stopped` перед restart: установка пакета
+  — это явный старт службы.
+- Live-проверка: clean uninstall → install 0.40.1 → nfqws2 запущены, test optimal.
+
+
+
 ## [0.40.0] (2026-11-29)
 
 ### P0.1: «Замер скорости» через job-фреймворк
