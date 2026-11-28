@@ -258,7 +258,8 @@ jobs:
           sudo python3 tools/e2e_clean_install.py \
             --rootfs-url "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-25.12.6-x86-64-rootfs.tar.gz" \
             --pkg "$PKG" \
-            --expect-version "$VER"
+            --expect-version "$VER" \
+            --failure-test
 
       - name: E2E clean install (OpenWrt 24.10 x86_64 opkg)
         run: |

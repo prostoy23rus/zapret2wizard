@@ -66,4 +66,5 @@ jobs:
             --rootfs-dir "$ROOT" \
             --qemu ${{ matrix.qemu }} \
             --pkg /tmp/pkg.apk \
-            --expect-version "$(cat /tmp/ver)"
+            --expect-version "$(cat /tmp/ver)" \
+            --failure-test

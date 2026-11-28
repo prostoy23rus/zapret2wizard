@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--expect-version", required=True)
     ap.add_argument("--workdir", default="")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--config-sentinel", default="", help="append this uci line after prev install; must survive upgrade")
+    ap.add_argument("--failure-test", action="store_true", help="corrupt current package, expect rejection and intact install")
     args = ap.parse_args()
 
     manager = detect_manager(args.pkg, args.pkg_manager)
@@ -150,12 +152,40 @@ def main():
             if args.prev_version:
                 verify(args.prev_version)
 
+        if args.config_sentinel:
+            cfg = root / "etc/config/zapret2wizard"
+            if not cfg.exists():
+                raise SystemExit("config file missing before migration test")
+            with cfg.open("a", encoding="utf-8") as fh:
+                fh.write(chr(10) + "# e2e config sentinel" + chr(10) + args.config_sentinel + chr(10))
+            print("config sentinel written")
+
         if manager == "apk":
             mgr("add", "--no-scripts", args.pkg)
         else:
             mgr("install", args.pkg)
         version = verify(args.expect_version)
         print("clean install OK")
+
+        if args.config_sentinel:
+            cfg = root / "etc/config/zapret2wizard"
+            if not cfg.exists() or args.config_sentinel not in cfg.read_text(encoding="utf-8"):
+                raise SystemExit("config sentinel lost after upgrade")
+            print("config migration OK")
+
+        if args.failure_test:
+            bad = work / ("corrupt" + (".apk" if manager == "apk" else ".ipk"))
+            bad.write_bytes(b"BCW-E2E-CORRUPT-PACKAGE\n")
+            if manager == "apk":
+                p = mgr("add", "--no-scripts", "--force-reinstall", str(bad), check=False)
+            else:
+                p = mgr("install", "--force-reinstall", str(bad), check=False)
+            if p.returncode == 0:
+                raise SystemExit("corrupt package unexpectedly installed")
+            verify(args.expect_version)
+            if not (root / "usr/bin/blockcheckw-helper").exists():
+                raise SystemExit("helper lost after rejected corrupt package")
+            print("corrupt package rejected; previous install intact")
 
         if manager == "apk":
             mgr("del", "--no-scripts", pkg_name)

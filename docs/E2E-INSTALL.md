@@ -53,7 +53,7 @@ python3 tools/e2e_clean_install.py \
 ### armv7 (ImageBuilder `mediatek/mt7629`)
 пробелами (`Program Files/Common Files`) ломают `find -execdir` в OpenWrt.
 
-## Ограничения
+## Миграция конфига и битый пакет
 
 - Это проверка **пакетного слоя**, не runtime: нет procd/kernel/nftables.
 - Для apk используется `--no-scripts`; для opkg скрипты выполняются в offline-root.
