@@ -247,12 +247,13 @@ opkg-индекс (`feed/opkg/<arch>/Packages`) и apk-индекс (`feed/apk/<
 | OpenWrt 25.12.6, x86_64, apk | clean install 0.39.1, upgrade 0.38.7→0.38.8 (проверено ранее), uninstall без остатков — PASS |
 | OpenWrt 24.10.5, x86_64, opkg | clean install 0.39.1 + зависимости, remove без остатков — PASS |
 | OpenWrt 25.12.6, aarch64_cortex-a53, apk | ImageBuilder rootfs + QEMU: install 0.38.8 → upgrade 0.39.1 → uninstall — PASS |
+| OpenWrt 25.12.6, arm_cortex-a7, apk | BLOCKED: официальный `armsr/armv7` rootfs — `arm_cortex-a15_neon-vfpv4`; нужен ImageBuilder target с arm_cortex-a7 |
 | CI | шаги E2E apk и opkg в `build.yml`; workflow на main (`b528034`) — success |
-| Повторяемость | [docs/E2E-INSTALL.md](E2E-INSTALL.md): ImageBuilder/QEMU команды, cache rootfs |
+| Повторяемость | [docs/E2E-INSTALL.md](docs/E2E-INSTALL.md): ImageBuilder/QEMU команды, cache rootfs |
 
 Ограничения и следующее:
 - aarch64: закрыто через ImageBuilder `mediatek/filogic` (cortex-a53) + QEMU; rootfs собирается локально, в CI пока не кэшируется.
-- armv7: аналогично нужен подходящий rootfs/железо.
+- armv7: `armsr/armv7` — `arm_cortex-a15_neon-vfpv4`, пакет — `arm_cortex-a7`; нужен target-specific ImageBuilder rootfs или железо.
 - Реальный роутер: обновление 0.38.8→0.39.1 через подписанный feed проверено live; clean-install на production-роутере пока не выполняем.
 
 ## P0.1: единый job-фреймворк (0.39.1, live + CI)
