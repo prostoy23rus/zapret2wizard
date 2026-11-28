@@ -241,9 +241,10 @@ opkg-индекс (`feed/opkg/<arch>/Packages`) и apk-индекс (`feed/apk/<
 | youtube_audit | job завершился за 10 с, `code=0`, score 4/4 |
 | fix_ytapi --deep | job завершился за 3 с, `code=0`, success=true |
 | service after jobs | running, 3 nfqws2, test optimal |
+| Отмена long-job (`job_stop`) | selftest отменён через 3 с: `stopped:true`, процессов-сирот нет, служба running, test optimal |
 | UI-путь | `test`/`selftest` запускаются через `job_*` и опрос статуса — без 30-с RPC-таймаута |
 | Офлайн-тесты | `tools/test_job_framework.py`: завершение, nonzero, busy, timeout=124 |
-| Версия | 0.41.0: test/selftest/speedtest/youtube_audit/fix_ytapi/install_engine/strategy_compare через job |
+| Версия | 0.42.0: те же операции через job + кнопка «Отменить проверку»; job_stop гасит process group/дерево |
 
 ## P0.3: E2E clean install (0.40.1)
 
