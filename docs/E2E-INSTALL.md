@@ -11,6 +11,7 @@ OpenWrt rootfs без chroot и без роутера. Проверяются la
 | 25.12.6 | x86_64 | apk | PASS (clean install, upgrade, uninstall) |
 | 24.10.5 | x86_64 | opkg | PASS (clean install, uninstall) |
 | 25.12.6 | aarch64_cortex-a53 | apk | PASS под QEMU (ImageBuilder rootfs) |
+| 25.12.6 | arm_cortex-a7 | apk | PASS под QEMU (ImageBuilder `mediatek/mt7629`) |
 
 ## x86_64: apk / opkg
 
@@ -49,7 +50,7 @@ python3 tools/e2e_clean_install.py \
   --prev-version 0.38.8 --expect-version 0.39.1
 ```
 
-Примечание: ImageBuilder запускается с очищенным `PATH` — Windows-пути с
+### armv7 (ImageBuilder `mediatek/mt7629`)
 пробелами (`Program Files/Common Files`) ломают `find -execdir` в OpenWrt.
 
 ## Ограничения
