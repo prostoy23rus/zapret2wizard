@@ -1,11 +1,9 @@
 {
-  "version": "0.39.0",
+  "version": "0.39.1",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0.1: единый job_start/job_status/job_stop в helper; UI test/selftest переведены на него (без *_bg дублей)",
-    "P0.3: E2E clean-install/update/uninstall в официальном OpenWrt 25.12 x86_64 rootfs (apk), шаг в CI на тег",
-    "тест job-фреймворка в CI; apt-подобные long-RPC больше не упираются в 30с-таймаут"
+    "fix(CI): E2E clean-install step YAML (no heredoc inside run block); workflow valid"
   ]
 }
