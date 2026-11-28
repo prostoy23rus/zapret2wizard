@@ -238,9 +238,12 @@ opkg-индекс (`feed/opkg/<arch>/Packages`) и apk-индекс (`feed/apk/<
 |---|---|
 | `job_start/job_status` на роутере | `test preset_youtube`: start 0 мс, завершение 38 с, `code=0`, результат `optimal` |
 | Speedtest UI | `speedtest preset_youtube`: job завершился за 5 с, `code=0`, JSON с `http_code=200` |
+| youtube_audit | job завершился за 10 с, `code=0`, score 4/4 |
+| fix_ytapi --deep | job завершился за 3 с, `code=0`, success=true |
+| service after jobs | running, 3 nfqws2, test optimal |
 | UI-путь | `test`/`selftest` запускаются через `job_*` и опрос статуса — без 30-с RPC-таймаута |
 | Офлайн-тесты | `tools/test_job_framework.py`: завершение, nonzero, busy, timeout=124 |
-| Версия | 0.40.0: test/selftest/speedtest через общий job-фреймворк |
+| Версия | 0.41.0: test/selftest/speedtest/youtube_audit/fix_ytapi/install_engine/strategy_compare через job |
 
 ## P0.3: E2E clean install (0.40.1)
 
