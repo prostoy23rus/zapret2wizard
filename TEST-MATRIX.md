@@ -242,21 +242,29 @@ opkg-индекс (`feed/opkg/<arch>/Packages`) и apk-индекс (`feed/apk/<
 | Офлайн-тесты | `tools/test_job_framework.py`: завершение, nonzero, busy, timeout=124 |
 | Версия | 0.40.0: test/selftest/speedtest через общий job-фреймворк |
 
-## P0.3: E2E clean install (0.39.1)
+## P0.3: E2E clean install (0.40.1)
 
 | Матрица | Результат |
 |---|---|
-| OpenWrt 25.12.6, x86_64, apk | clean install 0.39.1, upgrade 0.38.7→0.38.8 (проверено ранее), uninstall без остатков — PASS |
-| OpenWrt 24.10.5, x86_64, opkg | clean install 0.39.1 + зависимости, remove без остатков — PASS |
-| OpenWrt 25.12.6, aarch64_cortex-a53, apk | ImageBuilder rootfs + QEMU: install 0.38.8 → upgrade 0.39.1 → uninstall — PASS |
+| OpenWrt 25.12.6, x86_64, apk | clean install 0.39.1, upgrade с 0.38.8, uninstall — PASS |
+| OpenWrt 24.10.5, x86_64, opkg | clean install 0.39.1 + зависимости, remove — PASS |
+| OpenWrt 25.12.6, aarch64_cortex-a53, apk | ImageBuilder + QEMU: install 0.38.8 → upgrade 0.39.1 → uninstall — PASS |
 | OpenWrt 25.12.6, arm_cortex-a7, apk | ImageBuilder `mediatek/mt7629` + QEMU: install 0.38.8 → upgrade 0.39.1 → uninstall — PASS |
-| CI | x86 apk/opkg — шаги `build.yml`; aarch64 + armv7 — `workflow_dispatch` `e2e-foreign.yml`, оба job success |
-| Повторяемость | [docs/E2E-INSTALL.md](docs/E2E-INSTALL.md): ImageBuilder/QEMU команды, cache rootfs |
+| **Реальный роутер**, aarch64, apk | `apk del 0.40.1` → `apk add` из signed feed: marker after del → absent after install, 3 nfqws2, nft table, test optimal — PASS |
 
-Ограничения и следующее:
-- aarch64: закрыто через ImageBuilder `mediatek/filogic` (cortex-a53) + QEMU; rootfs собирается на каждый запуск CI (без кэша).
-- armv7: закрыто через ImageBuilder `mediatek/mt7629` (arm_cortex-a7) + QEMU; в CI workflow генерирует rootfs на каждый запуск.
-- Реальный роутер: обновление 0.38.8→0.39.1 через подписанный feed проверено live; clean-install на production-роутере пока не выполняем.
+Найденный live-баг 0.40.0: `pre-deinstall` оставлял fail-closed
+`/var/run/bcw_service.removing`; после повторной установки init отказывал в
+старте (`active with no instances`). Исправлено в **0.40.1**: post-install
+apk/ipk/SDK удаляет stale `bcw_service.removing`/`stopped` перед restart.
+
+## P0.1: единый job-фреймворк (0.40.0, live)
+
+| Проверка | Результат |
+|---|---|
+| `test` через job | 38 с, `code=0`, `optimal` |
+| `selftest` через job | работает, без 30-с RPC-таймаута |
+| `speedtest` через job | 5 с, `code=0`, JSON `http_code=200` |
+| Офлайн-тесты | `tools/test_job_framework.py`: complete/nonzero/busy/timeout=124 |
 
 ## P0.1: единый job-фреймворк (0.39.1, live + CI)
 
