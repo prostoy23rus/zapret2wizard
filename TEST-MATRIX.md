@@ -240,11 +240,23 @@ opkg-индекс (`feed/opkg/<arch>/Packages`) и apk-индекс (`feed/apk/<
 | UI-путь | `test`/`selftest` запускаются через `job_*` и опрос статуса — без 30-с RPC-таймаута |
 | Офлайн-тесты | `tools/test_job_framework.py`: завершение, nonzero, busy, timeout=124 |
 
-## P0.3: E2E clean install (первый срез, 0.39.1)
+## P0.3: E2E clean install (0.39.1)
 
 | Матрица | Результат |
 |---|---|
-| OpenWrt 25.12.6, x86_64, apk | clean install 0.38.8, upgrade 0.38.7→0.38.8, uninstall без остатков — PASS |
-| CI на тег | шаг E2E в `build.yml` прошёл на v0.39.1; релиз/feed собраны |
+| OpenWrt 25.12.6, x86_64, apk | clean install 0.39.1, upgrade 0.38.7→0.38.8 (проверено ранее), uninstall без остатков — PASS |
+| OpenWrt 24.10.5, x86_64, opkg | clean install 0.39.1 + зависимости, remove без остатков — PASS |
+| CI | шаги E2E apk и opkg в `build.yml`; workflow на main (`b528034`) — success |
 
-Ограничение: пока одна ячейка матрицы. Следующие: opkg/24.10, aarch64 через QEMU, реальные роутеры (armv7/aarch64), предупреждения/миграции конфигов.
+Ограничения и следующее:
+- aarch64: официальный `armsr/armv8` rootfs имеет архитектуру `aarch64_generic`, а релизный пакет — `aarch64_cortex-a53`; нужен cortex-a53 rootfs (ImageBuilder) или реальный роутер + QEMU.
+- armv7: аналогично нужен подходящий rootfs/железо.
+- Реальный роутер: обновление 0.38.8→0.39.1 через подписанный feed проверено live; clean-install на production-роутере пока не выполняем.
+
+## P0.1: единый job-фреймворк (0.39.1, live + CI)
+
+| Проверка | Результат |
+|---|---|
+| `job_start/job_status` на роутере | `test preset_youtube`: start 0 мс, завершение 38 с, `code=0`, результат `optimal` |
+| UI-путь | `test`/`selftest` через `job_*` и опрос статуса — без 30-с RPC-таймаута |
+| Офлайн-тесты | `tools/test_job_framework.py`: завершение, nonzero, busy, timeout=124 |
