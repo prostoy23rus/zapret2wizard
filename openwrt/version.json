@@ -1,9 +1,9 @@
 {
-  "version": "0.42.0",
+  "version": "0.42.1",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0.1: кнопка «Отменить проверку» для long-job; job_stop гасит process group и всё дерево процессов, wrapper ловит TERM"
+    "UI: после отмены long-job показывается уведомление «Проверка отменена»; добавлен браузерный E2E-сценарий"
   ]
 }

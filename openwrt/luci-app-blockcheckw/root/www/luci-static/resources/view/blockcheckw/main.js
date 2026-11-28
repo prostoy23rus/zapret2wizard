@@ -131,8 +131,10 @@ function runLongHelper(args, timeoutSec) {
 						return;
 					}
 					finish();
-					if (cancelled) resolve({ stdout: '', code: -1, cancelled: true, job: name });
-					else resolve({ stdout: st.output || '', code: st.code || 0, job: name });
+					if (cancelled) {
+						ui.addNotification(null, E('p', {}, 'Проверка отменена'), 'info');
+						resolve({ stdout: '', code: -1, cancelled: true, job: name });
+					} else resolve({ stdout: st.output || '', code: st.code || 0, job: name });
 				}).catch(fail);
 			}
 			setTimeout(poll, 500);
