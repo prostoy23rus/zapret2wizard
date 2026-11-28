@@ -1,9 +1,9 @@
 {
-  "version": "0.42.3",
+  "version": "0.43.0",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(ui): cancel flag set before job_stop RPC, no false «Не удалось проанализировать ответ» after cancel"
+    "P0.5: карточка «Первый запуск» с проверкой доступности, поиском и диагностикой; скрывается после действия/явно"
   ]
 }

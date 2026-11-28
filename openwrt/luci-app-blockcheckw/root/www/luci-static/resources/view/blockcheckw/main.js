@@ -2037,6 +2037,36 @@ return view.extend({
 			btnScanSettings
 		]);
 		var quickActionsBar = E('div', { class: 'bcw-quick-actions' }, [actionsGridEl]);
+
+		// P0.5: first-run guidance. Shown only when there is no scan result yet and
+		// no scan was started; any action or explicit dismiss retires it.
+		var firstRunCard = null;
+		var onboardDone = false;
+		try { onboardDone = localStorage.getItem('bcw_onboarding_done') === '1'; } catch (e) {}
+		var noResults = !(statusData.strategies && statusData.strategies.length);
+		var freshStatus = !statusData.status || statusData.status === 'idle' || statusData.status === 'unknown';
+		if (!onboardDone && noResults && freshStatus) {
+			function retireOnboarding() {
+				try { localStorage.setItem('bcw_onboarding_done', '1'); } catch (e) {}
+				if (firstRunCard) firstRunCard.style.display = 'none';
+			}
+			firstRunCard = E('div', { class: 'bcw-card', style: 'width:100%; margin:0 0 14px; border-left:4px solid var(--bcw-accent); background:linear-gradient(90deg, rgba(50,115,220,.12), transparent 70%);' }, [
+				E('div', { style: 'display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap;' }, [
+					E('div', {}, [
+						E('h3', { class: 'bcw-card-title', style: 'margin:0; font-size:15px;' }, '🚀 Первый запуск: с чего начать'),
+						E('div', { style: 'font-size:12.5px; opacity:.85; margin-top:4px;' }, 'Проверьте текущую конфигурацию, затем подберите стратегию под вашего провайдера. Провайдер и тип блокировки определятся автоматически.')
+					]),
+					E('button', { class: 'bcw-btn-sm cbi-button cbi-button-neutral', type: 'button', click: retireOnboarding }, 'Скрыть')
+				]),
+				E('div', { style: 'display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;' }, [
+					E('button', { class: 'cbi-button cbi-button-action', type: 'button', click: function() { retireOnboarding(); testActiveConnection(); } }, '🌐 Проверить доступность'),
+					E('button', { class: 'cbi-button cbi-button-action', type: 'button', click: function() { retireOnboarding(); startScan(); } }, '⚡ Запустить поиск'),
+					E('button', { class: 'cbi-button cbi-button-neutral', type: 'button', click: function() { retireOnboarding(); showDiagnosticsModal(); } }, '🩺 Диагностика')
+				]),
+				E('div', { style: 'font-size:12px; opacity:.75; margin-top:10px;' }, 'Поиск может занять 10–40 минут. Во время поиска служба временно останавливается — это нормально.')
+			]);
+			mainLayout.insertBefore(firstRunCard, quickActionsBar);
+		}
 		mainLayout.insertBefore(quickActionsBar, targetSectionCard);
 
 		// Active Strategy Inspector Card
