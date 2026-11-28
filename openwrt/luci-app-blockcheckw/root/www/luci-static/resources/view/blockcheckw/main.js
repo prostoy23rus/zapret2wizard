@@ -57,24 +57,26 @@ function parseHelperJson(res) {
 }
 
 // ubus/uhttpd прерывает file.exec примерно через 30 с, а test/selftest
-// легально идут 45–120 с (issue #14). Запускаем их в фоне и опрашиваем статус.
-function runLongHelper(args) {
-	var base = args[0];
-	return fs.exec(HELPER_BIN, [base + '_bg'].concat(args.slice(1))).then(function(res) {
+// легально идут 45–120 с (issue #14). P0.1: единый job_start/job_status:
+// длинная helper-команда выполняется detached, UI получает stdout по опросу.
+function runLongHelper(args, timeoutSec) {
+	var name = String(args[0] || 'job').replace(/[^A-Za-z0-9._-]/g, '_') + '_' +
+		Date.now() + '_' + Math.floor(Math.random() * 100000);
+	var tmo = parseInt(timeoutSec, 10) || 180;
+	return fs.exec(HELPER_BIN, ['job_start', '--name', name, '--timeout', String(tmo), '--'].concat(args)).then(function(res) {
 		var started = parseHelperJson(res) || {};
 		if (!started.started) throw new Error(started.error || 'не удалось запустить');
 		var polls = 0;
 		return new Promise(function(resolve, reject) {
 			function poll() {
-				fs.exec(HELPER_BIN, [base + '_bg_status']).then(function(r) {
+				fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
 					var st = parseHelperJson(r) || {};
 					if (st.running) {
-						if (++polls > 120) { reject(new Error('таймаут фоновой проверки')); return; }
+						if (++polls > 130) { reject(new Error('таймаут фоновой проверки')); return; }
 						setTimeout(poll, 2000);
 						return;
 					}
-					if (base === 'selftest') resolve({ stdout: st.output || '', code: st.code || 0 });
-					else resolve({ stdout: JSON.stringify(st.result || {}), code: st.code || 0 });
+					resolve({ stdout: st.output || '', code: st.code || 0, job: name });
 				}).catch(reject);
 			}
 			setTimeout(poll, 500);

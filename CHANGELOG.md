@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.39.0] (2026-11-28)
+
+### P0.1: единый фоновый job-фреймворк
+
+- В helper добавлены `job_start`, `job_status`, `job_stop`, `job_list`
+  (`/var/run/bcw_jobs/<name>`: pid, таймаут, stdout/stderr, код, done).
+- UI `test`/`selftest` используют `job_*` вместо отдельных `*_bg` обёрток:
+  длинная команда не упирается в ~30-секундный таймаут ubus/uhttpd.
+- Офлайн-тест `tools/test_job_framework.py` (завершение, ненулевой код,
+  занятое имя, timeout=124) в CI.
+
+### P0.3: E2E clean install/update/uninstall
+
+- Добавлен `tools/e2e_clean_install.py`: официальный OpenWrt 25.12 x86_64
+  rootfs, `apk --root` (musl loader), установка зависимостей и пакета,
+  проверка версии/файлов, обновление с предыдущей версии и удаление без
+  остатков.
+- На тег в CI feed-job запускается E2E clean install x86_64 apk;
+  локально проверено: 0.38.7 → 0.38.8 → uninstall, `ok:true`.
+- Следующая матрица: opkg/24.10, aarch64 через QEMU, реальные роутеры.
+
+
+
 ## [0.38.8] (2026-11-28)
 
 ### fix(UI): красный баннер после «Перебрать все найденные»

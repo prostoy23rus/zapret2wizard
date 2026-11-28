@@ -8043,19 +8043,159 @@ cmd_selftest_bg_status() {
         code=$(cat "$SELF_BG_RC" 2>/dev/null || echo 0)
         case "$code" in ""|*[!0-9]*) code=0 ;; esac
         output=$(lua - "$SELFTEST_BG_OUT" <<'LUA' 2>/dev/null
-local j = require("luci.jsonc")
+local okj, j = pcall(require, "luci.jsonc")
 local f = io.open(arg[1], "r"); local s = f and f:read("*a") or ""
 if f then f:close() end
-print(j.stringify(s))
+if okj and j then
+    print(j.stringify(s))
+else
+    s = s:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t")
+    print('"' .. s .. '"')
+end
 LUA
         )
-        [ -n "$output" ] || output=""
+        [ -n "$output" ] || output='""'
     fi
     if [ "$running" = "true" ]; then
         printf '{"running":true,"code":0,"output":""}\n'
     else
         printf '{"running":false,"code":%s,"output":%s}\n' "$code" "$output"
     fi
+}
+# ==============================================================================
+# Generic background jobs: long helper commands survive the ~30s ubus timeout.
+# The UI starts a job, polls job_status and receives the command stdout. This
+# replaces one-off *_bg/*_bg_status implementations over time (P0 roadmap).
+# ==============================================================================
+BCW_JOBS_ROOT="${BCW_JOBS_ROOT:-/var/run/bcw_jobs}"
+BCW_HELPER_BIN="${BCW_HELPER_BIN:-/usr/bin/blockcheckw-helper}"
+
+job_name_valid() {
+    case "$1" in ""|*[!A-Za-z0-9._-]*) return 1 ;; esac
+    [ "${#1}" -le 64 ]
+}
+
+job_dir_for() { printf "%s/%s" "$BCW_JOBS_ROOT" "$1"; }
+
+job_is_running() {
+    local dir pid
+    dir=$(job_dir_for "$1")
+    [ -d "$dir" ] || return 1
+    [ -f "$dir/done" ] && return 1
+    pid=$(cat "$dir/pid" 2>/dev/null || true)
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+cmd_job_start() {
+    local name="" timeout=180
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --name) name="$2"; shift 2 ;;
+            --timeout) timeout="$2"; shift 2 ;;
+            --) shift; break ;;
+            *) break ;;
+        esac
+    done
+    job_name_valid "$name" || { echo '{"started":false,"error":"invalid job name"}'; return 1; }
+    [ "$#" -gt 0 ] || { echo '{"started":false,"error":"empty job command"}'; return 1; }
+    case "$timeout" in ""|*[!0-9]*) timeout=180 ;; esac
+    [ "$timeout" -ge 1 ] || timeout=180
+    mkdir -p "$BCW_JOBS_ROOT" 2>/dev/null || { echo '{"started":false,"error":"jobs dir unavailable"}'; return 1; }
+    local dir=$(job_dir_for "$name")
+    if job_is_running "$name"; then echo '{"started":false,"busy":true}'; return 1; fi
+    rm -rf "$dir" 2>/dev/null || true
+    mkdir -p "$dir" 2>/dev/null || { echo '{"started":false,"error":"job dir unavailable"}'; return 1; }
+    printf "%s\n" "$*" > "$dir/cmd" 2>/dev/null || true
+    printf "%s\n" "$timeout" > "$dir/timeout" 2>/dev/null || true
+    date +%s > "$dir/started" 2>/dev/null || true
+    : > "$dir/out"; : > "$dir/err"
+    if command -v setsid >/dev/null 2>&1; then
+        setsid /bin/sh -c '
+            dir="$1"; tmo="$2"; helper="$3"; shift 3
+            if command -v timeout >/dev/null 2>&1; then
+                timeout "$tmo" "$helper" "$@" >"$dir/out" 2>"$dir/err"
+            else
+                "$helper" "$@" >"$dir/out" 2>"$dir/err"
+            fi
+            rc=$?
+            printf "%s\n" "$rc" >"$dir/rc"
+            : >"$dir/done"
+        ' bcw "$dir" "$timeout" "$BCW_HELPER_BIN" "$@" </dev/null >/dev/null 2>&1 &
+    else
+        /bin/sh -c '
+            dir="$1"; tmo="$2"; helper="$3"; shift 3
+            if command -v timeout >/dev/null 2>&1; then timeout "$tmo" "$helper" "$@" >"$dir/out" 2>"$dir/err"; else "$helper" "$@" >"$dir/out" 2>"$dir/err"; fi
+            rc=$?; printf "%s\n" "$rc" >"$dir/rc"; : >"$dir/done"
+        ' bcw "$dir" "$timeout" "$BCW_HELPER_BIN" "$@" </dev/null >/dev/null 2>&1 &
+    fi
+    echo $! > "$dir/pid" 2>/dev/null || true
+    printf '{"started":true,"name":"%s"}\n' "$name"
+}
+
+cmd_job_status() {
+    local name=""
+    while [ "$#" -gt 0 ]; do case "$1" in --name) name="$2"; shift 2 ;; *) shift ;; esac; done
+    job_name_valid "$name" || { echo '{"running":false,"error":"invalid job name"}'; return 1; }
+    local dir=$(job_dir_for "$name") running=false code=0 started=0 now duration=0
+    if job_is_running "$name"; then running=true; fi
+    if [ -f "$dir/started" ]; then started=$(cat "$dir/started" 2>/dev/null || echo 0); fi
+    case "$started" in ""|*[!0-9]*) started=0 ;; esac
+    now=$(date +%s)
+    if [ "$running" = "false" ] && [ -f "$dir/rc" ]; then
+        code=$(cat "$dir/rc" 2>/dev/null || echo 0)
+        case "$code" in ""|*[!0-9]*) code=0 ;; esac
+        duration=$((now - started))
+    fi
+    local output=""
+    if [ "$running" = "false" ] && [ -f "$dir/out" ]; then
+        LUA_BIN=$(command -v lua 2>/dev/null || command -v lua5.4 2>/dev/null || true)
+        output=$("$LUA_BIN" - "$dir/out" <<'LUA' 2>/dev/null
+local okj, j = pcall(require, "luci.jsonc")
+local f = io.open(arg[1], "r"); local s = f and f:read("*a") or ""
+if f then f:close() end
+if okj and j then
+    print(j.stringify(s))
+else
+    s = s:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t")
+    print('"' .. s .. '"')
+end
+LUA
+        )
+        [ -n "$output" ] || output='""'
+    fi
+    if [ "$running" = "true" ]; then
+        printf '{"name":"%s","running":true,"code":0,"started":%s,"duration":0,"output":""}\n' "$name" "$started"
+    else
+        printf '{"name":"%s","running":false,"code":%s,"started":%s,"duration":%s,"output":%s}\n' "$name" "$code" "$started" "$duration" "$output"
+    fi
+}
+
+cmd_job_stop() {
+    local name=""
+    while [ "$#" -gt 0 ]; do case "$1" in --name) name="$2"; shift 2 ;; *) shift ;; esac; done
+    job_name_valid "$name" || { echo '{"stopped":false,"error":"invalid job name"}'; return 1; }
+    local dir=$(job_dir_for "$name") pid
+    pid=$(cat "$dir/pid" 2>/dev/null || true)
+    if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+        echo '{"stopped":true,"was_running":false}'
+        return 0
+    fi
+    kill -TERM -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    sleep 1
+    kill -KILL -"$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+    echo '{"stopped":true,"was_running":true}'
+}
+
+cmd_job_list() {
+    local dir first=true
+    printf '{"jobs":['
+    for dir in "$BCW_JOBS_ROOT"/*; do
+        [ -d "$dir" ] || continue
+        [ "$first" = true ] || printf ','
+        first=false
+        printf '{"name":"%s","running":%s}' "$(basename "$dir")" "$(job_is_running "$(basename "$dir")" && echo true || echo false)"
+    done
+    printf ']}\n'
 }
 cleanup_leftovers() {
     lifecycle_load || return 1
@@ -8998,6 +9138,10 @@ optimize_dns) cmd_optimize_dns ;;
     tunnel_check) shift; cmd_tunnel_check "$@" ;;
     results) shift; cmd_results "$@" ;;
     ensure_hostlists_bg) cmd_ensure_hostlists_bg ;;
+    job_start) shift; cmd_job_start "$@" ;;
+    job_status) shift; cmd_job_status "$@" ;;
+    job_stop) shift; cmd_job_stop "$@" ;;
+    job_list) cmd_job_list ;;
     test_bg) shift; cmd_test_bg "$@" ;;
     test_bg_status) cmd_test_bg_status ;;
     selftest_bg) cmd_selftest_bg ;;

@@ -250,6 +250,20 @@ jobs:
             $SIGN_ARGS
 
 
+      - name: E2E clean install (OpenWrt 25.12 x86_64 apk)
+        run: |
+          PKG=$(find dist -maxdepth 1 -name "zapret2wizard_*_x86_64.apk" | head -1)
+          [ -n "$PKG" ] || { echo "no x86_64 apk artifact"; exit 1; }
+          VER=$(python3 - <<PY
+import json
+print(json.load(open("openwrt/version.json"))["version"])
+PY
+          )
+          sudo python3 tools/e2e_clean_install.py \
+            --rootfs-url "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-25.12.6-x86-64-rootfs.tar.gz" \
+            --pkg "$PKG" \
+            --expect-version "$VER"
+
       - name: Publish feed branch
         if: startsWith(github.ref, 'refs/tags/v')
         env:
