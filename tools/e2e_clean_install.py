@@ -53,7 +53,9 @@ def detect_manager(pkg, explicit):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rootfs-url", required=True)
+    ap.add_argument("--rootfs-url", default="")
+    ap.add_argument("--rootfs-dir", default="", help="existing OpenWrt rootfs directory (e.g. ImageBuilder root-mediatek)")
+    ap.add_argument("--qemu", default="", help="qemu user binary for foreign arch (auto qemu-aarch64)")
     ap.add_argument("--pkg", required=True)
     ap.add_argument("--pkg-manager", choices=["auto", "apk", "opkg"], default="auto")
     ap.add_argument("--prev-pkg", default="")
@@ -67,13 +69,22 @@ def main():
     pkg_name = PKG_NAMES[manager]
     work = Path(args.workdir).resolve() if args.workdir else Path(tempfile.mkdtemp(prefix="bcw-e2e-"))
     root = work / "root"
+    if not args.rootfs_url and not args.rootfs_dir:
+        raise SystemExit("pass --rootfs-url or --rootfs-dir")
     try:
         if root.exists():
             shutil.rmtree(root)
-        root.mkdir(parents=True)
-        rootfs = work / "rootfs.tar.gz"
-        download(args.rootfs_url, rootfs)
-        run(["tar", "-xzf", str(rootfs), "-C", str(root)])
+        if args.rootfs_dir:
+            src = Path(args.rootfs_dir).resolve()
+            if not src.is_dir():
+                raise SystemExit("rootfs dir not found: " + str(src))
+            shutil.copytree(src, root, symlinks=True)
+        else:
+            root.mkdir(parents=True)
+            rootfs = work / "rootfs.tar.gz"
+            download(args.rootfs_url, rootfs)
+            run(["tar", "-xzf", str(rootfs), "-C", str(root)])
+        (root / "etc").mkdir(parents=True, exist_ok=True)
         (root / "etc" / "resolv.conf").write_text(
             "nameserver 1.1.1.1" + chr(10) + "nameserver 8.8.8.8" + chr(10),
             encoding="utf-8",
@@ -83,11 +94,23 @@ def main():
         if not loader:
             raise SystemExit("rootfs has no musl loader")
         libpath = str(root / "lib") + ":" + str(root / "usr" / "lib")
+        guest_arch = loader.name.split("ld-musl-", 1)[1].split(".so", 1)[0]
+        qemu = ""
+        if guest_arch not in ("x86_64",):
+            qemu = args.qemu or shutil.which("qemu-" + guest_arch) or ""
+            if not qemu:
+                raise SystemExit("qemu-" + guest_arch + " not found; install qemu-user")
+
+        def tool_prefix(tool):
+            if qemu:
+                return [qemu, "-L", str(root), str(tool)]
+            return [str(loader), "--library-path", libpath, str(tool)]
+
         if manager == "apk":
             tool = root / "usr" / "bin" / "apk"
             if not tool.exists():
                 raise SystemExit("rootfs has no apk")
-            prefix = [str(loader), "--library-path", libpath, str(tool), "--root", str(root),
+            prefix = tool_prefix(tool) + ["--root", str(root),
                       "--allow-untrusted", "--force-non-repository"]
         else:
             tool = root / "bin" / "opkg"
@@ -97,8 +120,7 @@ def main():
                 raise SystemExit("rootfs has no opkg")
             for d in ("var/lock", "var/opkg-lists", "tmp"):
                 (root / d).mkdir(parents=True, exist_ok=True)
-            prefix = [str(loader), "--library-path", libpath, str(tool),
-                      "--offline-root", str(root), "--no-check-certificate"]
+            prefix = tool_prefix(tool) + ["--offline-root", str(root), "--no-check-certificate"]
 
         def mgr(*cmd, check=True):
             return run(prefix + list(cmd), check=check)
@@ -144,7 +166,7 @@ def main():
         print("uninstall OK")
 
         print(json.dumps({"ok": True, "manager": manager, "version": version,
-                          "rootfs": args.rootfs_url}, ensure_ascii=False))
+                          "rootfs": args.rootfs_dir or args.rootfs_url}, ensure_ascii=False))
     finally:
         if args.keep:
             print("workdir kept: " + str(work))
