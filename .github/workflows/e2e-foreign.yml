@@ -1,0 +1,69 @@
+name: E2E foreign arch
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag, e.g. v0.39.1"
+        required: true
+        default: "v0.39.1"
+
+permissions:
+  contents: read
+
+jobs:
+  foreign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: aarch64_cortex-a53
+            imagebuilder: https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/filogic/openwrt-imagebuilder-25.12.6-mediatek-filogic.Linux-x86_64.tar.zst
+            profile: abt_asr3000
+            root_dir: build_dir/target-aarch64_cortex-a53_musl/root-mediatek
+            qemu: qemu-aarch64
+            pkg_suffix: aarch64_cortex-a53.apk
+          - name: arm_cortex-a7
+            imagebuilder: https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/mt7629/openwrt-imagebuilder-25.12.6-mediatek-mt7629.Linux-x86_64.tar.zst
+            profile: mediatek_mt7629-rfb
+            root_dir: build_dir/target-arm_cortex-a7_musl_eabi/root-mediatek
+            qemu: qemu-arm
+            pkg_suffix: arm_cortex-a7.apk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y zstd qemu-user unzip
+      - name: Build rootfs (${{ matrix.name }})
+        run: |
+          set -eux
+          export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          curl -LfsS -o /tmp/ib.tar.zst "${{ matrix.imagebuilder }}"
+          mkdir -p "$RUNNER_TEMP/ib" && cd "$RUNNER_TEMP/ib"
+          zstd -dc /tmp/ib.tar.zst | tar -xf -
+          cd openwrt-imagebuilder-*
+          mkdir -p tmp && export TMPDIR=$PWD/tmp
+          make image PROFILE=${{ matrix.profile }}
+          ROOT=$PWD/${{ matrix.root_dir }}
+          test -d "$ROOT"
+          echo "ROOT=$ROOT" >> $GITHUB_ENV
+      - name: Download package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eux
+          URL=$(curl -LfsS -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(a["browser_download_url"] for a in d["assets"] if a["name"].endswith("${{ matrix.pkg_suffix }}")))')
+          echo "${VERSION#v}" > /tmp/ver
+          curl -LfsS -o /tmp/pkg.apk "$URL"
+      - name: Clean install + upgrade + uninstall
+        run: |
+          set -eux
+          sudo python3 tools/e2e_clean_install.py \
+            --rootfs-dir "$ROOT" \
+            --qemu ${{ matrix.qemu }} \
+            --pkg /tmp/pkg.apk \
+            --expect-version "$(cat /tmp/ver)"
