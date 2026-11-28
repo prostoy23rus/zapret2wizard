@@ -281,6 +281,7 @@ apk/ipk/SDK удаляет stale `bcw_service.removing`/`stopped` перед res
 | upgrade со старым `/etc/config/zapret2wizard` + sentinel | PASS | PASS |
 | невалидный пакет отвергнут, рабочая версия и helper целы | PASS | PASS |
 | удаление после отказа — без остатков | PASS | PASS |
+| CI foreign matrix (aarch64/armv7) с `--failure-test` | PASS (dispatch v0.40.1) | PASS (dispatch v0.40.1) |
 
 Ограничение: имитация битого файла/сбоя до транзакции; реальная потеря сети
 на этапе скачивания и прерывание посреди записи требуют отдельного теста на железе.
