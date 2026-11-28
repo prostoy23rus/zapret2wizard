@@ -2043,9 +2043,8 @@ return view.extend({
 		var firstRunCard = null;
 		var onboardDone = false;
 		try { onboardDone = localStorage.getItem('bcw_onboarding_done') === '1'; } catch (e) {}
-		var noResults = !(statusData.strategies && statusData.strategies.length);
 		var freshStatus = !statusData.status || statusData.status === 'idle' || statusData.status === 'unknown';
-		if (!onboardDone && noResults && freshStatus) {
+		if (!onboardDone && freshStatus) {
 			function retireOnboarding() {
 				try { localStorage.setItem('bcw_onboarding_done', '1'); } catch (e) {}
 				if (firstRunCard) firstRunCard.style.display = 'none';

@@ -1,9 +1,9 @@
 {
-  "version": "0.43.0",
+  "version": "0.43.1",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0.5: карточка «Первый запуск» с проверкой доступности, поиском и диагностикой; скрывается после действия/явно"
+    "P0.5: onboarding card condition simplified to idle/unknown status; no dependency on strategies array"
   ]
 }
