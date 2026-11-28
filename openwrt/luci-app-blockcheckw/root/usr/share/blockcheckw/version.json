@@ -1,9 +1,9 @@
 {
-  "version": "0.42.1",
+  "version": "0.42.2",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "UI: после отмены long-job показывается уведомление «Проверка отменена»; добавлен браузерный E2E-сценарий"
+    "fix(job): BCW_ACTIVE_JOB tag + env cleanup — отмена test больше не оставляет helper-субпроцессы"
   ]
 }

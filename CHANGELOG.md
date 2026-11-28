@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.42.2] (2026-11-29)
+
+### fix(job): отмена `test` оставляла helper-субпроцессы
+
+- Браузерный E2E поймал: после отмены «Проверки доступности» (`test`)
+  оставались `/bin/sh blockcheckw-helper test ...` процессы, хотя `selftest`
+  очищался. Причина — helper-потомки успевали выйти из process group.
+- Каждая job получает `BCW_ACTIVE_JOB=<name>` в окружении; `job_stop` после
+  group/tree kill добивает процессы по этому тегу. Сервисные `nfqws2` и
+  `procd` не затрагиваются (фильтр по cmdline).
+- Browser E2E: отмена `test` → 0 helper-процессов, служба running, test optimal.
+
+
+
 ## [0.42.1] (2026-11-29)
 
 ### UI: обратная связь после отмены long-job

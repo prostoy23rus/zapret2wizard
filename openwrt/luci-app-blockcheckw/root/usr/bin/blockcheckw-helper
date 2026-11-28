@@ -8110,7 +8110,7 @@ cmd_job_start() {
     date +%s > "$dir/started" 2>/dev/null || true
     : > "$dir/out"; : > "$dir/err"
     if command -v setsid >/dev/null 2>&1; then
-        setsid /bin/sh -c '
+        BCW_ACTIVE_JOB="$name" setsid /bin/sh -c '
             dir="$1"; tmo="$2"; helper="$3"; shift 3
             echo $$ > "$dir/pid"
             trap "trap - TERM INT; kill -TERM 0 2>/dev/null; exit 143" TERM INT
@@ -8124,7 +8124,7 @@ cmd_job_start() {
             : >"$dir/done"
         ' bcw "$dir" "$timeout" "$BCW_HELPER_BIN" "$@" </dev/null >/dev/null 2>&1 &
     else
-        /bin/sh -c '
+        BCW_ACTIVE_JOB="$name" /bin/sh -c '
             dir="$1"; tmo="$2"; helper="$3"; shift 3
             echo $$ > "$dir/pid"
             trap "trap - TERM INT; kill -TERM 0 2>/dev/null; exit 143" TERM INT
@@ -8191,6 +8191,20 @@ job_signal_tree() {
     kill -"$sig" "$parent" 2>/dev/null || true
 }
 
+job_kill_env() {
+    local name="$1" sig="$2" p pid cmd
+    for p in /proc/[0-9]*; do
+        pid=${p#/proc/}
+        [ "$pid" = "$" ] && continue
+        [ -r "$p/environ" ] || continue
+        tr "\000" "\n" < "$p/environ" 2>/dev/null | grep -qx "BCW_ACTIVE_JOB=$name" || continue
+        cmd=$(tr "\000" " " < "$p/cmdline" 2>/dev/null || true)
+        case "$cmd" in
+            *blockcheckw-helper*|*timeout*) kill -"$sig" "$pid" 2>/dev/null || true ;;
+        esac
+    done
+}
+
 cmd_job_stop() {
     local name=""
     while [ "$#" -gt 0 ]; do case "$1" in --name) name="$2"; shift 2 ;; *) shift ;; esac; done
@@ -8206,9 +8220,11 @@ cmd_job_stop() {
     # create their own groups). The wrapper trap also does kill 0 on TERM.
     [ -n "$pgid" ] && kill -TERM -"$pgid" 2>/dev/null || true
     job_signal_tree "$pid" TERM
+    job_kill_env "$name" TERM
     sleep 1
     [ -n "$pgid" ] && kill -KILL -"$pgid" 2>/dev/null || true
     job_signal_tree "$pid" KILL
+    job_kill_env "$name" KILL
     echo '{"stopped":true,"was_running":true}'
 }
 cmd_job_list() {
