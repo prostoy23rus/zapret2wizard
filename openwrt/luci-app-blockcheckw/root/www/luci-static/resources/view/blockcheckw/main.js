@@ -632,6 +632,8 @@ return view.extend({
 		var conflictsData = data[4] || null;
 		var applyAllData = data[5] || null;
 		var batchApplyRunning = !!(applyAllData && applyAllData.running);
+		var scanRunningOnLoad = !!(statusData && statusData.status === 'running');
+		var repairPollTimer = null, repairPollBusy = false;
 		var logsData = { scanner_log: 'Загрузка логов...', zapret2_log: 'Загрузка логов...', daemons: '' };
 		var curVer = typeof zapretInfo.version === 'string' && zapretInfo.version.trim() ? zapretInfo.version.trim() : null;
 		var versionInfo = {
@@ -1374,11 +1376,11 @@ return view.extend({
 
 		function renderRepairBanner() {
 			// Во время подбора/перебора служба остановлена намеренно — это не ошибка
-			if (activeScanInProgress || isRunning || batchApplyRunning) {
+			if (activeScanInProgress || isRunning || scanRunningOnLoad || batchApplyRunning) {
 				repairCard.style.display = 'block';
 				repairCard.innerHTML = '';
 				repairCard.appendChild(E('div', { style: 'font-weight:600;color:#00d1b2;font-size:14px;' },
-					(activeScanInProgress || isRunning) ? '⏳ Идёт подбор — служба временно приостановлена' : '⏳ Идёт перебор стратегий — служба временно перезапускается'));
+					(activeScanInProgress || isRunning || scanRunningOnLoad) ? '⏳ Идёт подбор — служба временно приостановлена' : '⏳ Идёт перебор стратегий — служба временно перезапускается'));
 				repairCard.appendChild(E('div', { style: 'font-size:12.5px;color:var(--bcw-text-muted);margin-top:4px;' },
 					'После завершения служба поднимется автоматически; при остановке вернётся прежняя конфигурация.'));
 				return;
@@ -1474,6 +1476,33 @@ return view.extend({
 			repairCard.appendChild(E('div', {}, nodes));
 			repairCard.style.display = 'block';
 		}
+
+		function scheduleRepairPoll() {
+			if (repairPollTimer) return;
+			repairPollTimer = setTimeout(function() {
+				repairPollTimer = null;
+				refreshRepairStatus();
+			}, 10000);
+		}
+
+		function refreshRepairStatus() {
+			if (repairPollBusy) return;
+			repairPollBusy = true;
+			Promise.all([getDoctor(), getZapretInfo(), checkHelperStatus()]).then(function(a) {
+				doctorInfo = a[0];
+				zapretInfo = a[1] || {};
+				statusData = a[2] || {};
+				isServiceRunning = zapretInfo.zapret2_running === 'running';
+				scanRunningOnLoad = !!(statusData && statusData.status === 'running');
+				renderRepairBanner();
+				if (repairCard.style.display !== 'none' || scanRunningOnLoad || batchApplyRunning) scheduleRepairPoll();
+			}).catch(function() {
+				scheduleRepairPoll();
+			}).then(function() {
+				repairPollBusy = false;
+			});
+		}
+
 		renderRepairBanner();
 
 		// Target Selection Section (Tiles Grid)
@@ -5976,6 +6005,8 @@ return view.extend({
 		if (batchApplyRunning) {
 			setTimeout(function() { initBatchFromStatus(applyAllData); }, 50);
 		}
+		renderRepairBanner();
+		if (scanRunningOnLoad || batchApplyRunning || repairCard.style.display !== 'none') scheduleRepairPoll();
 
 		return container;
 	},
