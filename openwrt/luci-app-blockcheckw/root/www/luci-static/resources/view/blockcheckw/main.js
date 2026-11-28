@@ -56,9 +56,54 @@ function parseHelperJson(res) {
 	return null;
 }
 
-// ubus/uhttpd прерывает file.exec примерно через 30 с, а test/selftest
-// легально идут 45–120 с (issue #14). P0.1: единый job_start/job_status:
-// длинная helper-команда выполняется detached, UI получает stdout по опросу.
+// ubus/uhttpd прерывает file.exec примерно через 30 с, а длинные проверки
+// легально идут 45–240 с (issue #14). P0.1: job_start/job_status + отмена.
+var activeLongJobButton = null;
+
+function longJobTitle(args) {
+	var map = {
+		test: 'проверку доступности',
+		selftest: 'диагностику',
+		speedtest: 'замер скорости',
+		youtube_audit: 'проверку YouTube',
+		strategy_compare: 'сравнение стратегий',
+		fix_ytapi: 'починку API YouTube',
+		install_engine: 'установку движка'
+	};
+	return map[args[0]] || 'проверку';
+}
+
+function removeLongJobButton() {
+	if (activeLongJobButton && activeLongJobButton.parentNode)
+		activeLongJobButton.parentNode.removeChild(activeLongJobButton);
+	activeLongJobButton = null;
+}
+
+function showLongJobCancel(name, args, onStop) {
+	removeLongJobButton();
+	var title = longJobTitle(args);
+	var btn = E('button', {
+		class: 'cbi-button cbi-button-negative',
+		style: 'position:fixed;right:20px;bottom:20px;z-index:100000;padding:10px 16px;border-radius:8px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.45);',
+		'aria-label': 'Отменить выполняемую проверку',
+		type: 'button'
+	}, '⏹ Отменить ' + title);
+	btn.addEventListener('click', function() {
+		if (btn.disabled) return;
+		btn.disabled = true;
+		btn.textContent = '⏹ Отмена…';
+		fs.exec(HELPER_BIN, ['job_stop', '--name', name]).then(function() {
+			onStop();
+		}).catch(function() {
+			btn.disabled = false;
+			btn.textContent = '⏹ Отменить ' + title;
+			ui.addNotification(null, E('p', {}, 'Не удалось отменить проверку'), 'warning');
+		});
+	});
+	document.body.appendChild(btn);
+	activeLongJobButton = btn;
+}
+
 function runLongHelper(args, timeoutSec) {
 	var name = String(args[0] || 'job').replace(/[^A-Za-z0-9._-]/g, '_') + '_' +
 		Date.now() + '_' + Math.floor(Math.random() * 100000);
@@ -67,17 +112,28 @@ function runLongHelper(args, timeoutSec) {
 		var started = parseHelperJson(res) || {};
 		if (!started.started) throw new Error(started.error || 'не удалось запустить');
 		var polls = 0;
+		var cancelled = false;
+		var finished = false;
+		function finish() {
+			if (finished) return;
+			finished = true;
+			removeLongJobButton();
+		}
 		return new Promise(function(resolve, reject) {
+			showLongJobCancel(name, args, function() { cancelled = true; });
+			function fail(err) { finish(); reject(err); }
 			function poll() {
 				fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
 					var st = parseHelperJson(r) || {};
 					if (st.running) {
-						if (++polls > 130) { reject(new Error('таймаут фоновой проверки')); return; }
+						if (++polls > 130) { fail(new Error('таймаут фоновой проверки')); return; }
 						setTimeout(poll, 2000);
 						return;
 					}
-					resolve({ stdout: st.output || '', code: st.code || 0, job: name });
-				}).catch(reject);
+					finish();
+					if (cancelled) resolve({ stdout: '', code: -1, cancelled: true, job: name });
+					else resolve({ stdout: st.output || '', code: st.code || 0, job: name });
+				}).catch(fail);
 			}
 			setTimeout(poll, 500);
 		});
@@ -1421,6 +1477,7 @@ return view.extend({
 						self.disabled = true;
 						self.textContent = '⏳ Скачиваю движок nfqws2...';
 						runLongHelper(['install_engine'], 180).then(function(res) {
+						if (res.cancelled) { self.disabled = false; self.textContent = '⏹ Установка отменена'; return; }
 							var out = null;
 							try { out = JSON.parse(res.stdout); } catch (e) {}
 							if (out && out.success) {
@@ -2434,6 +2491,7 @@ return view.extend({
 		function showCompareModal(args) {
 			bcwShowModal('Сравнение с текущей стратегией', [E('p', { class: 'spinning' }, 'Собираю данные…')]);
 			runLongHelper(['strategy_compare', '--target', currentTarget, '--args', args], 180).then(function(res) {
+				if (res.cancelled) { ui.hideModal(); return; }
 				var d = parseHelperJson(res) || {};
 				if (!d.ok) { ui.hideModal(); ui.addNotification(null, E('p', {}, 'Не удалось собрать сравнение'), 'danger'); return; }
 				var cur = d.current || {}, cand = d.candidate || {};
@@ -3081,6 +3139,7 @@ return view.extend({
 				var prev = summary.textContent;
 				summary.textContent = '⏳ Проверяю API YouTube (youtubei)… это может занять 2–3 минуты';
 				runLongHelper(['fix_ytapi', '--deep'], 240).then(function(res) {
+					if (res.cancelled) { summary.textContent = prev; ytapiBtn.disabled = false; return; }
 					var out = null;
 					try { out = JSON.parse(String((res && res.stdout) || '').trim()); } catch (e) {}
 					if (out && out.success) {
@@ -3652,6 +3711,7 @@ return view.extend({
 					auditOut.textContent = '⏳ Проверяю YouTube (веб, превью, API, CDN)...';
 					auditOut.style.color = '#abb2bf';
 					runLongHelper(['youtube_audit'], 120).then(function(res) {
+						if (res.cancelled) { self.disabled = false; auditOut.textContent = '⏹ Проверка отменена'; auditOut.style.color = '#e5c07b'; return; }
 						self.disabled = false;
 						var d = null;
 						try { d = JSON.parse(res.stdout); } catch (e) {}
@@ -5100,6 +5160,7 @@ return view.extend({
 			]);
 
 			runLongHelper(['test', currentTarget, url]).then(function(res) {
+				if (res.cancelled) { ui.hideModal(); return; }
 				ui.hideModal();
 				var parsed = null;
 				try { parsed = JSON.parse(res.stdout); } catch(e) {}
@@ -5215,6 +5276,7 @@ return view.extend({
 			]);
 
 			runLongHelper(['speedtest', currentTarget, url], 120).then(function(res) {
+				if (res.cancelled) { ui.hideModal(); return; }
 				ui.hideModal();
 				var parsed = null;
 				try { parsed = JSON.parse(res.stdout); } catch(e) {}
@@ -5650,6 +5712,7 @@ return view.extend({
 			}, '📤 Отчёт для матрицы');
 			bcwShowModal('🩺 Диагностика службы', [pre], [copyBtn, matrixBtn, closeBtn]);
 			runLongHelper(['selftest']).then(function(res) {
+				if (res && res.cancelled) { pre.textContent = '⏹ Проверка отменена'; return; }
 				pre.textContent = (res && res.stdout) ? res.stdout.trim() : 'Нет ответа от helper';
 			}).catch(function() { pre.textContent = 'Ошибка вызова helper'; });
 		}

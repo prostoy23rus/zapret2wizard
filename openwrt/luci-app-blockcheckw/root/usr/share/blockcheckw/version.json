@@ -1,9 +1,9 @@
 {
-  "version": "0.41.0",
+  "version": "0.42.0",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0.1: youtube_audit, strategy_compare, fix_ytapi --deep и install_engine переведены на job_start/job_status — больше не упираются в 30-с RPC-таймаут"
+    "P0.1: кнопка «Отменить проверку» для long-job; job_stop гасит process group и всё дерево процессов, wrapper ловит TERM"
   ]
 }
