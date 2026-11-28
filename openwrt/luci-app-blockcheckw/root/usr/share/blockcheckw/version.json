@@ -1,9 +1,9 @@
 {
-  "version": "0.40.1",
+  "version": "0.41.0",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(pkg): clean reinstall after uninstall clears BCW service removing/stopped markers so post-install starts nfqws2"
+    "P0.1: youtube_audit, strategy_compare, fix_ytapi --deep и install_engine переведены на job_start/job_status — больше не упираются в 30-с RPC-таймаут"
   ]
 }

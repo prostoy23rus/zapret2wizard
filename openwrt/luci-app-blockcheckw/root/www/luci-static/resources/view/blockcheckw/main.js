@@ -1420,7 +1420,7 @@ return view.extend({
 						var self = this;
 						self.disabled = true;
 						self.textContent = '⏳ Скачиваю движок nfqws2...';
-						fs.exec(HELPER_BIN, ['install_engine']).then(function(res) {
+						runLongHelper(['install_engine'], 180).then(function(res) {
 							var out = null;
 							try { out = JSON.parse(res.stdout); } catch (e) {}
 							if (out && out.success) {
@@ -2433,7 +2433,7 @@ return view.extend({
 
 		function showCompareModal(args) {
 			bcwShowModal('Сравнение с текущей стратегией', [E('p', { class: 'spinning' }, 'Собираю данные…')]);
-			fs.exec(HELPER_BIN, ['strategy_compare', '--target', currentTarget, '--args', args]).then(function(res) {
+			runLongHelper(['strategy_compare', '--target', currentTarget, '--args', args], 180).then(function(res) {
 				var d = parseHelperJson(res) || {};
 				if (!d.ok) { ui.hideModal(); ui.addNotification(null, E('p', {}, 'Не удалось собрать сравнение'), 'danger'); return; }
 				var cur = d.current || {}, cand = d.candidate || {};
@@ -3080,7 +3080,7 @@ return view.extend({
 				ytapiBtn.disabled = true;
 				var prev = summary.textContent;
 				summary.textContent = '⏳ Проверяю API YouTube (youtubei)… это может занять 2–3 минуты';
-				fs.exec(HELPER_BIN, ['fix_ytapi', '--deep']).then(function(res) {
+				runLongHelper(['fix_ytapi', '--deep'], 240).then(function(res) {
 					var out = null;
 					try { out = JSON.parse(String((res && res.stdout) || '').trim()); } catch (e) {}
 					if (out && out.success) {
@@ -3651,7 +3651,7 @@ return view.extend({
 					self.disabled = true;
 					auditOut.textContent = '⏳ Проверяю YouTube (веб, превью, API, CDN)...';
 					auditOut.style.color = '#abb2bf';
-					fs.exec(HELPER_BIN, ['youtube_audit']).then(function(res) {
+					runLongHelper(['youtube_audit'], 120).then(function(res) {
 						self.disabled = false;
 						var d = null;
 						try { d = JSON.parse(res.stdout); } catch (e) {}
