@@ -5214,7 +5214,7 @@ return view.extend({
 				])
 			]);
 
-			fs.exec(HELPER_BIN, ['speedtest', currentTarget, url]).then(function(res) {
+			runLongHelper(['speedtest', currentTarget, url], 120).then(function(res) {
 				ui.hideModal();
 				var parsed = null;
 				try { parsed = JSON.parse(res.stdout); } catch(e) {}

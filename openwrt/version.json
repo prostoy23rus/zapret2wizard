@@ -1,9 +1,9 @@
 {
-  "version": "0.39.1",
+  "version": "0.40.0",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(CI): E2E clean-install step YAML (no heredoc inside run block); workflow valid"
+    "P0.1: «Замер скорости» переведён на job_start/job_status (120с), больше не упирается в 30-с RPC-таймаут"
   ]
 }
