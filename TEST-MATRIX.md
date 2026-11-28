@@ -237,8 +237,10 @@ opkg-индекс (`feed/opkg/<arch>/Packages`) и apk-индекс (`feed/apk/<
 | Проверка | Результат |
 |---|---|
 | `job_start/job_status` на роутере | `test preset_youtube`: start 0 мс, завершение 38 с, `code=0`, результат `optimal` |
+| Speedtest UI | `speedtest preset_youtube`: job завершился за 5 с, `code=0`, JSON с `http_code=200` |
 | UI-путь | `test`/`selftest` запускаются через `job_*` и опрос статуса — без 30-с RPC-таймаута |
 | Офлайн-тесты | `tools/test_job_framework.py`: завершение, nonzero, busy, timeout=124 |
+| Версия | 0.40.0: test/selftest/speedtest через общий job-фреймворк |
 
 ## P0.3: E2E clean install (0.39.1)
 
