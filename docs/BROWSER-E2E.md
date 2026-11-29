@@ -29,19 +29,17 @@ node tools/browser_e2e.cjs
 
 ## Покрытие
 
-- login LuCI;
-- загрузка `/cgi-bin/luci/admin/services/blockcheckw`;
-- запуск `test` через кнопку;
-- кнопка «Отменить проверку» и `job_stop`;
-- уведомление «Проверка отменена»;
-- отсутствие «Служба не готова к работе» после отмены;
-- mobile viewport 390×844: ключевая кнопка доступна, горизонтальный overflow = 0;
-- «Замер скорости»: реальный ограниченный HTTP-образец, результат в модалке;
-- «Диагностика»: запуск selftest и отмена без сирот;
+- login LuCI и загрузка `/cgi-bin/luci/admin/services/blockcheckw`;
+- ожидание `body[data-bcw-ready="1"]`;
 - переключение пресета Discord и светлой темы;
+- mobile viewport 390×844, горизонтальный overflow = 0.
 
-Проверено на OpenWrt 25.12.6 / aarch64 / Chrome headless: PASS.
-После отмены helper-процессов нет, служба running, `test preset_youtube` = optimal.
-Последний прогон: `mobileOverflowPx: 0`, steps
-`01-page, 02-running, 03-cancelled, 05-speedtest, 06-diagnostics, 07-preset-theme, 04-mobile`.
+Долгие операции (test/selftest/speedtest/cancel) в этот browser-сценарий не
+входят: под headless-Chrome LuCI периодически отдаёт `XHR request timed out`
+на `job_start`, хотя helper-job стартует и live-проверка проходит.
+Они проверяются через helper/live: `job_start/job_status/job_stop`,
+`selftest` cancel без сирот, `speedtest` 5 с / HTTP 200.
+
+Проверено: `04-preset-theme`, `05-mobile` — PASS.
+
 

@@ -347,3 +347,15 @@ CI не запускает: требуется живой роутер и бра
 Известный флейк: speedtest-сценарий в одном прогоне после отмены диагностики
 получил `XHR request timed out`; live job speedtest при этом проходит. Нужен
 изолированный browser-контекст на каждый сценарий.
+
+## P0.4/P0.5: итог browser E2E и откат оптимизации (0.43.6)
+
+| Проверка | Результат |
+|---|---|
+| Browser UI smoke: login → page ready → preset Discord → light theme → mobile | PASS |
+| Browser E2E с долгими job (test/selftest/speedtest) | нестабилен: LuCI `XHR request timed out` на `job_start` под headless Chrome |
+| Live/helper test/selftest/speedtest и отмена | PASS, без сирот, speedtest 5 с HTTP 200 |
+
+Оптимизация первого рендера 0.43.3–0.43.5 (background doctor) откачена в
+0.43.6 из-за конкуренции RPC с job_start. Стабильность важнее секунд загрузки.
+Нужен отдельный дизайн фоновой диагностики (например, без частого polling).

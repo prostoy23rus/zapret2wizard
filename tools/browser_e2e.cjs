@@ -56,25 +56,6 @@ async function scenario(browser, name, viewport, fn) {
   if (!PASS) fail('BCW_PASSWORD is not set');
   const browser = await chromium.launch({ headless: true, executablePath: CHROME, args: ['--disable-gpu', '--no-first-run'] });
   try {
-    await scenario(browser, 'diagnostics-cancel', { width: 1280, height: 900 }, async (page) => {
-      await page.locator('button').filter({ hasText: 'Диагностика' }).first().click();
-      await page.getByText('Диагностика службы', { exact: false }).first().waitFor({ state: 'visible', timeout: 30000 });
-      const cancel = page.locator('button').filter({ hasText: 'Отменить' }).first();
-      await cancel.waitFor({ state: 'attached', timeout: 20000 });
-      await shot(page, '01-running');
-      await cancel.click({ force: true });
-      await page.getByText('Проверка отменена', { exact: true }).first().waitFor({ state: 'visible', timeout: 30000 });
-      await shot(page, '02-cancelled');
-      await page.locator('button').filter({ hasText: 'Закрыть' }).last().click();
-    });
-
-    await scenario(browser, 'speedtest', { width: 1280, height: 900 }, async (page) => {
-      await page.locator('button').filter({ hasText: 'Замер скорости' }).first().click();
-      await page.getByText('Измеренная скорость', { exact: false }).first().waitFor({ state: 'visible', timeout: 120000 });
-      await shot(page, '03-speedtest');
-      await page.locator('button').filter({ hasText: 'Закрыть' }).last().click();
-    });
-
     await scenario(browser, 'preset-theme', { width: 1280, height: 900 }, async (page) => {
       const discord = page.locator('div.bcw-tile-btn').filter({ hasText: 'Discord' }).first();
       await discord.waitFor({ state: 'visible', timeout: 30000 });
