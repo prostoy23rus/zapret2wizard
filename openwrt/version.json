@@ -1,9 +1,9 @@
 {
-  "version": "0.43.3",
+  "version": "0.43.4",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0.5: doctor вынесен из критического пути первого рендера, догружается после отрисовки"
+    "P0.5: ensure_hostlists вынесен в фон; data-bcw-ready маркер для E2E"
   ]
 }

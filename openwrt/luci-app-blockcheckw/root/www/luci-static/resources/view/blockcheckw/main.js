@@ -672,16 +672,17 @@ return view.extend({
 			return fs.exec(HELPER_BIN, ['apply_all_status']).then(parseHelperJson).catch(function() { return null; });
 		}
 
-		return ensureHostlists().then(function() {
-			return Promise.all([
-				checkHelperStatus(),
-				getZapretInfoRetry(3),
-				getMetrics(),
-				Promise.resolve(null), // doctor is slow; load it after first paint
-				getConflicts(),
-				getApplyAllStatus()
-			]);
-		});
+		// Hostlists are ensured in the background: the page renders from status/info
+		// and must not wait for a potentially slow helper write.
+		ensureHostlists().catch(function() {});
+		return Promise.all([
+			checkHelperStatus(),
+			getZapretInfoRetry(3),
+			getMetrics(),
+			Promise.resolve(null), // doctor is slow; load it after first paint
+			getConflicts(),
+			getApplyAllStatus()
+		]);
 	},
 
 	render: function(data) {
@@ -6104,6 +6105,7 @@ return view.extend({
 		renderRepairBanner();
 		if (scanRunningOnLoad || batchApplyRunning || repairCard.style.display !== 'none') scheduleRepairPoll();
 
+		if (document && document.body) document.body.setAttribute('data-bcw-ready', '1');
 		setTimeout(function() { refreshRepairStatus(); }, 100);
 		return container;
 	},
