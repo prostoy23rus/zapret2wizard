@@ -59,6 +59,7 @@ function parseHelperJson(res) {
 // ubus/uhttpd прерывает file.exec примерно через 30 с, а длинные проверки
 // легально идут 45–240 с (issue #14). P0.1: job_start/job_status + отмена.
 var activeLongJobButton = null;
+var longJobRunning = false;
 
 function longJobTitle(args) {
 	var map = {
@@ -102,6 +103,7 @@ function showLongJobCancel(name, args, onStop) {
 	});
 	document.body.appendChild(btn);
 	activeLongJobButton = btn;
+	longJobRunning = true;
 }
 
 function runLongHelper(args, timeoutSec) {
@@ -117,6 +119,7 @@ function runLongHelper(args, timeoutSec) {
 		function finish() {
 			if (finished) return;
 			finished = true;
+			longJobRunning = false;
 			removeLongJobButton();
 		}
 		return new Promise(function(resolve, reject) {
@@ -1547,6 +1550,18 @@ return view.extend({
 			}, 10000);
 		}
 
+		var doctorRefreshTimer = null;
+		function scheduleDoctorRefresh(delay) {
+			if (doctorRefreshTimer) clearTimeout(doctorRefreshTimer);
+			if (longJobRunning) {
+				doctorRefreshTimer = setTimeout(function() { scheduleDoctorRefresh(5000); }, 5000);
+				return;
+			}
+			doctorRefreshTimer = setTimeout(function() {
+				if (longJobRunning) { scheduleDoctorRefresh(5000); return; }
+				getDoctor().then(function(d) { doctorInfo = d; renderRepairBanner(); }).catch(function() {});
+			}, delay);
+		}
 		function refreshRepairStatus() {
 			if (repairPollBusy) return;
 			repairPollBusy = true;
@@ -6106,6 +6121,7 @@ return view.extend({
 		if (scanRunningOnLoad || batchApplyRunning || repairCard.style.display !== 'none') scheduleRepairPoll();
 
 		if (document && document.body) document.body.setAttribute('data-bcw-ready', '1');
+		scheduleDoctorRefresh(10000);
 		return container;
 	},
 
