@@ -56,6 +56,29 @@ async function scenario(browser, name, viewport, fn) {
   if (!PASS) fail('BCW_PASSWORD is not set');
   const browser = await chromium.launch({ headless: true, executablePath: CHROME, args: ['--disable-gpu', '--no-first-run'] });
   try {
+    await scenario(browser, 'batch-count', { width: 1280, height: 900 }, async (page) => {
+      const yt = page.locator('div.bcw-tile-btn').filter({ hasText: 'YouTube' }).first();
+      await yt.waitFor({ state: 'visible', timeout: 30000 });
+      await yt.click();
+      await page.waitForTimeout(3000);
+      const ytText = await page.evaluate(() => {
+        const b = Array.from(document.querySelectorAll('button')).find((x) => x.textContent.includes('Перебрать все найденные'));
+        return b && b.offsetParent !== null ? b.textContent : '';
+      });
+      if (!/\(\d+\)/.test(ytText) || ytText.includes('(0)')) fail('YouTube batch button missing/stale: ' + ytText);
+      const builtin = page.locator('div.bcw-tile-btn').filter({ hasText: 'Встроенные хосты' }).first();
+      await builtin.click();
+      await page.waitForTimeout(3000);
+      const builtinText = await page.evaluate(() => {
+        const b = Array.from(document.querySelectorAll('button')).find((x) => x.textContent.includes('Перебрать все найденные'));
+        return b && b.offsetParent !== null ? b.textContent : '';
+      });
+      if (builtinText) fail('stale batch button for empty target: ' + builtinText);
+      const title = await page.locator('#bcw-results-card .bcw-card-title').first().innerText();
+      if (!title.includes('(0)')) fail('empty target title is not (0): ' + title);
+      await shot(page, '06-batch-count');
+    });
+
     await scenario(browser, 'preset-theme', { width: 1280, height: 900 }, async (page) => {
       const discord = page.locator('div.bcw-tile-btn').filter({ hasText: 'Discord' }).first();
       await discord.waitFor({ state: 'visible', timeout: 30000 });
