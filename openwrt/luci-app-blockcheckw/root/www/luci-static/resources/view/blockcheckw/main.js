@@ -6106,29 +6106,6 @@ return view.extend({
 		if (scanRunningOnLoad || batchApplyRunning || repairCard.style.display !== 'none') scheduleRepairPoll();
 
 		if (document && document.body) document.body.setAttribute('data-bcw-ready', '1');
-		function loadDoctorInBackground() {
-			var name = 'doctor_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
-			fs.exec(HELPER_BIN, ['job_start', '--name', name, '--timeout', '30', '--', 'doctor', '--json']).then(function(res) {
-				var started = parseHelperJson(res) || {};
-				if (!started.started) return;
-				var polls = 0;
-				function poll() {
-					fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
-						var st = parseHelperJson(r) || {};
-						if (st.running) {
-							if (++polls > 60) return;
-							setTimeout(poll, 1000);
-							return;
-						}
-						var d = null;
-						try { d = JSON.parse(st.output || ''); } catch (e) {}
-						if (d) { doctorInfo = d; renderRepairBanner(); }
-					}).catch(function() {});
-				}
-				setTimeout(poll, 500);
-			}).catch(function() {});
-		}
-		setTimeout(function() { loadDoctorInBackground(); }, 100);
 		return container;
 	},
 

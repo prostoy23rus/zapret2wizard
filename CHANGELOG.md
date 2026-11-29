@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.43.6] (2026-11-29)
+
+### fix(ui): стабильный рендер важнее фонового doctor
+
+- Фоновый doctor-job создавал постоянные короткие RPC и мог блокировать
+  `job_start`/speedtest (`XHR request timed out` в браузере).
+- Doctor возвращён в `load()`; non-blocking `ensureHostlists` и
+  `data-bcw-ready` маркер сохранены. Это медленнее на первом рендере, но
+  убирает конкуренцию RPC.
+
+
+
 ## [0.43.5] (2026-11-29)
 
 ### fix(ui): фоновый doctor не блокирует действия
