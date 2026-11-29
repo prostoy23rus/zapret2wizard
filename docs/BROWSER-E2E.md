@@ -37,10 +37,11 @@ node tools/browser_e2e.cjs
 - отсутствие «Служба не готова к работе» после отмены;
 - mobile viewport 390×844: ключевая кнопка доступна, горизонтальный overflow = 0;
 - «Замер скорости»: реальный ограниченный HTTP-образец, результат в модалке;
-- «Диагностика»: запуск selftest и отмена без сирот.
+- «Диагностика»: запуск selftest и отмена без сирот;
+- переключение пресета Discord и светлой темы;
 
 Проверено на OpenWrt 25.12.6 / aarch64 / Chrome headless: PASS.
 После отмены helper-процессов нет, служба running, `test preset_youtube` = optimal.
 Последний прогон: `mobileOverflowPx: 0`, steps
-`01-page, 02-running, 03-cancelled, 05-speedtest, 06-diagnostics, 04-mobile`.
+`01-page, 02-running, 03-cancelled, 05-speedtest, 06-diagnostics, 07-preset-theme, 04-mobile`.
 

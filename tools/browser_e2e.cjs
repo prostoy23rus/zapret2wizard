@@ -96,6 +96,19 @@ function fail(message) {
     await page.locator('button').filter({ hasText: 'Закрыть' }).last().click();
     delayJobStatus = false;
     await page.waitForTimeout(500);
+    // Preset + theme controls (desktop).
+    const discordTile = page.locator('div.bcw-tile-btn').filter({ hasText: 'Discord' }).first();
+    await discordTile.waitFor({ state: 'visible', timeout: 30000 });
+    await discordTile.click();
+    await page.waitForTimeout(600);
+    if (!(await discordTile.evaluate((el) => el.classList.contains('active')))) fail('Discord preset did not become active');
+    await page.selectOption('#bcw-theme-select', 'light');
+    await page.waitForTimeout(600);
+    const applied = await page.evaluate(() => document.body.getAttribute('data-bcw-theme') || (document.querySelector('.bcw-wrapper') || {}).getAttribute?.('data-theme'));
+    if (applied !== 'light') fail('light theme not applied: ' + applied);
+    await page.selectOption('#bcw-theme-select', 'auto');
+    await page.waitForTimeout(500);
+    await shot('07-preset-theme');
     // Mobile viewport smoke: key action must stay reachable and page must not
     // overflow horizontally (LuCI sidebar is expected to collapse).
     await page.setViewportSize({ width: 390, height: 844 });
