@@ -1593,7 +1593,9 @@ return view.extend({
 			{ id: 'preset_instagram', icon: '📸', name: 'Instagram' },
 			{ id: 'preset_youtubei', icon: '🧩', name: 'YouTube API' },
 			{ id: 'preset_x', icon: '𝕏', name: 'X (Twitter)' },
-			{ id: 'preset_twitch', icon: '🎮', name: 'Twitch' }
+			{ id: 'preset_twitch', icon: '🎮', name: 'Twitch' },
+			{ id: 'domains', icon: '🎯', name: 'Свои домены' },
+			{ id: 'test_strategy', icon: '🧪', name: 'Тест стратегии' }
 		];
 
 		var chipButtonsMap = {};
