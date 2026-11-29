@@ -326,6 +326,9 @@ chmod +x /usr/bin/blockcheckw-helper 2>/dev/null || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/bin/circular-builder.lua" /usr/bin/circular-builder.lua 8 || true
 fetch_req "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/uci2config" /usr/share/zapret2wizard/uci2config 8
 fetch_req "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/transfer_probe.lua" /usr/share/zapret2wizard/transfer_probe.lua 8
+fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/tspu_catalog.txt" /usr/share/zapret2wizard/tspu_catalog.txt 8 || true
+fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/tspu_classifier.lua" /usr/share/zapret2wizard/tspu_classifier.lua 8 || true
+chmod 644 /usr/share/zapret2wizard/tspu_catalog.txt /usr/share/zapret2wizard/tspu_classifier.lua 2>/dev/null || true
 fetch_req "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/hostlist_io.sh" /usr/share/zapret2wizard/hostlist_io.sh 8
 lua -e 'assert(loadfile("/usr/share/zapret2wizard/transfer_probe.lua"))' || exit 1
 sh -n /usr/share/zapret2wizard/hostlist_io.sh || exit 1
@@ -709,7 +712,11 @@ restore_preinstall() {
 # 9. Автозапуск и проверка конфликтов с другими DPI-службами
 echo -e "${BLUE}ℹ${NC} Включение автозапуска и проверка конфликтов..."
 /etc/init.d/zapret2wizard enable >/dev/null 2>&1 || true
-/usr/bin/blockcheckw-helper cron_install >/dev/null 2>&1 || true
+if [ "${AUTOSETUP:-1}" != "0" ]; then
+    /usr/bin/blockcheckw-helper cron_install >/dev/null 2>&1 || true
+else
+    echo -e "${YELLOW}ℹ${NC} AUTOSETUP=0: cron-строки не трогаю."
+fi
 ( /etc/init.d/zapret2wizard restart >/dev/null 2>&1 </dev/null & )
 if ! wait_zapret_ready; then
     echo "Служба не поднялась сразу — повторный запуск..."

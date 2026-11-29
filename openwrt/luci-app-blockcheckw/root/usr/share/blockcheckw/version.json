@@ -1,9 +1,9 @@
 {
-  "version": "0.44.1",
+  "version": "0.44.2",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0.5: замер скорости для throttled/неуспеха получил «Что делать» и кнопку диагностики"
+    "fix(install): tspu_catalog/classifier устанавливаются; cron_evolve/cron_health читают UCI; AUTOSETUP=0 не трогает cron"
   ]
 }

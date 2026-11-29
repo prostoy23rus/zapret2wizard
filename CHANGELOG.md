@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.44.2] (2026-11-30)
+
+### fix(install): AS21017 installer-дефекты
+
+- `install.sh` теперь копирует `tspu_catalog.txt` и `tspu_classifier.lua`,
+  поэтому «Каталог ТСПУ не найден» после ручной установки не появляется.
+- `AUTOSETUP=0` больше не пересоздаёт cron-строки `bcw-evolve`/`bcw-health`.
+- Добавлены UCI opt-out: `zapret2wizard.main.cron_evolve=0` и
+  `cron_health=0`; `cron_install` удаляет строки и не добавляет их обратно.
+
+
+
 ## [0.44.1] (2026-11-30)
 
 ### P0.5: понятный результат замера скорости

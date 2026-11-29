@@ -6565,8 +6565,11 @@ cmd_cron_install() {
     # Чистим старые задачи (bypass_sync из 0.19.x, прежнее время эволюции),
     # иначе они продолжают дёргать helper каждые 2 минуты после обновления.
     sed -i '/bcw-bypass/d;/bcw-health/d;/bcw-evolve/d' "$cron_file" 2>/dev/null || true
-    echo "$line" >> "$cron_file"
-    echo "*/30 * * * * /usr/bin/blockcheckw-helper health_tick >/dev/null 2>&1 # bcw-health" >> "$cron_file"
+    local cron_evolve cron_health
+    cron_evolve=$(uci -q get zapret2wizard.main.cron_evolve 2>/dev/null || echo 1)
+    cron_health=$(uci -q get zapret2wizard.main.cron_health 2>/dev/null || echo 1)
+    [ "$cron_evolve" = "0" ] || echo "$line" >> "$cron_file"
+    [ "$cron_health" = "0" ] || echo "*/30 * * * * /usr/bin/blockcheckw-helper health_tick >/dev/null 2>&1 # bcw-health" >> "$cron_file"
     /etc/init.d/cron enable >/dev/null 2>&1 || true
     /etc/init.d/cron restart >/dev/null 2>&1 || true
     echo '{"success":true}'
