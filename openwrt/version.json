@@ -1,9 +1,9 @@
 {
-  "version": "0.43.1",
+  "version": "0.43.2",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0.5: onboarding card condition simplified to idle/unknown status; no dependency on strategies array"
+    "fix(ui): onboarding card inserted after quick actions bar (reference node must be attached)"
   ]
 }

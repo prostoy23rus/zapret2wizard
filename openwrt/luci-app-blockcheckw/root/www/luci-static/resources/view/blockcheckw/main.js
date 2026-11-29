@@ -2064,9 +2064,9 @@ return view.extend({
 				]),
 				E('div', { style: 'font-size:12px; opacity:.75; margin-top:10px;' }, 'Поиск может занять 10–40 минут. Во время поиска служба временно останавливается — это нормально.')
 			]);
-			mainLayout.insertBefore(firstRunCard, quickActionsBar);
 		}
 		mainLayout.insertBefore(quickActionsBar, targetSectionCard);
+		if (firstRunCard) mainLayout.insertBefore(firstRunCard, quickActionsBar);
 
 		// Active Strategy Inspector Card
 		// Active Services & Protection Hub (Variant 1: Footstrap Unified Dashboard)

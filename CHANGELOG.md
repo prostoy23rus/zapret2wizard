@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.43.2] (2026-11-29)
+
+### fix(ui): карточка первого запуска не появлялась
+
+- `mainLayout.insertBefore(firstRunCard, quickActionsBar)` вызывался до того,
+  как `quickActionsBar` стал child-узлом `mainLayout` — DOMException
+  NotFoundError. Карточка теперь вставляется после панели действий.
+
+
+
 ## [0.43.1] (2026-11-29)
 
 ### fix(ui): карточка первого запуска не показывалась
