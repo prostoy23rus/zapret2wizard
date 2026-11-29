@@ -5253,6 +5253,9 @@ return view.extend({
 					});
 				}
 
+				var adviceText = !isServiceRunning ? 'Служба остановлена. Запустите её и повторите проверку.' :
+					(statusType === 'degraded') ? 'Служба работает, но часть запросов не подтвердилась. Проверьте диагностику или запустите подбор другой стратегии.' :
+					(statusType === 'blocked' || statusType === 'unknown') ? 'Доступ не подтверждён. Проверьте диагностику; если служба работает — подберите другую стратегию.' : '';
 				var modalBody = [
 					E('div', {
 						style: 'background: ' + bannerBg + '; border: 1.5px solid ' + bannerColor + '; border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;'
@@ -5263,6 +5266,9 @@ return view.extend({
 						]),
 						E('p', { style: 'margin: 6px 0 0 0; font-size: 12px; color: #e5e9f0; line-height: 1.4;' }, parsed.message)
 					]),
+					adviceText ? E('div', {
+						style: 'padding: 10px 12px; background: rgba(97, 175, 239, 0.10); border-left: 3px solid #61afef; border-radius: 4px; font-size: 12.5px; color: #e5e9f0; line-height: 1.45; margin-bottom: 12px;'
+					}, [E('strong', { style: 'color: #61afef;' }, 'Что делать: '), adviceText]) : null,
 					E('div', { style: 'margin-bottom: 12px; font-weight: bold; color: #61afef; font-size: 13px;' }, '🌐 Проверенные эндпоинты и передача данных:'),
 					E('div', { style: 'max-height: 240px; overflow-y: auto; margin-bottom: 14px;' }, rows),
 					stratObj && !stratObj.enabled ? E('div', {
@@ -5270,14 +5276,19 @@ return view.extend({
 					}, '⚠️ Внимание: стратегия zapret2.' + stratObj.section + ' сейчас отключена в Zapret2, трафик идет без неё.') : null
 				].filter(Boolean);
 
-				var modalButtons = [
-					E('button', {
-						class: 'cbi-button cbi-button-neutral',
-						style: 'padding: 6px 16px; font-size: 13px;',
-						click: function() { ui.hideModal(); }
-					}, 'Закрыть')
-				];
-
+				var modalButtons = [];
+				if (!isServiceRunning) {
+					modalButtons.push(E('button', {
+						class: 'cbi-button cbi-button-action',
+						style: 'padding: 6px 16px; font-size: 13px; font-weight: bold;',
+						click: function() { ui.hideModal(); svcAction('start'); }
+					}, '▶ Запустить службу'));
+				}
+				modalButtons.push(E('button', {
+					class: 'cbi-button cbi-button-neutral',
+					style: 'padding: 6px 16px; font-size: 13px;',
+					click: function() { ui.hideModal(); showDiagnosticsModal(); }
+				}, '🩺 Диагностика'));
 				if (!isAllOk) {
 					modalButtons.push(E('button', {
 						class: 'cbi-button cbi-button-action',
@@ -5288,6 +5299,11 @@ return view.extend({
 						}
 					}, '⚡ Запустить поиск рабочей стратегии'));
 				}
+				modalButtons.push(E('button', {
+					class: 'cbi-button cbi-button-neutral',
+					style: 'padding: 6px 16px; font-size: 13px;',
+					click: function() { ui.hideModal(); }
+				}, 'Закрыть'));
 
 				bcwShowModal('Результаты проверки: ' + (pDef.label || currentTarget), modalBody, modalButtons);
 			}).catch(function() {
