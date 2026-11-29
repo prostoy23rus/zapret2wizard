@@ -5429,7 +5429,12 @@ return view.extend({
 					]),
 
 					E('div', { style: 'font-size: 11px; color: #5c6370; text-align: center;' },
-						'Тестовый узел: ' + (parsed.test_name || '') + ' (' + (parsed.test_endpoint || '') + ')')
+						'Тестовый узел: ' + (parsed.test_name || '') + ' (' + (parsed.test_endpoint || '') + ')'),
+					(isThrottled || !isSuccess || parsed.speed_known === false) ? E('div', {
+						style: 'padding: 10px 12px; background: rgba(245, 158, 11, 0.12); border-left: 3px solid #f59e0b; border-radius: 4px; font-size: 12.5px; color: #e5e9f0; line-height: 1.45; margin-top: 8px;'
+					}, [E('strong', { style: 'color: #f59e0b;' }, 'Что делать: '), isThrottled ?
+						'Провайдер ограничивает скорость образца. Запустите подбор другой стратегии или проверьте диагностику; замер не подтверждает воспроизведение.' :
+						'Замер не дал измеримого результата. Проверьте диагностику и повторите замер; если ограничение повторяется — подберите другую стратегию.']) : null
 				].filter(Boolean);
 
 				var modalButtons = [
@@ -5445,6 +5450,11 @@ return view.extend({
 					}, '🔄 Повторить замер')
 				];
 
+				modalButtons.push(E('button', {
+					class: 'cbi-button cbi-button-neutral',
+					style: 'padding: 6px 16px; margin-left: 8px;',
+					click: function() { ui.hideModal(); showDiagnosticsModal(); }
+				}, '🩺 Диагностика'));
 				if (isThrottled || !isSuccess) {
 					modalButtons.push(E('button', {
 						class: 'cbi-button cbi-button-action',
