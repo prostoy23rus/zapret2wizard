@@ -4899,6 +4899,9 @@ return view.extend({
 		function loadResultsForTarget(target) {
 			if (!target || target === 'test_strategy') return;
 			resultsTargetLoaded = target;
+			// Сразу скрываем панель перебора от предыдущей цели, пока грузим новую.
+			uniqueStrategiesCount = 0;
+			updateBatchUI();
 			fs.exec(HELPER_BIN, ['results', target]).then(function(res) {
 				var d = null;
 				try { d = JSON.parse(res.stdout); } catch (e) {}
@@ -4917,6 +4920,7 @@ return view.extend({
 					if (titleEl) titleEl.textContent = 'Найденные рабочие стратегии (0)';
 					var badge = resultsCard.querySelector('.bcw-strats-count-badge');
 					if (badge) badge.textContent = '0 шт.';
+					updateBatchUI();
 					strategiesListEl.appendChild(E('div', { style: 'padding: 12px 14px; color: #abb2bf; font-size: 13px; line-height: 1.5;' },
 						'Для «' + label + '» ещё нет сохранённых результатов подбора — нажмите «Запустить поиск», чтобы найти стратегии именно для этого сервиса.'));
 					updateSpoilerUI();
