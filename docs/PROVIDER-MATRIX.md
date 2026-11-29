@@ -18,7 +18,17 @@
 | 2026-11-27 | AS24955 | Уфанет | netis N6 V2 | 25.12.6 | 0.37.37 | unknown | X | degraded, 46 КБ | circular-стратегия не сработала — нужен отдельный подбор |
 | 2026-11-27 | AS12389 | Ростелеком | Routerich AX3000 | 25.12.6 | 0.38.7 | sni_blocked | YouTube | optimal, 3.1 МБ объёмный гейт | `--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:ip_ttl=4`; проверено на живом роутере |
 
-Источники: issue #15 (AS24955), live-проверка maintainer (AS12389).
+| 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro (mt7621, mipsel_24kc) | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | YouTube | optimal, 4 076 158 Б / 200 / 81 КБ/с | `multisplit:pos=midsld:seqovl=681:seqovl_pattern=fake_default_tls` |
+| 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | YouTube API | optimal, 405 / 1 588 Б | `hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000` |
+| 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | Discord | degraded, 4 356 864 Б / 200 / 49 КБ/с | `hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000`; вручную подтверждено |
+| 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | X | degraded, 46 080 Б / 200 / 16 КБ/с | `multisplit:pos=midsld:seqovl=681` |
+| 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | Instagram | degraded, 000 | IP-блок (Meta не отвечает на SYN); сканер дал ложные positives |
+| 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | Twitch | degraded, 226 729 Б / 200 / 91 КБ/с | не заблокирован; degraded из-за 403 usher |
+| 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | General/User | optimal, 96 503 Б / 200 / 6 КБ/с | `multisplit seqovl=681`; из 82 доменов: 18 без обхода, 6 DNS-sinkhole, 12 IP-блок |
+
+> AS21017: отчёт снят на устаревшем сканере 0.12.1; auto-apply/Instagram positives требуют перепроверки на 0.44.2. Installer-дефекты (cron, tspu_catalog) исправлены в 0.44.2.
+
+Источники: issue #15 (AS24955), issue #17 (AS21017), live-проверка maintainer (AS12389). issue #17 (AS21017).
 
 ## Как добавить
 
