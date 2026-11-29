@@ -3832,6 +3832,7 @@ return view.extend({
 		var scanTimerInterval = null;
 		var lastProgressChangeTime = Date.now();
 		var lastPercentVal = -1;
+var lastScanPercent = 0;
 		var doneRefreshRequested = false;
 
 		function formatDuration(ms) {
@@ -4650,6 +4651,7 @@ return view.extend({
 			scanStartTime = Date.now();
 			lastProgressChangeTime = Date.now();
 			lastPercentVal = 10;
+			lastScanPercent = 0;
 			progressTimerEl.textContent = '⏱ 00:00';
 
 			if (scanTimerInterval) clearInterval(scanTimerInterval);
@@ -4780,6 +4782,7 @@ return view.extend({
 										E('div', {}, 'Проверено вариантов: ' + (st.tried || st.total || 0) + ' · найдено профилей: ' + (st.scan_found !== undefined ? st.scan_found : stratsCount)),
 										E('div', {}, 'Тип блокировки: ' + (st.block_type || 'не определён')),
 										E('div', {}, st.scan_limited ? 'Скан остановлен по лимиту времени — стратегий могло не хватить.' : 'Перебор завершён полностью.'),
+										((st.target === 'builtin' || st.target === 'general') && !st.current_ok) ? E('div', { style: 'margin-top:6px; color:#e5c07b;' }, 'Встроенные хосты проверяются по одному домену-представителю. Если он у провайдера недоступен без обхода, 0 стратегий здесь ожидаем — проверьте другой домен через «Свои домены».') : null,
 										E('div', { style: 'margin-top:6px;' }, (st.scan_found > 0 && stratsCount === 0)
 											? 'Сканер нашёл рабочие профили, но применение не подтвердилось. Откройте строку сервиса через ✎ и вставьте стратегию вручную.'
 											: (st.current_ok ? 'Сервис открывается с текущей стратегией — менять нечего.' : 'Проверьте доступность домена и повторите поиск; при повторе перебор идёт по расширенной матрице.'))
@@ -4804,6 +4807,15 @@ return view.extend({
 
 		function updateProgressUI(st) {
 			var pct = st.percent || 0;
+			// Сканер идёт в два этапа (probe → adaptive); не откатываем полоску
+			// назад между этапами — иначе кажется, что результаты потерялись.
+			if (st.status === 'running' && activeScanInProgress) {
+				if (pct < lastScanPercent) pct = lastScanPercent;
+				else lastScanPercent = pct;
+			} else if (st.status === 'done') {
+				pct = 100;
+				lastScanPercent = 100;
+			}
 			progressBarEl.style.width = pct + '%';
 			progressPercentEl.textContent = pct + '%';
 			progressTextEl.textContent = st.phase || '';
