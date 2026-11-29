@@ -415,3 +415,15 @@ Doctor запускается лениво через 10 с и откладыв�
 | Speedtest throttled/unknown: «Что делать» + диагностика | реализовано (0.44.1) |
 
 Служба после тестов: running, 3 nfqws2, test optimal.
+
+## 0.44.2: installer/AS21017 (live)
+
+| Проверка | Результат |
+|---|---|
+| `/usr/share/zapret2wizard/tspu_catalog.txt` + `tspu_classifier.lua` после установки | PASS |
+| `cron_evolve=0`/`cron_health=0` → `cron_install` удаляет строки | PASS (none) |
+| Возврат `1` → строки `bcw-evolve`/`bcw-health` восстанавливаются | PASS |
+| `AUTOSETUP=0` не трогает cron в `install.sh` | исправлено (syntax + logic) |
+| Служба после проверок | running, 3 nfqws2, test optimal |
+
+AS21017 отчёт добавлен в PROVIDER-MATRIX; в #17 запрошена перепроверка на 0.44.2 и сканере 0.18.64.
