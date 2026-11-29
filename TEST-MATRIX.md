@@ -404,3 +404,14 @@ Doctor запускается лениво через 10 с и откладыв�
 | Служба после теста | running, 3 nfqws2, test optimal |
 
 Скрипт: `tools/browser_failure.cjs`.
+
+## P0.5: скорость и новые цели (0.44.1)
+
+| Проверка | Результат |
+|---|---|
+| Плитки «Свои домены»/«Тест стратегии» | PASS, доступны |
+| Failure-state по невалидному URL | PASS (`result-advice`, блок «Что делать») |
+| Обычный speedtest | PASS, 5.45 с |
+| Speedtest throttled/unknown: «Что делать» + диагностика | реализовано (0.44.1) |
+
+Служба после тестов: running, 3 nfqws2, test optimal.
