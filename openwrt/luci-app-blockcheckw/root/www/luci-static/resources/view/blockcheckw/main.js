@@ -5308,7 +5308,18 @@ return view.extend({
 				bcwShowModal('Результаты проверки: ' + (pDef.label || currentTarget), modalBody, modalButtons);
 			}).catch(function() {
 				ui.hideModal();
-				ui.addNotification(null, E('p', {}, 'Не удалось выполнить комплексную сетевую проверку.'), 'danger');
+				var why = isServiceRunning ?
+					'Проверка не выполнилась. Откройте диагностику и проверьте журнал helper.' :
+					'Служба остановлена — проверка недоступна. Запустите службу Zapret2Wizard и повторите проверку.';
+				var btns = [];
+				if (!isServiceRunning) {
+					btns.push(E('button', { class: 'cbi-button cbi-button-action', click: function() { ui.hideModal(); svcAction('start'); } }, '▶ Запустить службу'));
+				}
+				btns.push(E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); showDiagnosticsModal(); } }, '🩺 Диагностика'));
+				btns.push(E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть'));
+				bcwShowModal('Не удалось выполнить проверку', [
+					E('p', { style: 'font-size:13px; color:#e5e9f0; line-height:1.5;' }, why)
+				], btns);
 			});
 		}
 
