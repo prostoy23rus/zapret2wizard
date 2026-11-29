@@ -1,9 +1,9 @@
 {
-  "version": "0.43.2",
+  "version": "0.43.3",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(ui): onboarding card inserted after quick actions bar (reference node must be attached)"
+    "P0.5: doctor вынесен из критического пути первого рендера, догружается после отрисовки"
   ]
 }

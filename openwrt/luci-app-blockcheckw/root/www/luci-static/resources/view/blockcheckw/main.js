@@ -677,7 +677,7 @@ return view.extend({
 				checkHelperStatus(),
 				getZapretInfoRetry(3),
 				getMetrics(),
-				getDoctor(),
+				Promise.resolve(null), // doctor is slow; load it after first paint
 				getConflicts(),
 				getApplyAllStatus()
 			]);
@@ -6104,6 +6104,7 @@ return view.extend({
 		renderRepairBanner();
 		if (scanRunningOnLoad || batchApplyRunning || repairCard.style.display !== 'none') scheduleRepairPoll();
 
+		setTimeout(function() { refreshRepairStatus(); }, 100);
 		return container;
 	},
 
