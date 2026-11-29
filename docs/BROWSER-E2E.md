@@ -43,3 +43,14 @@ node tools/browser_e2e.cjs
 Проверено: `04-preset-theme`, `05-mobile` — PASS.
 
 
+
+## Long-job browser checks
+
+`tools/browser_longjobs.cjs` — отдельный сценарий speedtest в чистом контексте:
+реальный ограниченный HTTP-образец должен показать результат в модалке.
+
+Отмена диагностики в headless-Chrome периодически получает `XHR request timed
+out` на `job_start` (LuCI под нагрузкой), хотя helper-job стартует. Поэтому она
+проверяется live/helper: `job_start selftest` → `job_stop` → процессов нет,
+служба running.
+

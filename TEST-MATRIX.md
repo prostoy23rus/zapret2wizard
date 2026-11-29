@@ -359,3 +359,16 @@ CI не запускает: требуется живой роутер и бра
 Оптимизация первого рендера 0.43.3–0.43.5 (background doctor) откачена в
 0.43.6 из-за конкуренции RPC с job_start. Стабильность важнее секунд загрузки.
 Нужен отдельный дизайн фоновой диагностики (например, без частого polling).
+
+## P0.5: ленивый doctor и E2E (0.43.7)
+
+| Проверка | Результат |
+|---|---|
+| app load (3 прогона) | **6.4–6.6 с** |
+| Browser speedtest result | PASS, 5.5 с |
+| Browser UI smoke (preset/theme/mobile) | PASS |
+| Live diagnostics cancel | PASS (job_stop, без сирот) |
+| Headless diagnostics cancel | флейк `XHR timeout` на `job_start`; не автоматизируем |
+
+Doctor запускается лениво через 10 с и откладывается, пока активна long-job;
+это вернуло быстрый первый рендер без конкуренции с job_start.
