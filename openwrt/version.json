@@ -1,9 +1,9 @@
 {
-  "version": "0.44.2",
+  "version": "0.44.3",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(install): tspu_catalog/classifier устанавливаются; cron_evolve/cron_health читают UCI; AUTOSETUP=0 не трогает cron"
+    "fix(dns): таймаут резолвера считается DNS-сбоем; залипший DoH-маршрут переназначается на живой порт; подсказка в ошибке"
   ]
 }

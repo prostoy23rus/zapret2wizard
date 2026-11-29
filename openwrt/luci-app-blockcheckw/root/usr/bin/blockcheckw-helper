@@ -1166,12 +1166,12 @@ scan_dns_mode() {
     [ -n "$d" ] || { echo auto; return 0; }
     out=$(nslookup "$d" 127.0.0.1 2>&1)
     case "$out" in
-        *"can't find"*|*NXDOMAIN*|*SERVFAIL*|"") ;;
+        *"can't find"*|*NXDOMAIN*|*SERVFAIL*|*"timed out"*|*"no servers"*|*"connection refused"*|"") ;;
         *) echo auto; return 0 ;;
     esac
     out=$(nslookup "$d" 2>&1)
     case "$out" in
-        *"can't find"*|*NXDOMAIN*|*SERVFAIL*|"")
+        *"can't find"*|*NXDOMAIN*|*SERVFAIL*|*"timed out"*|*"no servers"*|*"connection refused"*|"")
             # Заодно чиним DNS для клиентов: иначе DPI-обход есть, а сайт
             # всё равно не открывается — провайдер отдаёт NXDOMAIN.
             dns_doh_ensure "$(dns_doh_base "$d")"
@@ -2346,7 +2346,7 @@ EOF
 
         local dns_err=$(grep -E 'DNS resolve failed|no IPv4 addresses found|DNS resolution error' "$LOG_FILE" 2>/dev/null | tail -n 1)
         if [ -n "$dns_err" ]; then
-            write_status "error" 0 "Ошибка DNS: $dns_err" ",\"strategies\":[]"
+            write_status "error" 0 "Ошибка DNS: $dns_err. Проверьте DoH-резолвер (https-dns-proxy) и DNS на роутере." ",\"strategies\":[]"
             echo "[blockcheckw-helper] Scan failed with DNS error: $dns_err" >> "$LOG_FILE"
         elif [ "$found_count" -gt 0 ]; then
             local final_msg="Найдено рабочих стратегий: $found_count"
@@ -4755,20 +4755,27 @@ dns_doh_ensure() {
     bcw_lifecycle_policy_run dns dns_doh_ensure_locked "$@"
 }
 dns_doh_ensure_locked() {
-    local dom="$1" port=5053 out
+    local dom="$1" port=5053 out alt s existing
     [ -n "$dom" ] || return 0
     case "$dom" in *[!a-zA-Z0-9.-]*) return 0 ;; esac
     uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1 || return 0
     netstat -ln 2>/dev/null | grep -q '127.0.0.1:5053' || return 0
-    if uci -q get dhcp.@dnsmasq[0].server 2>/dev/null | grep -q "/$dom/"; then return 0; fi
+    out=$(nslookup "$dom" 127.0.0.1 2>&1)
+    case "$out" in
+        *"can't find"*|*NXDOMAIN*|*SERVFAIL*|*"timed out"*|*"no servers"*|*"connection refused"*|"") ;;
+        *) return 0 ;;
+    esac
+    # Удаляем залипший per-domain маршрут (например, на умерший 5055).
+    existing=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null)
+    for s in $existing; do
+        case "$s" in "/$dom/"*) uci -q del_list dhcp.@dnsmasq[0].server="$s" 2>/dev/null || true ;; esac
+    done
     bcw_lifecycle_dns_add server "/$dom/127.0.0.1#5053" || return 1
     uci commit dhcp 2>/dev/null || return 0
     safe_dns_restart >/dev/null 2>&1 || true
-    # Если штатный DoH сам фильтрует домен — переключаем на cloudflare.
-    out=$(nslookup -type=a "$dom" 127.0.0.1 2>&1)
+    out=$(nslookup "$dom" 127.0.0.1 2>&1)
     case "$out" in
-        *"can't find"*|*NXDOMAIN*|*SERVFAIL*)
-            local alt
+        *"can't find"*|*NXDOMAIN*|*SERVFAIL*|*"timed out"*|*"no servers"*|*"connection refused"*|"")
             alt=$(dns_doh_cloudflare_port)
             if [ -n "$alt" ]; then
                 uci del_list dhcp.@dnsmasq[0].server="/$dom/127.0.0.1#5053" 2>/dev/null || true
@@ -4781,7 +4788,6 @@ dns_doh_ensure_locked() {
     esac
     echo "[blockcheckw-helper] DNS: $dom через DoH (127.0.0.1#$port)" >> "$LOG_FILE" 2>/dev/null || true
 }
-
 dns_doh_base() {
     echo "$1" | awk -F. '{ if (NF > 2) print $(NF-1) "." $NF; else print $0 }'
 }
