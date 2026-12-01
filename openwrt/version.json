@@ -1,9 +1,9 @@
 {
-  "version": "0.44.9",
+  "version": "0.44.10",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(test): перед test Instagram принудительно восстанавливает DNS-пины Meta, устраняя curl_exit_6"
+    "fix(helper): восстановлена строка enabled-проверки Instagram после синтаксической ошибки 0.44.9"
   ]
 }
