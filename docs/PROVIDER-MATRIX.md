@@ -28,7 +28,13 @@
 
 > AS21017: отчёт снят на устаревшем сканере 0.12.1; auto-apply/Instagram positives требуют перепроверки на 0.44.2. Installer-дефекты (cron, tspu_catalog) исправлены в 0.44.2.
 
-Источники: issue #15 (AS24955), issue #17 (AS21017), live-проверка maintainer (AS12389). issue #17 (AS21017).
+| 2026-12-01 | AS12714 | MegaFon | netis NX32U (filogic, aarch64) | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | YouTube | optimal, 4 111 571 Б / 200 / 84 КБ/с | `fakeddisorder:pos=midsld:tcp_md5` |
+| 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | YouTube API | optimal, 405 / 1 588 Б | `multidisorder` + fake google blob |
+| 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | Discord | degraded, 4 356 877 Б / 200 / 81 КБ/с | `hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000` |
+| 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | X | degraded, 46 106 Б / 200 / 36 КБ/с | circular-профиль |
+| 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | Instagram | degraded, 404 / 363 Б | `hostfakesplit:host=google.com`; картинки/видео работают |
+
+Источники: issue #15 (AS24955), issue #17 (AS21017), issue #18 (AS12714), live-проверка maintainer (AS12389). issue #18 (AS12714). issue #17 (AS21017).
 
 ## Как добавить
 

@@ -1,9 +1,9 @@
 {
-  "version": "0.44.5",
+  "version": "0.44.6",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(ui): прогресс не откатывается между этапами; для builtin 0 объясняется недоступным доменом-представителем"
+    "fix(apply): stale lock восстанавливается по pid/liveness; required CDN проверки Discord/X используют реальные объекты вместо корня 404/400"
   ]
 }

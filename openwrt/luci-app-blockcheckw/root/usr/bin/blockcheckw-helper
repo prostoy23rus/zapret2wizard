@@ -3324,11 +3324,30 @@ LUA
 
 
 cmd_apply() {
-    if ! mkdir /var/run/bcw_apply_runtime.lock 2>/dev/null; then
-        engine_reply 0 "Применение стратегии уже выполняется"; return 1
+    local lock=/var/run/bcw_apply_runtime.lock
+    local pid
+    if ! mkdir "$lock" 2>/dev/null; then
+        pid=$(cat "$lock/pid" 2>/dev/null || true)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            engine_reply 0 "Применение стратегии уже выполняется"; return 1
+        fi
+        # Пустой каталог без живого pid — остаток прошлого apply/kill.
+        # Он блокировал применение навсегда (issue #17).
+        if [ -d "$lock" ] && [ ! -L "$lock" ]; then
+            pid=$(cat "$lock/pid" 2>/dev/null || true)
+            if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+                rm -rf "$lock" 2>/dev/null || true
+            else
+                engine_reply 0 "Применение стратегии уже выполняется"; return 1
+            fi
+        fi
+        if ! mkdir "$lock" 2>/dev/null; then
+            engine_reply 0 "Применение стратегии уже выполняется"; return 1
+        fi
     fi
+    echo $ > "$lock/pid" 2>/dev/null || true
     (
-        trap 'rmdir /var/run/bcw_apply_runtime.lock 2>/dev/null || true' EXIT
+        trap 'rm -rf "$lock" 2>/dev/null || true' EXIT
         trap 'exit 1' INT TERM HUP
         cmd_apply_impl "$@"
     )
