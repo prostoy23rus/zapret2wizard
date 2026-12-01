@@ -439,3 +439,15 @@ AS21017 отчёт добавлен в PROVIDER-MATRIX; в #17 запрошен�
 Причина: при пустом результате `uniqueStrategiesCount` обнулялся, но
 `updateBatchUI()` не вызывался; панель держала число от прошлой цели.
 
+
+## 0.45.0 live-проверка (Routerich AX3000, AS12389)
+
+| Проверка | Результат |
+|---|---|
+| `test preset_discord` | **optimal** (STUN optional, остальные required 200/206) |
+| `youtube_audit` | валидный JSON, `"quic":{"reject":false}` |
+| `info` → `youtubei.domain_count` | **1** |
+| `evolve_status` → top.id = hash(args); `genome_args` | **ok**, args найдены |
+| `dead_clusters_status` | enabled, 17 alive / 0 dead, error пустой |
+| Служба | running, 3 nfqws2 |
+
