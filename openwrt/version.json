@@ -1,9 +1,9 @@
 {
-  "version": "0.44.10",
+  "version": "0.44.11",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(helper): восстановлена строка enabled-проверки Instagram после синтаксической ошибки 0.44.9"
+    "fix(helper): чистый helper из 0.44.8 + принудительные DNS-пины Instagram перед test; 0.44.9/10 отозваны"
   ]
 }
