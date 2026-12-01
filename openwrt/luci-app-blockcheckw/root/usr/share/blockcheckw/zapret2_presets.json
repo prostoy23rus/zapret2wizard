@@ -172,7 +172,7 @@
         },
         {
           "name": "CDN обновлений и вложений (stable.dl2.discordapp.net)",
-          "url": "https://stable.dl2.discordapp.net",
+          "url": "https://stable.dl2.discordapp.net/distro/app/stable/win/x86/1.0.9059/DiscordSetup.exe",
           "range": "0-4096"
         },
         {
@@ -270,7 +270,7 @@
         },
         {
           "name": "Медиа CDN (pbs.twimg.com)",
-          "url": "https://pbs.twimg.com",
+          "url": "https://pbs.twimg.com/profile_images/1683325380441128960/yRsRRjGO_400x400.jpg",
           "range": "0-4096"
         }
       ],

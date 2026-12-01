@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.44.7] (2026-12-01)
+
+### fix(packaging): CDN endpoints в пакетной копии presets
+
+- 0.44.6 поправил `strategies/zapret2_presets.json`, но пакет ставит
+  `openwrt/.../zapret2_presets.json`; фикс Discord/X не доезжал.
+- Обе копии синхронизированы: Discord использует реальный DiscordSetup.exe,
+  X — реальное изображение pbs.twimg.com.
+
+
+
 ## [0.44.6] (2026-12-01)
 
 ### fix(apply): stale lock и CDN-корни (AS21017, issue #17)
