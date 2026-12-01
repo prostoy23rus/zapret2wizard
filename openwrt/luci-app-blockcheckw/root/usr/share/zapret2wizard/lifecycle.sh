@@ -307,6 +307,7 @@ bcw_lifecycle_remove_locked() {
     # Also retire files left by an in-place bundle update over a package.
     bcw_lifecycle_remove_files || { bcw_lifecycle_error "owned files remain"; rm -f "$root/var/run/bcw_service.removing"; return 1; }
     [ -z "$(bcw_lifecycle_engines)" ] || { bcw_lifecycle_error "owned engines remain"; rm -f "$root/var/run/bcw_service.removing"; return 1; }
+    rm -rf "$root/var/run/bcw_jobs" "$root/var/run/bcw_apply_runtime.lock" "$root/var/run/bcw_start.lock" "$root/var/run/bcw_applyall.lock" "$root/var/run/bcw_dead_clusters.lock" 2>/dev/null || true
     rm -f "$root/var/run/bcw_service.removing"
 }
 bcw_lifecycle_remove_status() {

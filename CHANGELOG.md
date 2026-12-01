@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.45.0] (2026-12-01)
+
+### Аудит 2026-12-01: P0/P1 исправления
+
+- **BUG-01** `cmd_apply`: PID-файл блокировки записывается через `printf "$$"`.
+- **BUG-02** Эволюция: `mode_status` отдаёт `hash(args)`; `mode_args` ищет hash + sibling-бакеты; `genome_apply` поддерживает `preset_youtubei`, ставит `enabled=1`, парсит JSON через `luci.jsonc` и вызывает `uci2config`.
+- **BUG-03** Discord STUN помечен optional; провал `apply` пишет `runs=1` вместо `0` для честного stability.
+- **BUG-04** `install.sh` и `cmd_update` теперь ставят `dead_clusters.lua`, `quicprobe.lua` и пакетную копию presets; dead_clusters пишет `module_missing` в meta.
+- **BUG-05** `youtube_audit` отдаёт валидный boolean для `quic.reject`.
+- **BUG-06** `next_run` эволюции = 06:10; добавлена кнопка остановки эволюции.
+- **BUG-07/08/10** UI: `null` в speedtest, активный счётчик доменов, скрытие кнопки остановки батча.
+- **BUG-09** устаревшие `gateway.instagram.com` заменены на `www.instagram.com`.
+- **BUG-11** `domain_count` YTApi читает путь через UCI.
+- **BUG-12** ротация завершённых job в `/var/run/bcw_jobs`; uninstall чистит runtime-lock.
+- **BUG-15** PROVIDER-MATRIX приведена к 0.44.11/0.45.0.
+
+**Осталось:** mipsel-сборка сканера (BUG-04), архитектура эволюции (BUG-13), flake browser_longjobs (BUG-14).
+
+
+
 ## [0.44.11] (2026-12-01)
 
 ### fix(helper): восстановление после битых 0.44.9/0.44.10

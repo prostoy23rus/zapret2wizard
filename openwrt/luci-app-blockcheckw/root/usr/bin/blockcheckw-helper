@@ -1352,7 +1352,7 @@ cmd_start() {
             ;;
         preset_instagram|instagram)
             domain=$(get_preset_param "preset_instagram" "domain")
-            [ -n "$domain" ] || domain="gateway.instagram.com"
+            [ -n "$domain" ] || domain="www.instagram.com"
             protocols="tls12,tls13"
             ;;
         tcp16)
@@ -3345,7 +3345,7 @@ cmd_apply() {
             engine_reply 0 "Применение стратегии уже выполняется"; return 1
         fi
     fi
-    echo $ > "$lock/pid" 2>/dev/null || true
+    printf '%s\n' "$$" > "$lock/pid" 2>/dev/null || true
     (
         trap 'rm -rf "$lock" 2>/dev/null || true' EXIT
         trap 'exit 1' INT TERM HUP
@@ -3460,7 +3460,7 @@ cmd_apply_impl() {
             port="443"
             l7="tls"
             hostlist="list_hosts_instagram"
-            test_url="https://gateway.instagram.com"
+            test_url="https://www.instagram.com"
             ;;
         tcp16)
             base_sec="BlockcheckW_TCP16"
@@ -4022,7 +4022,7 @@ target_domain() {
         preset_discord|discord) echo "discord.com" ;;
         preset_twitch|twitch) echo "twitch.tv" ;;
         preset_x|x) echo "x.com" ;;
-        preset_instagram|instagram) echo "gateway.instagram.com" ;;
+        preset_instagram|instagram) echo "www.instagram.com" ;;
         builtin|general) echo "rutracker.org" ;;
         *) echo "" ;;
     esac
@@ -4321,7 +4321,7 @@ elseif preset_key == "preset_instagram" then
     test_endpoint = "https://www.instagram.com/static/images/ico/favicon.ico/36b35e95d3cb.ico"
     test_range = ""
     test_name = "Instagram Web & CDN (Медиапоток)"
-    fallback_endpoint = "https://gateway.instagram.com"
+    fallback_endpoint = "https://www.instagram.com/"
 else
     local custom = (arg2 and arg2 ~= "") and arg2 or (preset_obj and (preset_obj.test_url or preset_obj.domain)) or arg1
     if not custom:match("^https?://") then custom = "https://" .. custom end
@@ -5999,13 +5999,13 @@ _info_json_shell() {
         local hl=$(uci -q get "zapret2wizard.$sec.hostlist")
         local key=$(_info_sec_key "$sec")
         local cnt=0
+        local f=""
         case "$hl" in
-            list_hosts_*)
-                local f="/etc/zapret2wizard/ipset/zapret_hosts_${hl#list_hosts_}.txt"
-                if [ -f "$f" ]; then cnt=$(grep -vc '^#' "$f" 2>/dev/null); fi
-                cnt=${cnt:-0}
-                ;;
+            list_hosts_*) f="/etc/zapret2wizard/ipset/zapret_hosts_${hl#list_hosts_}.txt" ;;
+            *) f=$(uci -q get "zapret2wizard.$hl.path" 2>/dev/null || true) ;;
         esac
+        if [ -n "$f" ] && [ -f "$f" ]; then cnt=$(grep -vc '^#' "$f" 2>/dev/null); fi
+        cnt=${cnt:-0}
         # tr: переносы/табы внутри значения — валидный JSON не позволяет;
         # для аргументов nfqws это пробелы, поэтому нормализуем до sed.
         local esc=$(printf '%s' "$script" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g')
@@ -6358,7 +6358,7 @@ cmd_youtube_audit() {
     done
     PROBE_TIMEOUT="$_probe_timeout_old"
     qm=$(uci -q get zapret2wizard.main.quic_mode); [ -n "$qm" ] || qm=auto
-    qr=$(uci -q get firewall.reject_quic.enabled); [ -n "$qr" ] || qr=?
+    qr=$(uci -q get firewall.reject_quic.enabled 2>/dev/null); case "$qr" in 1) qr=true ;; *) qr=false ;; esac
     ok=false
     [ "$score" -ge "$total" ] && ok=true
     printf '{"ok":%s,"score":%s,"total":%s,"advice":"%s","advice_text":"%s","checks":[%s],"quic":{"mode":"%s","reject":%s}}\n' \
@@ -6386,8 +6386,7 @@ cmd_genome_apply() {
     [ -n "$provider" ] || provider="default"
 
     local json=$(lua "$evo" args "$genomes" "$provider" "$id" 2>/dev/null)
-    # аргументы без кавычек — берём до первой закрывающей кавычки
-    local args=$(printf '%s' "$json" | sed -n 's/.*"args":"\([^"]*\)".*/\1/p')
+    local args=$(printf '%s' "$json" | lua -e 'local j=require("luci.jsonc"); local d=j.parse(io.read("*a")); if d then print(d.args or "") end' 2>/dev/null)
     [ -n "$args" ] || { echo '{"ok":false,"error":"геном не найден"}'; return 1; }
 
     case "$target" in
@@ -6396,12 +6395,16 @@ cmd_genome_apply() {
         preset_x|x)             sec="BlockcheckW_X" ;;
         preset_instagram|instagram) sec="BlockcheckW_Instagram" ;;
         preset_twitch|twitch)   sec="BlockcheckW_Twitch" ;;
+        preset_youtubei|youtubei) sec="YTApi" ;;
+        builtin|general|domains) sec="BlockcheckW_General" ;;
         *)                      sec="BlockcheckW_General" ;;
     esac
 
     local pkg=$(_strategy_pkg)
+    uci -q set "$pkg.$sec.enabled=1" 2>/dev/null || true
     uci -q set "$pkg.$sec.script=$args" || { echo '{"ok":false,"error":"нет секции"}'; return 1; }
     uci -q commit "$pkg" || true
+    /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
 
     # перезапуск в фоне: не блокируем интерфейс
     _svc_stop
@@ -6455,6 +6458,19 @@ cmd_strategy_set() {
 }
 
 # Статус эволюции для LuCI: провайдер, история, топ геномов.
+cmd_evolve_stop() {
+    local p
+    p=$(cat /tmp/bcw_evolve.running 2>/dev/null || true)
+    if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
+        job_signal_tree "$p" TERM 2>/dev/null || true
+        sleep 1
+        job_signal_tree "$p" KILL 2>/dev/null || true
+    fi
+    rm -f /tmp/bcw_evolve.running /tmp/bcw_evolve.progress /tmp/bcw_evolve.hb.* /tmp/bcw_evolve_cfg.* 2>/dev/null || true
+    _svc_running || _svc_start_bg
+    echo '{"stopped":true}'
+}
+
 cmd_evolve_status() {
     local evo="/usr/share/zapret2wizard/evolve.lua"
     local genomes="/etc/zapret2wizard/genomes.json"
@@ -6951,12 +6967,12 @@ EVOSEED
             fi
             ( /etc/init.d/zapret2wizard restart >/dev/null 2>&1 & )
             wait_dpi_ready 20
-            verified_lines="${verified_lines}${id}|0|0|0|0
+            verified_lines="${verified_lines}${id}|0|0|1|0
 "
             continue
         fi
         if [ "$apply_rc" != 0 ] || ! bcw_apply_accepted "$res" "$target" "$args"; then
-            verified_lines="${verified_lines}${id}|0|0|0|0
+            verified_lines="${verified_lines}${id}|0|0|1|0
 "
             echo "[$(_evo_ts)] --   применение не подтверждено за $(( $(date +%s) - cand_t0 ))с · $args"
             continue
@@ -7471,6 +7487,10 @@ cmd_update() {
     for probe_module in transfer_probe.lua hostlist_io.sh; do
         fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/$probe_module" "$tmp_dir/$probe_module" 12 || ok=0
     done
+    local extra_module
+    for extra_module in evolve.lua strategy_memory.lua dead_clusters.lua quicprobe.lua uci2config quic_reject.sh baseline_snapshot.sh baseline_restore.sh; do
+        fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/$extra_module" "$tmp_dir/$extra_module" 12 || true
+    done
     lua - "$tmp_dir/transfer_probe.lua" << 'LUA'
 assert(loadfile(arg[1]))
 LUA
@@ -7577,6 +7597,13 @@ LUA
     [ -s "$tmp_dir/tspu_catalog.txt" ] && cp -f "$tmp_dir/tspu_catalog.txt" /usr/share/zapret2wizard/tspu_catalog.txt
     [ -s "$tmp_dir/tspu_classifier.lua" ] && cp -f "$tmp_dir/tspu_classifier.lua" /usr/share/zapret2wizard/tspu_classifier.lua
     chmod 644 /usr/share/zapret2wizard/tspu_catalog.txt /usr/share/zapret2wizard/tspu_classifier.lua 2>/dev/null || true
+    local extra_module
+    for extra_module in evolve.lua strategy_memory.lua dead_clusters.lua quicprobe.lua; do
+        [ -s "$tmp_dir/$extra_module" ] && cp -f "$tmp_dir/$extra_module" "/usr/share/zapret2wizard/$extra_module" && chmod 644 "/usr/share/zapret2wizard/$extra_module"
+    done
+    for extra_module in uci2config quic_reject.sh baseline_snapshot.sh baseline_restore.sh; do
+        [ -s "$tmp_dir/$extra_module" ] && cp -f "$tmp_dir/$extra_module" "/usr/share/zapret2wizard/$extra_module" && chmod 755 "/usr/share/zapret2wizard/$extra_module"
+    done
 
     chmod +x /usr/bin/blockcheckw-helper /usr/bin/circular-builder.lua
     chmod 644 /www/luci-static/resources/view/blockcheckw/main.js
@@ -7888,9 +7915,15 @@ cmd_dead_clusters_cron_run() {
 cmd_dead_clusters_scan_impl() {
     dead_clusters_enabled || return 0
     command -v curl >/dev/null 2>&1 || return 1
-    command -v lua >/dev/null 2>&1 || { dead_clusters_log "lua missing"; return 1; }
-    [ -r "$DEAD_CLUSTERS_MODULE" ] || { dead_clusters_log "module missing"; return 1; }
     mkdir -p "$DEAD_CLUSTERS_DIR" 2>/dev/null || return 1
+    command -v lua >/dev/null 2>&1 || {
+        printf 'last_scan=0\nduration=0\nalive=0\ndead=0\nhosts=0\npairs=0\nsubnets=0\nsingles=0\nfrozen=0\ncapped=0\nerror=lua_missing\n' > "$DEAD_CLUSTERS_STATE" 2>/dev/null || true
+        dead_clusters_log "lua missing"; return 1;
+    }
+    [ -r "$DEAD_CLUSTERS_MODULE" ] || {
+        printf 'last_scan=0\nduration=0\nalive=0\ndead=0\nhosts=0\npairs=0\nsubnets=0\nsingles=0\nfrozen=0\ncapped=0\nerror=module_missing\n' > "$DEAD_CLUSTERS_STATE" 2>/dev/null || true
+        dead_clusters_log "module missing"; return 1;
+    }
     dead_clusters_log "scan start"
     if ! dead_clusters_lock_acquire; then dead_clusters_log "scan busy"; return 0; fi
     local tmp tmpdir started finished hosts pairs alive dead now last_scan duration
@@ -8110,6 +8143,18 @@ job_name_valid() {
 
 job_dir_for() { printf "%s/%s" "$BCW_JOBS_ROOT" "$1"; }
 
+job_prune_done() {
+    local now dir m
+    now=$(date +%s)
+    for dir in "$BCW_JOBS_ROOT"/*; do
+        [ -d "$dir" ] || continue
+        [ -f "$dir/done" ] || continue
+        m=$(stat -c %Y "$dir/done" 2>/dev/null || echo 0)
+        case "$m" in ""|*[!0-9]*) m=0 ;; esac
+        [ $((now - m)) -gt 3600 ] && rm -rf "$dir" 2>/dev/null || true
+    done
+}
+
 job_is_running() {
     local dir pid
     dir=$(job_dir_for "$1")
@@ -8134,6 +8179,7 @@ cmd_job_start() {
     case "$timeout" in ""|*[!0-9]*) timeout=180 ;; esac
     [ "$timeout" -ge 1 ] || timeout=180
     mkdir -p "$BCW_JOBS_ROOT" 2>/dev/null || { echo '{"started":false,"error":"jobs dir unavailable"}'; return 1; }
+    job_prune_done
     local dir=$(job_dir_for "$name")
     if job_is_running "$name"; then echo '{"started":false,"busy":true}'; return 1; fi
     rm -rf "$dir" 2>/dev/null || true
@@ -9197,6 +9243,7 @@ optimize_dns) cmd_optimize_dns ;;
     evolve) shift; cmd_evolve "$@" ;;
     evolve_status) cmd_evolve_status ;;
     evolve_start) shift; cmd_evolve_start "$@" ;;
+    evolve_stop) cmd_evolve_stop ;;
     evolve_suggestion) cmd_evolve_suggestion ;;
     evolve_suggestion_apply) cmd_evolve_suggestion_apply ;;
     evolve_suggestion_clear) cmd_evolve_suggestion_clear ;;

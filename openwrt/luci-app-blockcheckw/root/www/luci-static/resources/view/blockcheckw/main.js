@@ -299,16 +299,16 @@ var PRESET_DEFS = {
 		name: 'Предустановленный список Instagram (2)',
 		label: 'Instagram (2)',
 		icon: '📸',
-		domain: 'gateway.instagram.com',
-		domainsText: 'gateway.instagram.com, static.cdninstagram.com',
-		test_url: 'https://gateway.instagram.com',
+		domain: 'www.instagram.com',
+		domainsText: 'www.instagram.com, static.cdninstagram.com',
+		test_url: 'https://www.instagram.com/',
 		key: 'preset_instagram',
 		port: '443',
 		hint: {
 			title: 'Instagram (лента, Stories, Reels и Direct)',
 			summary: 'Разблокировка Instagram: быстрая загрузка контента в ленте, публикация и просмотр историй и личных сообщений.',
 			details: [
-				{ title: '🎯 Что тестируется', text: 'gateway.instagram.com (мобильные API-шлюзы Meta), static.cdninstagram.com (CDN медиа-файлов).' },
+				{ title: '🎯 Что тестируется', text: 'www.instagram.com (основной веб-интерфейс), static.cdninstagram.com (CDN медиа-файлов).' },
 				{ title: '🛡️ Секция Zapret2', text: 'Запись zapret2.BlockcheckW_Instagram (список list_hosts_instagram).' },
 				{ title: '📱 Совет по смартфонам', text: 'Для работы приложения убедитесь, что в телефоне в настройках сети выключен «Частный DNS-сервер» провайдера (должен стоять «Автоматически» или IP роутера).' }
 			]
@@ -1409,7 +1409,7 @@ return view.extend({
 		var svcAll = (zapretInfo && zapretInfo.services) || {};
 		Object.keys(svcAll).forEach(function(k) { if (svcAll[k] && svcAll[k].enabled) enabledCount++; });
 		((zapretInfo && zapretInfo.hostlists) || []).forEach(function(h) {
-			if (h && h.key !== 'exclude' && h.domains_count) totalDomains += h.domains_count;
+			if (h && h.key !== 'exclude' && h.domains_count && h.enabled !== false && h.attached !== false) totalDomains += h.domains_count;
 		});
 		var statsStrip = E('div', { class: 'bcw-stats' }, [
 			E('div', { class: 'bcw-stat' }, [
@@ -1829,7 +1829,7 @@ return view.extend({
 			if (n.indexOf('discord') !== -1) return 'https://discord.com';
 			if (n.indexOf('twitch') !== -1) return 'https://twitch.tv';
 			if (n.indexOf('_x') !== -1 || n.indexOf('twitter') !== -1) return 'https://x.com';
-			if (n.indexOf('instagram') !== -1) return 'https://gateway.instagram.com';
+			if (n.indexOf('instagram') !== -1) return 'https://www.instagram.com';
 			return 'https://rutracker.org';
 		}
 
@@ -2356,7 +2356,7 @@ return view.extend({
 		var batchInfoEl = E('div', { style: 'font-size: 12px; color: #abb2bf; line-height: 1.5;' }, '');
 		var btnBatchStop = E('button', {
 			class: 'bcw-btn-sm cbi-button cbi-button-negative',
-			style: 'height: 30px; padding: 0 12px; font-size: 12px; white-space: nowrap;',
+			style: 'height: 30px; padding: 0 12px; font-size: 12px; white-space: nowrap; display: none;',
 			click: function() {
 				btnBatchStop.disabled = true;
 				batchInfoEl.textContent = '⏹ Останавливаю после текущего кандидата (текущая проверка не прерывается)…';
@@ -2382,6 +2382,7 @@ return view.extend({
 				btnBatchApply.textContent = '🔁 Перебрать все найденные (' + count + ')';
 			} else {
 				batchBar.style.display = 'none';
+				btnBatchStop.style.display = 'none';
 			}
 		}
 
@@ -3174,9 +3175,11 @@ return view.extend({
 				E('option', { value: 'preset_discord' }, 'Discord'),
 				E('option', { value: 'preset_twitch' }, 'Twitch'),
 				E('option', { value: 'preset_x' }, 'X (Twitter)'),
-				E('option', { value: 'preset_instagram' }, 'Instagram')
+				E('option', { value: 'preset_instagram' }, 'Instagram'),
+				E('option', { value: 'preset_youtubei' }, 'YouTube API')
 			]);
 			var startBtn = E('button', { class: 'bcw-btn-launch', style: 'height: 34px;' }, '🧬 Запустить эволюцию');
+			var stopBtn = E('button', { class: 'bcw-btn-sm cbi-button cbi-button-negative', style: 'height: 34px; display: none;' }, '⏹ Остановить эволюцию');
 			var histBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🕓 Установить ночное обучение');
 			var exportBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬇ Экспорт геномов');
 			var importBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬆ Импорт');
@@ -3376,6 +3379,17 @@ return view.extend({
 				});
 			});
 
+			stopBtn.addEventListener('click', function() {
+				stopBtn.disabled = true;
+				fs.exec(HELPER_BIN, ['evolve_stop']).then(function() {
+					ui.addNotification(null, E('p', {}, 'Эволюция остановлена.'), 'info');
+					stopBtn.disabled = false;
+					refreshEvolution();
+				}).catch(function() {
+					stopBtn.disabled = false;
+				});
+			});
+
 			histBtn.addEventListener('click', function() {
 				fs.exec(HELPER_BIN, ['cron_install']).then(function() {
 					ui.addNotification(null, E('p', {}, 'Ночное обучение включено: 06:10, один прогон в сутки'), 'info');
@@ -3398,7 +3412,7 @@ return view.extend({
 					E('div', { style: 'font-weight: bold; font-size: 15px; color: var(--bcw-text-title);' }, '🧬 Эволюция стратегий'),
 					summary
 				]),
-				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [targetSel, startBtn, histBtn, catalogBtn, publishBtn, exportBtn, importBtn, ytapiBtn])
+				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [targetSel, startBtn, stopBtn, histBtn, catalogBtn, publishBtn, exportBtn, importBtn, ytapiBtn])
 			]));
 			root.appendChild(E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);line-height:1.5;margin-top:8px;' },
 				'Перебирает новые комбинации уже проверенных техник и запоминает, что держится у вашего провайдера. ' +
@@ -3451,7 +3465,8 @@ return view.extend({
 				E('option', { value: 'preset_discord' }, 'Discord'),
 				E('option', { value: 'preset_twitch' }, 'Twitch'),
 				E('option', { value: 'preset_x' }, 'X (Twitter)'),
-				E('option', { value: 'preset_instagram' }, 'Instagram')
+				E('option', { value: 'preset_instagram' }, 'Instagram'),
+				E('option', { value: 'preset_youtubei' }, 'YouTube API')
 			]);
 
 			var stats = E('div', { style: 'font-size:12px;color:#abb2bf;margin-bottom:8px;' },
@@ -3628,6 +3643,7 @@ return view.extend({
 				// панель сразу, как только прогон завершился.
 				if (!st.running && lastEvoRunning && typeof memoryPanelRefresh === 'function') memoryPanelRefresh();
 				lastEvoRunning = !!st.running;
+				if (stopBtn) stopBtn.style.display = (st.running || live) ? '' : 'none';
 				// issue #12: эволюция в режиме «спросить» оставляет предложение.
 				if (!live && !evoSuggestionShown) {
 					fs.exec(HELPER_BIN, ['evolve_suggestion']).then(function(r2) {
@@ -3667,6 +3683,8 @@ return view.extend({
 					case "nft_failed": return " nft-правило не применилось";
 					case "service_stopped": return " служба остановлена — правило не применялось";
 					case "build_failed": return " ошибка сборки карты";
+					case "module_missing": return " модуль dead_clusters.lua не установлен — обновите службу";
+					case "lua_missing": return " интерпретатор lua не найден";
 					default: return " " + code;
 				}
 			}
@@ -5442,7 +5460,7 @@ var lastScanPercent = 0;
 							'Наблюдение (воспроизведение неизвестно):'),
 						E('span', {}, (parsed.verdict || '') + ' Бюджет: ' + (parsed.budgetcap || 0) + ' Б; предел скорости: ' + (parsed.speed_cap_bytes_per_sec || 0) + ' Б/с.'),
 						parsed.fallback ? E('p', {}, 'Резервный узел: ' + (parsed.fallback.endpoint_id || '') + ' — ' + (parsed.fallback.reason || 'unknown') + '. Не заменяет основной результат.') : null
-					]),
+					].filter(Boolean)),
 
 					E('div', { style: 'font-size: 11px; color: #5c6370; text-align: center;' },
 						'Тестовый узел: ' + (parsed.test_name || '') + ' (' + (parsed.test_endpoint || '') + ')'),

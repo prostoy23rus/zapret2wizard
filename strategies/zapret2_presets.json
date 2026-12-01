@@ -168,6 +168,7 @@
           "name": "Голосовой RTC канал (STUN UDP)",
           "url": "stun://stun.l.google.com:19302",
           "type": "stun",
+          "optional": true,
           "host": "stun.l.google.com",
           "port": 19302
         }

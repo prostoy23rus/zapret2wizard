@@ -577,7 +577,7 @@ local function mode_status()
     for id, g in pairs(merged) do
         if g.args then
             top[#top + 1] = {
-                id = id,
+                id = hash(g.args),
                 args = g.args,
                 ok = g.ok or 0,
                 fail = g.fail or 0,
@@ -602,9 +602,9 @@ local function mode_status()
     local last_run = 0
     if #hist > 0 then last_run = hist[#hist].ts end
 
-    -- ближайший ночной запуск: 04:23 по местному времени
+    -- ближайший ночной запуск: 06:10 по местному времени (см. cron bcw-evolve)
     local lt = os.date("*t")
-    local next_run = os.time({ year = lt.year, month = lt.month, day = lt.day, hour = 4, min = 23, sec = 0 })
+    local next_run = os.time({ year = lt.year, month = lt.month, day = lt.day, hour = 6, min = 10, sec = 0 })
     if next_run <= now_ts() then next_run = next_run + 86400 end
 
     print(json.stringify({
@@ -734,6 +734,23 @@ local function mode_args()
     local db = read_json(genomes_path) or { providers = {} }
     local prov = (db.providers or {})[provider] or { genomes = {} }
     local g = (prov.genomes or {})[id]
+    if not g or not g.args then
+        for k, v in pairs(prov.genomes or {}) do
+            if v and v.args and (v.args == id or hash(v.args) == id) then g = v; break end
+        end
+    end
+    if not g or not g.args then
+        for _, sib in ipairs(sibling_providers(db, provider)) do
+            local sp = (db.providers or {})[sib] and (db.providers or {})[sib].genomes or {}
+            g = sp[id]
+            if not g or not g.args then
+                for k, v in pairs(sp) do
+                    if v and v.args and (v.args == id or hash(v.args) == id) then g = v; break end
+                end
+            end
+            if g and g.args then break end
+        end
+    end
     if not g or not g.args then
         print(json.stringify({ ok = false, error = "геном не найден" }))
         return

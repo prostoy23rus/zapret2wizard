@@ -348,12 +348,15 @@ fi
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/evolve.lua" /usr/share/zapret2wizard/evolve.lua 8 || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/strategy_memory.lua" /usr/share/zapret2wizard/strategy_memory.lua 8 || true
 chmod 644 /usr/share/zapret2wizard/strategy_memory.lua 2>/dev/null || true
+fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/dead_clusters.lua" /usr/share/zapret2wizard/dead_clusters.lua 8 || true
+fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/quicprobe.lua" /usr/share/zapret2wizard/quicprobe.lua 8 || true
+chmod 644 /usr/share/zapret2wizard/dead_clusters.lua /usr/share/zapret2wizard/quicprobe.lua 2>/dev/null || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/quic_reject.sh" /usr/share/zapret2wizard/quic_reject.sh 8 || true
 chmod 755 /usr/share/zapret2wizard/quic_reject.sh 2>/dev/null || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/baseline_snapshot.sh" /usr/share/zapret2wizard/baseline_snapshot.sh 8 || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/baseline_restore.sh" /usr/share/zapret2wizard/baseline_restore.sh 8 || true
 chmod 755 /usr/share/zapret2wizard/baseline_snapshot.sh /usr/share/zapret2wizard/baseline_restore.sh 2>/dev/null || true
-fetch_file "strategies/zapret2_presets.json" /usr/share/blockcheckw/zapret2_presets.json 8 || true
+fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/blockcheckw/zapret2_presets.json" /usr/share/blockcheckw/zapret2_presets.json 8 || true
 fetch_req "openwrt/version.json" /usr/share/blockcheckw/version.json 8
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/luci/menu.d/luci-app-blockcheckw.json" /usr/share/luci/menu.d/luci-app-blockcheckw.json 8 || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/rpcd/acl.d/luci-app-blockcheckw.json" /usr/share/rpcd/acl.d/luci-app-blockcheckw.json 8 || true
@@ -716,6 +719,9 @@ if [ "${AUTOSETUP:-1}" != "0" ]; then
     /usr/bin/blockcheckw-helper cron_install >/dev/null 2>&1 || true
 else
     echo -e "${YELLOW}ℹ${NC} AUTOSETUP=0: cron-строки не трогаю."
+fi
+if [ "$(uci -q get zapret2wizard.main.dead_clusters 2>/dev/null)" = "1" ]; then
+    /usr/bin/blockcheckw-helper dead_clusters_cron_install >/dev/null 2>&1 || true
 fi
 ( /etc/init.d/zapret2wizard restart >/dev/null 2>&1 </dev/null & )
 if ! wait_zapret_ready; then

@@ -140,7 +140,7 @@ sleep() { :; }
     def test_evolution_never_tests_or_credits_rolled_back_A(self):
         r=self.evolution(); self.ok(r)
         self.assertEqual((self.work/'tests').read_text().splitlines(),['test']*3)
-        verified=(self.work/'verified').read_text(); self.assertIn('A|0|0|0|0',verified); self.assertIn('B|1|42|3|3',verified)
+        verified=(self.work/'verified').read_text(); self.assertIn('A|0|0|1|0',verified); self.assertIn('B|1|42|3|3',verified)
         self.assertIn('FINAL:1:--lua-desync=multisplit:pos=1',r.stdout)
 
     def test_evolution_reapply_failure_stops_before_memory_update(self):

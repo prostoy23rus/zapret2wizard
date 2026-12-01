@@ -1,9 +1,9 @@
 {
-  "version": "0.44.11",
+  "version": "0.45.0",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(helper): чистый helper из 0.44.8 + принудительные DNS-пины Instagram перед test; 0.44.9/10 отозваны"
+    "audit 2026-12-01: apply-lock PID, evolve genome id/apply/youtubei, STUN optional, DNS/instagram, quic JSON, UI counters/buttons, installer/update drift, job cleanup, docs"
   ]
 }

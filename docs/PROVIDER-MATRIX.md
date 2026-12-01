@@ -16,7 +16,7 @@
 | 2026-11-27 | AS24955 | Уфанет | netis N6 V2 | 25.12.6 | 0.37.37 | unknown | Discord | degraded, 4.3 МБ | hostfakesplit:gosuslugi.ru; голос/видео не жаловались |
 | 2026-11-27 | AS24955 | Уфанет | netis N6 V2 | 25.12.6 | 0.37.37 | unknown | Instagram | degraded, 000 | circular-стратегия не сработала — нужен отдельный подбор |
 | 2026-11-27 | AS24955 | Уфанет | netis N6 V2 | 25.12.6 | 0.37.37 | unknown | X | degraded, 46 КБ | circular-стратегия не сработала — нужен отдельный подбор |
-| 2026-11-27 | AS12389 | Ростелеком | Routerich AX3000 | 25.12.6 | 0.38.7 | sni_blocked | YouTube | optimal, 3.1 МБ объёмный гейт | `--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:ip_ttl=4`; проверено на живом роутере |
+| 2026-11-27 | AS12389 | Ростелеком | Routerich AX3000 | 25.12.6 | 0.44.11 | sni_blocked | YouTube | optimal | проверено на живом роутере; YouTube API, Instagram, Builtin также optimal; Discord degraded только из-за STUN UDP; X/Twitch не настроены |
 
 | 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro (mt7621, mipsel_24kc) | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | YouTube | optimal, 4 076 158 Б / 200 / 81 КБ/с | `multisplit:pos=midsld:seqovl=681:seqovl_pattern=fake_default_tls` |
 | 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | YouTube API | optimal, 405 / 1 588 Б | `hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000` |
@@ -26,19 +26,19 @@
 | 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | Twitch | degraded, 226 729 Б / 200 / 91 КБ/с | не заблокирован; degraded из-за 403 usher |
 | 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | General/User | optimal, 96 503 Б / 200 / 6 КБ/с | `multisplit seqovl=681`; из 82 доменов: 18 без обхода, 6 DNS-sinkhole, 12 IP-блок |
 
-> AS21017: отчёт снят на устаревшем сканере 0.12.1; auto-apply/Instagram positives требуют перепроверки на 0.44.2. Installer-дефекты (cron, tspu_catalog) исправлены в 0.44.2.
+> AS21017: перепроверен на 0.44.5 + scanner 0.18.64; installer-фиксы подтверждены. Остаётся открытым вопрос mipsel-релиза (scanner после v0.15); auto-apply/CDN-эндпоинты исправлены в 0.44.6/0.44.7.
 
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U (filogic, aarch64) | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | YouTube | optimal, 4 111 571 Б / 200 / 84 КБ/с | `fakeddisorder:pos=midsld:tcp_md5` |
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | YouTube API | optimal, 405 / 1 588 Б | `multidisorder` + fake google blob |
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | Discord | degraded, 4 356 877 Б / 200 / 81 КБ/с | `hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000` |
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | X | degraded, 46 106 Б / 200 / 36 КБ/с | circular-профиль |
-| 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.11 / scanner 0.18.64 | unknown | Instagram | optimal, 2/2 (200 + 206) | `hostfakesplit:host=google.com`; validation endpoints исправлены |
+| 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.11 / scanner 0.18.64 | unknown | Instagram | optimal, 2/2 (200 + 206) | `hostfakesplit:host=google.com:tcp_ts=-600000`; validation endpoints исправлены; dead_clusters включён |
 
-Источники: issue #15 (AS24955), issue #17 (AS21017), issue #18 (AS12714), live-проверка maintainer (AS12389). issue #18 (AS12714). issue #17 (AS21017).
+Источники: issue #15 (AS24955), issue #17 (AS21017), issue #18 (AS12714), live-проверка maintainer (AS12389).
 
 ## Как добавить
 
-1. Обновитесь до актуальной версии (сейчас 0.38.7+).
+1. Обновитесь до актуальной версии (сейчас 0.44.11).
 2. Прогоните проверки и подбор.
 3. «Диагностика → 📤 Отчёт для матрицы» или `blockcheckw-helper evidence --markdown`.
 4. Создайте issue по шаблону «Отчёт провайдера для матрицы».
