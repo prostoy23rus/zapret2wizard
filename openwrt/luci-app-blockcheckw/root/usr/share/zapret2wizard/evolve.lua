@@ -587,8 +587,12 @@ local function mode_status()
             }
         end
     end
+    -- Победитель — по подтверждённым прогонам и стабильности, а не по случайным
+    -- колебаниям размера HTML www.youtube.com (±5 КБ). best остаётся справочно.
     table.sort(top, function(a, b)
-        return (a.ok * 1000 + a.stability * 2 + a.best / 1024) > (b.ok * 1000 + b.stability * 2 + b.best / 1024)
+        if (a.ok or 0) ~= (b.ok or 0) then return (a.ok or 0) > (b.ok or 0) end
+        if (a.stability or 0) ~= (b.stability or 0) then return (a.stability or 0) > (b.stability or 0) end
+        return (a.best or 0) > (b.best or 0)
     end)
 
     local top_n = {}

@@ -1,9 +1,9 @@
 {
-  "version": "0.45.1",
+  "version": "0.45.2",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "finish audit: safe genome_apply via cmd_apply, mipsel scanner guard, browser E2E retry, AS25513 matrix, apply-lock test"
+    "evolve: топ-геномы сортируются по ok/stability, а не по размеру HTML"
   ]
 }
