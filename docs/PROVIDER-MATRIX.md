@@ -16,6 +16,7 @@
 | 2026-11-27 | AS24955 | Уфанет | netis N6 V2 | 25.12.6 | 0.37.37 | unknown | Discord | degraded, 4.3 МБ | hostfakesplit:gosuslugi.ru; голос/видео не жаловались |
 | 2026-11-27 | AS24955 | Уфанет | netis N6 V2 | 25.12.6 | 0.37.37 | unknown | Instagram | degraded, 000 | circular-стратегия не сработала — нужен отдельный подбор |
 | 2026-11-27 | AS24955 | Уфанет | netis N6 V2 | 25.12.6 | 0.37.37 | unknown | X | degraded, 46 КБ | circular-стратегия не сработала — нужен отдельный подбор |
+| 2026-11-21 | AS25513 | МТС Москва | RouteRich 25.12.6 aarch64 | 25.12.6 | 0.36.9 | unknown | YouTube/Discord/Instagram | exact probes пройдены | netns ok |
 | 2026-11-27 | AS12389 | Ростелеком | Routerich AX3000 | 25.12.6 | 0.44.11 | sni_blocked | YouTube | optimal | проверено на живом роутере; YouTube API, Instagram, Builtin также optimal; Discord degraded только из-за STUN UDP; X/Twitch не настроены |
 
 | 2026-11-29 | AS21017 | Ростелеком | Xiaomi Mi Router 3 Pro (mt7621, mipsel_24kc) | 24.10.0 | 0.43.2 / scanner 0.12.1 | unknown | YouTube | optimal, 4 076 158 Б / 200 / 81 КБ/с | `multisplit:pos=midsld:seqovl=681:seqovl_pattern=fake_default_tls` |

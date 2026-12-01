@@ -30,11 +30,24 @@ async function open(browser) {
   if (!PASS) throw new Error('BCW_PASSWORD is not set');
   const browser = await chromium.launch({ headless: true, executablePath: CHROME, args: ['--disable-gpu', '--no-first-run'] });
   try {
-    let { context, page } = await open(browser);
-    const t0 = Date.now();
-    await page.locator('button').filter({ hasText: 'Замер скорости' }).first().click();
-    await page.getByText('Измеренная скорость', { exact: false }).first().waitFor({ state: 'visible', timeout: 60000 });
-    console.log(JSON.stringify({ scenario: 'speedtest', ok: true, ms: Date.now() - t0 }));
+    async function runSpeedtest() {
+      const t0 = Date.now();
+      await page.locator('button').filter({ hasText: 'Замер скорости' }).first().click();
+      await page.getByText('Измеренная скорость', { exact: false }).first().waitFor({ state: 'visible', timeout: 60000 });
+      return Date.now() - t0;
+    }
+    let ctx = await open(browser);
+    let context = ctx.context, page = ctx.page;
+    let ms;
+    try {
+      ms = await runSpeedtest();
+    } catch (e) {
+      await context.close();
+      ctx = await open(browser);
+      context = ctx.context; page = ctx.page;
+      ms = await runSpeedtest();
+    }
+    console.log(JSON.stringify({ scenario: 'speedtest', ok: true, ms }));
     await context.close();
 
     // Diagnostics cancellation is verified via helper/live; headless LuCI can

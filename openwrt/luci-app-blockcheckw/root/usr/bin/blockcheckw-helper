@@ -6389,27 +6389,16 @@ cmd_genome_apply() {
     local args=$(printf '%s' "$json" | lua -e 'local j=require("luci.jsonc"); local d=j.parse(io.read("*a")); if d then print(d.args or "") end' 2>/dev/null)
     [ -n "$args" ] || { echo '{"ok":false,"error":"геном не найден"}'; return 1; }
 
-    case "$target" in
-        preset_youtube|youtube) sec="BlockcheckW_YouTube" ;;
-        preset_discord|discord) sec="BlockcheckW_Discord" ;;
-        preset_x|x)             sec="BlockcheckW_X" ;;
-        preset_instagram|instagram) sec="BlockcheckW_Instagram" ;;
-        preset_twitch|twitch)   sec="BlockcheckW_Twitch" ;;
-        preset_youtubei|youtubei) sec="YTApi" ;;
-        builtin|general|domains) sec="BlockcheckW_General" ;;
-        *)                      sec="BlockcheckW_General" ;;
-    esac
-
-    local pkg=$(_strategy_pkg)
-    uci -q set "$pkg.$sec.enabled=1" 2>/dev/null || true
-    uci -q set "$pkg.$sec.script=$args" || { echo '{"ok":false,"error":"нет секции"}'; return 1; }
-    uci -q commit "$pkg" || true
-    /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
-
-    # перезапуск в фоне: не блокируем интерфейс
-    _svc_stop
-    _svc_start_bg
-    echo "{\"ok\":true,\"queued\":true,\"section\":\"$sec\",\"target\":\"$target\"}"
+    # Применение идёт общим безопасным путём: снимок конфигов, включение секции,
+    # uci2config, проверка трафика и откат при неудаче (issue #17 / audit BUG-02).
+    local applied
+    applied=$(cmd_apply --target "$target" --script "$args" 2>/dev/null)
+    if printf '%s' "$applied" | grep -q '"success":true'; then
+        echo '{"ok":true,"applied":true,"target":"'"$target"'"}'
+    else
+        echo '{"ok":false,"error":"стратегия не подтвердила трафик и возвращена"}'
+        return 1
+    fi
 }
 
 # Прочитать стратегию сервиса.

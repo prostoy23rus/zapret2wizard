@@ -295,6 +295,14 @@ if [ ! -f "$TMP_DIR/blockcheckw" ]; then
     rm -rf "$TMP_DIR"
     exit 1
 fi
+SCANNER_VER=$("$TMP_DIR/blockcheckw" --version 2>/dev/null | head -n 1 || true)
+case "$SCANNER_VER" in
+    *v0.1[0-7].*|*v0.12.1*)
+        echo -e "${RED}[ERROR] Скачан устаревший сканер ${SCANNER_VER}. Для ${ARCH} нет актуального бинарника в релизах; соберите v0.18.64 вручную (docs/PACKAGING.md) или откройте issue.${NC}"
+        rm -rf "$TMP_DIR"
+        exit 1
+        ;;
+esac
 
 cp -f "$TMP_DIR/blockcheckw" /usr/bin/blockcheckw
 chmod +x /usr/bin/blockcheckw

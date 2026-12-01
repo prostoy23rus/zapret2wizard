@@ -1,9 +1,9 @@
 {
-  "version": "0.45.0",
+  "version": "0.45.1",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "audit 2026-12-01: apply-lock PID, evolve genome id/apply/youtubei, STUN optional, DNS/instagram, quic JSON, UI counters/buttons, installer/update drift, job cleanup, docs"
+    "finish audit: safe genome_apply via cmd_apply, mipsel scanner guard, browser E2E retry, AS25513 matrix, apply-lock test"
   ]
 }
