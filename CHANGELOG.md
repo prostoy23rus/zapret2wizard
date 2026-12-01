@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.44.9] (2026-12-01)
+
+### fix(test): Instagram DNS-пины перед проверкой
+
+- `test preset_instagram` не вызывал `dns_fix_instagram`; если пины Meta
+  терялись, `www.instagram.com` не резолвился и тест давал `curl_exit_6`.
+- Перед тестом Instagram пины принудительно восстанавливаются (force),
+  Discord — тоже обновляется.
+
+
+
 ## [0.44.8] (2026-12-01)
 
 ### fix(test): Instagram validation endpoints

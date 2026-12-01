@@ -1,9 +1,9 @@
 {
-  "version": "0.44.8",
+  "version": "0.44.9",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(test): Instagram проверяет www.instagram.com и реальную статику вместо корней gateway/static, отдающих 404/NXDOMAIN"
+    "fix(test): перед test Instagram принудительно восстанавливает DNS-пины Meta, устраняя curl_exit_6"
   ]
 }
