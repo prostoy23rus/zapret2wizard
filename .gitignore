@@ -12,3 +12,6 @@ vanilla_results.txt
 
 svc_google_ai_extra.lst
 *.dl.*
+
+__pycache__/
+*.pyc
