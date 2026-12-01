@@ -32,7 +32,7 @@
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | YouTube API | optimal, 405 / 1 588 Б | `multidisorder` + fake google blob |
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | Discord | degraded, 4 356 877 Б / 200 / 81 КБ/с | `hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000` |
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | X | degraded, 46 106 Б / 200 / 36 КБ/с | circular-профиль |
-| 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | Instagram | degraded, 404 / 363 Б | `hostfakesplit:host=google.com`; картинки/видео работают |
+| 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.11 / scanner 0.18.64 | unknown | Instagram | optimal, 2/2 (200 + 206) | `hostfakesplit:host=google.com`; validation endpoints исправлены |
 
 Источники: issue #15 (AS24955), issue #17 (AS21017), issue #18 (AS12714), live-проверка maintainer (AS12389). issue #18 (AS12714). issue #17 (AS21017).
 
