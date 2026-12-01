@@ -290,17 +290,17 @@
     "preset_instagram": {
       "name": "Предустановленный список Instagram (2)",
       "label": "Instagram (2)",
-      "domain": "gateway.instagram.com",
-      "test_url": "https://gateway.instagram.com",
+      "domain": "www.instagram.com",
+      "test_url": "https://www.instagram.com/",
       "validation_endpoints": [
         {
-          "name": "Шлюз Instagram (gateway.instagram.com)",
-          "url": "https://gateway.instagram.com",
+          "name": "Веб-интерфейс Instagram (www.instagram.com)",
+          "url": "https://www.instagram.com/",
           "range": "0-262143"
         },
         {
-          "name": "Медиа CDN (static.cdninstagram.com)",
-          "url": "https://static.cdninstagram.com",
+          "name": "Статика Instagram (favicon)",
+          "url": "https://www.instagram.com/static/images/ico/favicon.ico/36b35e95d3cb.ico",
           "range": "0-4096"
         }
       ],

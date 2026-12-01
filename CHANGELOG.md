@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.44.8] (2026-12-01)
+
+### fix(test): Instagram validation endpoints
+
+- `gateway.instagram.com` и `static.cdninstagram.com` — корни, отдают 404
+  (или не резолвятся) и валят `test preset_instagram`.
+- Проверка идёт на `www.instagram.com/` и реальный favicon; на живом
+  роутере оба отдают 200.
+
+
+
 ## [0.44.7] (2026-12-01)
 
 ### fix(packaging): CDN endpoints в пакетной копии presets

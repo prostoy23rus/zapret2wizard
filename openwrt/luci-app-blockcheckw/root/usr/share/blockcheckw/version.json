@@ -1,9 +1,9 @@
 {
-  "version": "0.44.7",
+  "version": "0.44.8",
   "release_date": "2026-11-24",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(packaging): CDN-эндпоинты Discord/X синхронизированы в пакетной копии presets"
+    "fix(test): Instagram проверяет www.instagram.com и реальную статику вместо корней gateway/static, отдающих 404/NXDOMAIN"
   ]
 }
