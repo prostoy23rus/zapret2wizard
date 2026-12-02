@@ -1,9 +1,9 @@
 {
-  "version": "0.45.7",
+  "version": "0.45.8",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "nightly: настраиваемое время и список пресетов; next_run читается из cron"
+    "nightly UI: мультиселект пресетов вместо текстового поля"
   ]
 }

@@ -3209,7 +3209,14 @@ return view.extend({
 			var stopBtn = E('button', { class: 'bcw-btn-sm cbi-button cbi-button-negative', style: 'height: 34px; display: none;' }, '⏹ Остановить эволюцию');
 			var histBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🕓 Установить ночное обучение');
 			var nightTime = E('input', { type: 'time', value: '06:10', style: 'height: 34px; width: 110px;' });
-			var nightTargets = E('input', { type: 'text', value: 'preset_youtube preset_discord', style: 'height: 34px; width: 250px;' });
+			var nightTargets = E('select', { multiple: 'multiple', style: 'height: 34px; min-width: 220px;' }, [
+				E('option', { value: 'preset_youtube' }, 'YouTube'),
+				E('option', { value: 'preset_discord' }, 'Discord'),
+				E('option', { value: 'preset_twitch' }, 'Twitch'),
+				E('option', { value: 'preset_x' }, 'X (Twitter)'),
+				E('option', { value: 'preset_instagram' }, 'Instagram'),
+				E('option', { value: 'preset_youtubei' }, 'YouTube API')
+			]);
 			var nightSave = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '💾 Сохранить ночное');
 			var exportBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬇ Экспорт геномов');
 			var importBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬆ Импорт');
@@ -3432,7 +3439,7 @@ return view.extend({
 				var hh = parseInt(parts[0], 10);
 				var mm = parseInt(parts[1], 10);
 				if (isNaN(hh) || isNaN(mm)) { ui.addNotification(null, E('p', {}, 'Некорректное время'), 'warning'); nightSave.disabled = false; return; }
-				var tgt = (nightTargets.value || '').trim().split(/\s+/).filter(Boolean);
+				var tgt = Array.from(nightTargets.selectedOptions || []).map(function(o) { return o.value; });
 				if (!tgt.length) tgt = ['preset_youtube', 'preset_discord'];
 				fs.exec(HELPER_BIN, ['evolve_night_set', String(hh), String(mm)].concat(tgt)).then(function(res) {
 					var out = null; try { out = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
@@ -3449,7 +3456,8 @@ return view.extend({
 					var d = null; try { d = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
 					if (!d) return;
 					nightTime.value = (String(d.hour || 6).padStart(2, '0')) + ':' + (String(d.minute || 10).padStart(2, '0'));
-					nightTargets.value = d.targets || 'preset_youtube preset_discord';
+					var selTargets = (d.targets || 'preset_youtube preset_discord').trim().split(/\s+/);
+					Array.from(nightTargets.options || []).forEach(function(o) { o.selected = selTargets.indexOf(o.value) !== -1; });
 				}).catch(function() {});
 			}
 
