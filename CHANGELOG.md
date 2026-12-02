@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.45.5] (2026-12-02)
+
+### fix(ui/jobs): polling не ждёт job_start RPC
+
+- `runLongHelper` запускает `job_status`-polling сразу, не дожидаясь ответа
+  `job_start` (rpcd мог «висеть», хотя job уже завершился).
+- `browser_e2e` batch-count больше не привязан к пустому builtin; проверяет,
+  что счётчик не остался от предыдущей цели.
+
+
+
 ## [0.45.4] (2026-12-02)
 
 ### fix(ui/jobs): единый откат и устойчивый polling

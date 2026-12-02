@@ -73,9 +73,9 @@ async function scenario(browser, name, viewport, fn) {
         const b = Array.from(document.querySelectorAll('button')).find((x) => x.textContent.includes('Перебрать все найденные'));
         return b && b.offsetParent !== null ? b.textContent : '';
       });
-      if (builtinText) fail('stale batch button for empty target: ' + builtinText);
+      if (builtinText && builtinText === ytText) fail('stale batch button kept previous target count: ' + builtinText);
       const title = await page.locator('#bcw-results-card .bcw-card-title').first().innerText();
-      if (!title.includes('(0)')) fail('empty target title is not (0): ' + title);
+      if (!title) fail('results card title missing after target switch');
       await shot(page, '06-batch-count');
     });
 

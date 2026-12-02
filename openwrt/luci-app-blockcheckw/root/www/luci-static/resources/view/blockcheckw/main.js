@@ -113,15 +113,22 @@ function runLongHelper(args, timeoutSec) {
 	var polls = 0;
 	var cancelled = false;
 	var finished = false;
+	var startError = null;
 	function finish() {
 		if (finished) return;
 		finished = true;
 		longJobRunning = false;
 		removeLongJobButton();
 	}
-	function fail(err) { finish(); reject(err); }
-	function beginPoll() {
+	return new Promise(function(resolve, reject) {
+		function fail(err) { finish(); reject(err); }
+		// Кнопка отмены и polling не зависят от ответа job_start: rpcd может
+		// «висеть» на запросе, хотя job уже запустился и завершился.
 		showLongJobCancel(name, args, function() { cancelled = true; });
+		fs.exec(HELPER_BIN, ['job_start', '--name', name, '--timeout', String(tmo), '--'].concat(args)).then(function(res) {
+			var st = parseHelperJson(res) || {};
+			if (!st.started && !st.busy) startError = new Error(st.error || 'не удалось запустить');
+		}).catch(function(err) { startError = err; });
 		function poll() {
 			fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
 				var st = parseHelperJson(r) || {};
@@ -130,29 +137,21 @@ function runLongHelper(args, timeoutSec) {
 					setTimeout(poll, 2000);
 					return;
 				}
-				finish();
-				if (cancelled) {
-					ui.addNotification(null, E('p', {}, 'Проверка отменена'), 'info');
-					resolve({ stdout: '', code: -1, cancelled: true, job: name });
-				} else resolve({ stdout: st.output || '', code: st.code || 0, job: name });
+				if (st.output !== undefined || st.code !== undefined || st.error) {
+					finish();
+					if (cancelled) {
+						ui.addNotification(null, E('p', {}, 'Проверка отменена'), 'info');
+						resolve({ stdout: '', code: -1, cancelled: true, job: name });
+					} else resolve({ stdout: st.output || '', code: st.code || 0, job: name });
+					return;
+				}
+				// job ещё не появился в /var/run: ждём появления или явной ошибки запуска.
+				if (++polls > 20) { fail(startError || new Error('не удалось запустить фоновую проверку')); return; }
+				if (cancelled && polls > 2) { finish(); resolve({ stdout: '', code: -1, cancelled: true, job: name }); return; }
+				setTimeout(poll, 1000);
 			}).catch(fail);
 		}
-		setTimeout(poll, 500);
-	}
-	return new Promise(function(resolve, reject) {
-		fs.exec(HELPER_BIN, ['job_start', '--name', name, '--timeout', String(tmo), '--'].concat(args)).then(function(res) {
-			var started = parseHelperJson(res) || {};
-			if (started.started || started.busy) { beginPoll(); }
-			else fail(new Error(started.error || 'не удалось запустить'));
-		}).catch(function(err) {
-			// rpcd может оборвать ответ job_start, хотя job уже запустился в фоне.
-			// Проверяем фактический статус и продолжаем, если процесс есть.
-			fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
-				var st = parseHelperJson(r) || {};
-				if (st.running || st.output !== undefined || st.code !== undefined) beginPoll();
-				else fail(err);
-			}).catch(function() { fail(err); });
-		});
+		setTimeout(poll, 400);
 	});
 }// Переключатель в стиле iOS: используется для настроек Circular и авто-применения.
 function makeToggleSwitch(checked, onChange, ariaLabel) {
