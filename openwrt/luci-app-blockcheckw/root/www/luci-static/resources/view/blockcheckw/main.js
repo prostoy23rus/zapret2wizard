@@ -110,42 +110,51 @@ function runLongHelper(args, timeoutSec) {
 	var name = String(args[0] || 'job').replace(/[^A-Za-z0-9._-]/g, '_') + '_' +
 		Date.now() + '_' + Math.floor(Math.random() * 100000);
 	var tmo = parseInt(timeoutSec, 10) || 180;
-	return fs.exec(HELPER_BIN, ['job_start', '--name', name, '--timeout', String(tmo), '--'].concat(args)).then(function(res) {
-		var started = parseHelperJson(res) || {};
-		if (!started.started) throw new Error(started.error || 'не удалось запустить');
-		var polls = 0;
-		var cancelled = false;
-		var finished = false;
-		function finish() {
-			if (finished) return;
-			finished = true;
-			longJobRunning = false;
-			removeLongJobButton();
+	var polls = 0;
+	var cancelled = false;
+	var finished = false;
+	function finish() {
+		if (finished) return;
+		finished = true;
+		longJobRunning = false;
+		removeLongJobButton();
+	}
+	function fail(err) { finish(); reject(err); }
+	function beginPoll() {
+		showLongJobCancel(name, args, function() { cancelled = true; });
+		function poll() {
+			fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
+				var st = parseHelperJson(r) || {};
+				if (st.running) {
+					if (++polls > 130) { fail(new Error('таймаут фоновой проверки')); return; }
+					setTimeout(poll, 2000);
+					return;
+				}
+				finish();
+				if (cancelled) {
+					ui.addNotification(null, E('p', {}, 'Проверка отменена'), 'info');
+					resolve({ stdout: '', code: -1, cancelled: true, job: name });
+				} else resolve({ stdout: st.output || '', code: st.code || 0, job: name });
+			}).catch(fail);
 		}
-		return new Promise(function(resolve, reject) {
-			showLongJobCancel(name, args, function() { cancelled = true; });
-			function fail(err) { finish(); reject(err); }
-			function poll() {
-				fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
-					var st = parseHelperJson(r) || {};
-					if (st.running) {
-						if (++polls > 130) { fail(new Error('таймаут фоновой проверки')); return; }
-						setTimeout(poll, 2000);
-						return;
-					}
-					finish();
-					if (cancelled) {
-						ui.addNotification(null, E('p', {}, 'Проверка отменена'), 'info');
-						resolve({ stdout: '', code: -1, cancelled: true, job: name });
-					} else resolve({ stdout: st.output || '', code: st.code || 0, job: name });
-				}).catch(fail);
-			}
-			setTimeout(poll, 500);
+		setTimeout(poll, 500);
+	}
+	return new Promise(function(resolve, reject) {
+		fs.exec(HELPER_BIN, ['job_start', '--name', name, '--timeout', String(tmo), '--'].concat(args)).then(function(res) {
+			var started = parseHelperJson(res) || {};
+			if (started.started || started.busy) { beginPoll(); }
+			else fail(new Error(started.error || 'не удалось запустить'));
+		}).catch(function(err) {
+			// rpcd может оборвать ответ job_start, хотя job уже запустился в фоне.
+			// Проверяем фактический статус и продолжаем, если процесс есть.
+			fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
+				var st = parseHelperJson(r) || {};
+				if (st.running || st.output !== undefined || st.code !== undefined) beginPoll();
+				else fail(err);
+			}).catch(function() { fail(err); });
 		});
 	});
-}
-
-// Переключатель в стиле iOS: используется для настроек Circular и авто-применения.
+}// Переключатель в стиле iOS: используется для настроек Circular и авто-применения.
 function makeToggleSwitch(checked, onChange, ariaLabel) {
 	var sw = E('span', {
 		class: 'bcw-switch' + (checked ? ' on' : ''),
@@ -1176,20 +1185,11 @@ return view.extend({
 
 		var btnRollback = E('button', {
 			class: 'bcw-header-item bcw-header-btn',
-			title: 'Вернуть последнюю рабочую конфигурацию стратегий',
-			click: function() { rollbackConfig(); }
+			title: 'Откатить к прежней конфигурации или выбрать из проверенных снимков',
+			click: function() { showRollbackModal(); }
 		}, [
 			E('span', {}, '↩'),
 			' Откат'
-		]);
-
-		var btnGoodHistory = E('button', {
-			class: 'bcw-header-item bcw-header-btn',
-			title: 'История проверенных конфигураций: вернуть рабочую стратегию',
-			click: function() { showGoodHistoryModal(); }
-		}, [
-			E('span', {}, '🕘'),
-			' История'
 		]);
 
 		var btnFeedback = E('a', {
@@ -1232,7 +1232,6 @@ return view.extend({
 			btnSvcRestart,
 			btnDiagnostics,
 			btnRollback,
-			btnGoodHistory,
 			btnCheckUpdate,
 			btnFeedback,
 			btnUninstall
@@ -2491,15 +2490,44 @@ return view.extend({
 			}, 2000);
 		}
 
-		function showGoodHistoryModal() {
-			bcwShowModal('История проверенных конфигураций', [E('p', { class: 'spinning' }, 'Загружаю историю…')]);
+		function showRollbackModal() {
+			bcwShowModal('↩ Откат конфигурации', [E('p', { class: 'spinning' }, 'Загружаю доступные точки отката…')]);
 			fs.exec(HELPER_BIN, ['good_history']).then(function(res) {
 				var d = parseHelperJson(res) || {};
 				var entries = d.entries || [];
-				var rows = [];
+				var hasLast = d.has_last_good !== false;
+				var lastStamp = '';
+				if (d.last_good_ts && d.last_good_ts > 0) {
+					var ldt = new Date(d.last_good_ts * 1000);
+					lastStamp = ('0' + ldt.getDate()).slice(-2) + '.' + ('0' + (ldt.getMonth() + 1)).slice(-2) + ' ' +
+						('0' + ldt.getHours()).slice(-2) + ':' + ('0' + ldt.getMinutes()).slice(-2);
+				}
+				var rows = [
+					E('div', { style: 'display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 12px; border: 1px solid rgba(97,175,239,0.4); background: rgba(97,175,239,0.08); border-radius: 6px; margin-bottom: 12px;' }, [
+						E('div', { style: 'min-width: 0; flex: 1;' }, [
+							E('div', { style: 'font-size: 13px; font-weight: bold; color: #e5e9f0;' },
+								'Перед последним применением' + (lastStamp ? (' · ' + lastStamp) : '')),
+							E('div', { style: 'font-size: 11.5px; color: #abb2bf; margin-top: 2px;' },
+								hasLast
+									? 'Автоснимок конфигурации прямо перед последней сменой стратегии (1 шаг назад).'
+									: 'Снимок ещё не создан — появится после первого применения стратегии.')
+						]),
+						E('button', {
+							class: 'cbi-button cbi-button-action',
+							style: 'height: 29px; padding: 0 12px; font-size: 12px; white-space: nowrap;',
+							disabled: !hasLast,
+							click: function() {
+								ui.hideModal();
+								rollbackConfig();
+							}
+						}, '↩ Быстрый откат')
+					]),
+					E('div', { style: 'font-size: 12.5px; font-weight: bold; color: #abb2bf; margin: 4px 0 8px 0;' },
+						'Проверенные конфигурации (до 10 последних)')
+				];
 				if (!entries.length) {
-					rows.push(E('p', { style: 'font-size: 13px; color: #abb2bf; line-height: 1.5;' },
-						'Пока пусто. История пополняется после успешного применения стратегии (когда проверка трафика пройдена).'));
+					rows.push(E('p', { style: 'font-size: 12.5px; color: #abb2bf; line-height: 1.5;' },
+						'Пока пусто. Запись попадает сюда только после успешного применения и подтверждения трафика.'));
 				}
 				entries.forEach(function(e) {
 					var dt = new Date((e.ts || 0) * 1000);
@@ -2521,21 +2549,21 @@ return view.extend({
 									var ok = parseHelperJson(r2) || {};
 									if (ok.ok) {
 										ui.hideModal();
-										ui.addNotification(null, E('p', {}, '↩ Конфигурация восстановлена из истории. Служба перезапускается.'), 'info');
+										ui.addNotification(null, E('p', {}, '↩ Конфигурация восстановлена. Служба перезапускается.'), 'info');
 										setTimeout(function() { location.reload(); }, 2000);
 									} else {
 										ui.addNotification(null, E('p', {}, 'Не удалось восстановить: ' + (ok.error || 'ошибка')), 'danger');
 									}
-								}).catch(function() { ui.addNotification(null, E('p', {}, 'Ошибка восстановления из истории'), 'danger'); });
+								}).catch(function() { ui.addNotification(null, E('p', {}, 'Ошибка восстановления конфигурации'), 'danger'); });
 							}
 						}, 'Вернуть')
 					]));
 				});
 				ui.hideModal();
-				bcwShowModal('История проверенных конфигураций', rows, [
+				bcwShowModal('↩ Откат конфигурации', rows, [
 					E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')
 				]);
-			}).catch(function() { ui.hideModal(); ui.addNotification(null, E('p', {}, 'Не удалось загрузить историю'), 'danger'); });
+			}).catch(function() { ui.hideModal(); ui.addNotification(null, E('p', {}, 'Не удалось загрузить точки отката'), 'danger'); });
 		}
 
 		function showCompareModal(args) {
@@ -2865,11 +2893,11 @@ return view.extend({
 		// чтобы не переписывать логику их построения.
 		var MAIN_TAB_KEY = 'bcw_main_tab';
 
-		// ── Вкладка «История»: лента событий из helper metrics ──
+		// ── Вкладка «Журнал»: лента событий из helper metrics ──
 		var historyListEl = E('div', { class: 'bcw-history' });
 		var historyCard = E('div', { class: 'bcw-card' }, [
 			E('div', { class: 'bcw-card-header' }, [
-				E('h3', { class: 'bcw-card-title' }, 'История подбора и проверок'),
+				E('h3', { class: 'bcw-card-title' }, 'Журнал подбора и проверок'),
 				E('div', { style: 'display:flex; gap:8px; align-items:center;' }, [
 					E('span', { class: 'bcw-chip' }, 'последние 60 событий'),
 					E('button', {
@@ -2925,7 +2953,7 @@ return view.extend({
 
 		var mainTabDefs = [
 			{ id: 'scan', label: '🔍 Сканер', nodes: [targetSectionCard, unifiedScanCard] },
-			{ id: 'history', label: '🕘 История', nodes: [historyCard] },
+			{ id: 'history', label: '📋 Журнал', nodes: [historyCard] },
 			{ id: 'evolve', label: '🧬 Эволюция', nodes: [buildEvolutionPanel(), buildMemoryPanel()] },
 			{ id: 'logs', label: '📜 Логи', nodes: [logCard] }
 		];
@@ -5090,7 +5118,7 @@ var lastScanPercent = 0;
 							E('span', { style: 'color: #e5e9f0; text-align: right; word-break: break-word;' }, row.value)
 						]);
 					})),
-				E('div', { style: 'font-size: 12.5px; line-height: 1.5; color: #abb2bf;' }, 'Что попробовать: выбрать другую стратегию из списка найденных (другое семейство приёмов), проверить доступность или открыть «Диагностику». Если ничего не помогает — «Откат» вернёт последнюю рабочую конфигурацию из истории.')
+				E('div', { style: 'font-size: 12.5px; line-height: 1.5; color: #abb2bf;' }, 'Что попробовать: выбрать другую стратегию из списка найденных (другое семейство приёмов), проверить доступность или открыть «Диагностику». Если ничего не помогает — «Откат» вернёт конфигурацию перед последним применением (или выберите проверенный снимок через «Откат» в шапке).')
 			];
 			var actions = [
 				(opts.retry ? E('button', { class: 'cbi-button cbi-button-action', style: 'background:#3273dc;color:#fff;font-weight:bold;', click: function() { ui.hideModal(); try { opts.retry(); } catch (e) {} } }, '🔁 Повторить попытку') : null),

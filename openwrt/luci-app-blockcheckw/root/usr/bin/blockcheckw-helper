@@ -2809,6 +2809,7 @@ cmd_restore_good() {
     fi
     cp -f "$GOOD_CONFIG" /etc/config/zapret2wizard 2>/dev/null || return 1
     uci -q commit zapret2wizard 2>/dev/null || true
+    /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
     logger -t zapret2wizard "восстановлена последняя рабочая конфигурация"
     ( /etc/init.d/zapret2wizard restart >/dev/null 2>&1 & )
     echo '{"ok":true,"restored":true}'
@@ -3319,11 +3320,27 @@ LUA
 
 cmd_good_history_list() {
     local dir="/etc/zapret2wizard/good_history"
-    if [ -s "$dir/entries.json" ]; then
-        cat "$dir/entries.json"
-    else
-        echo '{"entries":[]}'
+    local has_last="false" last_ts=0
+    if [ -s "$GOOD_CONFIG" ]; then
+        has_last="true"
+        last_ts=$(_file_mtime "$GOOD_CONFIG" 2>/dev/null || echo 0)
     fi
+    lua - "$dir/entries.json" "$has_last" "$last_ts" <<'LUA'
+local j = require("luci.jsonc")
+local path, has_last, last_ts = arg[1], arg[2] == "true", tonumber(arg[3]) or 0
+local entries = {}
+local f = io.open(path, "r")
+if f then
+    local ok, d = pcall(j.parse, f:read("*a"))
+    f:close()
+    if ok and d and type(d.entries) == "table" then entries = d.entries end
+end
+print(j.stringify({
+    entries = entries,
+    has_last_good = has_last,
+    last_good_ts = last_ts,
+}))
+LUA
 }
 
 cmd_good_history_restore() {

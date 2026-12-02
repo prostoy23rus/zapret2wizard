@@ -250,6 +250,48 @@ dns_doh_repair_dead_pins "rutracker.org"
         self.assertEqual(pa.returncode, 0, pa.stderr)
         self.assertEqual(json.loads(pa.stdout)["stability"], 50)
 
+    def test_unified_rollback_modal_and_journal_tab(self):
+        js = MAINJS.read_text(encoding="utf-8")
+        self.assertIn("function showRollbackModal()", js)
+        self.assertIn("\n\t\tfunction rollbackConfig()", js)
+        self.assertNotIn("btnGoodHistory", js)
+        self.assertNotIn("showGoodHistoryModal", js)
+        self.assertNotIn("label: '🕘 История'", js)
+        self.assertIn("label: '📋 Журнал'", js)
+
+        start = js.index("function showRollbackModal()")
+        end = js.index("function showCompareModal", start)
+        modal_src = js[start:end]
+        self.assertIn("rollbackConfig()", modal_src)
+        self.assertIn("'good_history'", modal_src)
+        self.assertIn("'good_history_restore'", modal_src)
+
+        good_cfg = self.work / "last_good_config"
+        good_cfg.write_text("config main 'main'\n", encoding="utf-8")
+        script = f"""
+BCW_LIB_ONLY=1
+. "{HELPER}"
+GOOD_CONFIG="{good_cfg}"
+out_present=$(cmd_good_history_list)
+rm -f "{good_cfg}"
+out_missing=$(cmd_good_history_list)
+printf '%s\\n%s\\n' "$out_present" "$out_missing"
+"""
+        r = subprocess.run([SH, "-c", script], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.strip().splitlines()
+        d1 = json.loads(lines[0])
+        d2 = json.loads(lines[1])
+        self.assertTrue(d1["has_last_good"])
+        self.assertGreater(d1["last_good_ts"], 0)
+        self.assertFalse(d2["has_last_good"])
+        self.assertEqual(d2["last_good_ts"], 0)
+
+        helper_src = HELPER.read_text(encoding="utf-8")
+        rg_start = helper_src.index("cmd_restore_good()")
+        rg_end = helper_src.index("\n}", rg_start)
+        self.assertIn("uci2config", helper_src[rg_start:rg_end])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
