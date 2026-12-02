@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.45.7] (2026-12-03)
+
+### feat(evolve): настройка ночного обучения
+
+- Ночной прогон теперь берёт время из `main.evolve_hour`/`main.evolve_minute`
+  и список целей из `main.evolve_targets` (по умолчанию YouTube + Discord).
+- В панели «Эволюция» добавлены поля времени и пресетов, кнопка «Сохранить ночное».
+- `next_run` в `evolve_status` читается из реальной cron-записи `bcw-evolve`.
+- Отмена после запуска уже доступна кнопкой «⏹ Остановить эволюцию» (и
+  `blockcheckw-helper evolve_stop`).
+
+
+
 ## [0.45.6] (2026-12-03)
 
 ### fix(evolve): домен для YouTube API

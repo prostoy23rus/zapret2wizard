@@ -680,9 +680,19 @@ local function mode_status()
     local last_run = 0
     if #hist > 0 then last_run = hist[#hist].ts end
 
-    -- ближайший ночной запуск: 06:10 по местному времени (см. cron bcw-evolve)
+    -- Время читаем из реальной cron-записи bcw-evolve; fallback 06:10.
     local lt = os.date("*t")
-    local next_run = os.time({ year = lt.year, month = lt.month, day = lt.day, hour = 6, min = 10, sec = 0 })
+    local nh, nm = 6, 10
+    local cp = io.popen("grep 'bcw-evolve' /etc/crontabs/root 2>/dev/null")
+    if cp then
+        local cl = cp:read("*l")
+        cp:close()
+        if cl then
+            local mm, hh = cl:match("^(%d+)%s+(%d+)")
+            if mm and hh then nm = tonumber(mm); nh = tonumber(hh) end
+        end
+    end
+    local next_run = os.time({ year = lt.year, month = lt.month, day = lt.day, hour = nh, min = nm, sec = 0 })
     if next_run <= now_ts() then next_run = next_run + 86400 end
 
     print(json.stringify({

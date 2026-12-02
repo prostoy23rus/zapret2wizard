@@ -1,9 +1,9 @@
 {
-  "version": "0.45.6",
+  "version": "0.45.7",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(evolve): preset_youtubei подбирается по youtubei.googleapis.com, а не www.youtube.com"
+    "nightly: настраиваемое время и список пресетов; next_run читается из cron"
   ]
 }

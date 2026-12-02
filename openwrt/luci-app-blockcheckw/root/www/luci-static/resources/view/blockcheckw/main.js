@@ -3208,6 +3208,9 @@ return view.extend({
 			var startBtn = E('button', { class: 'bcw-btn-launch', style: 'height: 34px;' }, '🧬 Запустить эволюцию');
 			var stopBtn = E('button', { class: 'bcw-btn-sm cbi-button cbi-button-negative', style: 'height: 34px; display: none;' }, '⏹ Остановить эволюцию');
 			var histBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🕓 Установить ночное обучение');
+			var nightTime = E('input', { type: 'time', value: '06:10', style: 'height: 34px; width: 110px;' });
+			var nightTargets = E('input', { type: 'text', value: 'preset_youtube preset_discord', style: 'height: 34px; width: 250px;' });
+			var nightSave = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '💾 Сохранить ночное');
 			var exportBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬇ Экспорт геномов');
 			var importBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬆ Импорт');
 			var catalogBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🌐 Каталог по ASN');
@@ -3419,9 +3422,36 @@ return view.extend({
 
 			histBtn.addEventListener('click', function() {
 				fs.exec(HELPER_BIN, ['cron_install']).then(function() {
-					ui.addNotification(null, E('p', {}, 'Ночное обучение включено: 06:10, один прогон в сутки'), 'info');
+					ui.addNotification(null, E('p', {}, 'Ночное обучение включено: один прогон в сутки'), 'info');
 				}).catch(function() {});
 			});
+
+			nightSave.addEventListener('click', function() {
+				nightSave.disabled = true;
+				var parts = (nightTime.value || '06:10').split(':');
+				var hh = parseInt(parts[0], 10);
+				var mm = parseInt(parts[1], 10);
+				if (isNaN(hh) || isNaN(mm)) { ui.addNotification(null, E('p', {}, 'Некорректное время'), 'warning'); nightSave.disabled = false; return; }
+				var tgt = (nightTargets.value || '').trim().split(/\s+/).filter(Boolean);
+				if (!tgt.length) tgt = ['preset_youtube', 'preset_discord'];
+				fs.exec(HELPER_BIN, ['evolve_night_set', String(hh), String(mm)].concat(tgt)).then(function(res) {
+					var out = null; try { out = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
+					if (out && out.success) ui.addNotification(null, E('p', {}, 'Ночное обучение сохранено: ' + String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0') + ', пресеты: ' + tgt.join(', ')), 'info');
+					else ui.addNotification(null, E('p', {}, 'Не удалось сохранить ночное обучение'), 'warning');
+					refreshEvolution();
+				}).catch(function() {
+					ui.addNotification(null, E('p', {}, 'Ошибка сохранения расписания'), 'danger');
+				}).then(function() { nightSave.disabled = false; });
+			});
+
+			function loadNightSettings() {
+				fs.exec(HELPER_BIN, ['evolve_night_get']).then(function(res) {
+					var d = null; try { d = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
+					if (!d) return;
+					nightTime.value = (String(d.hour || 6).padStart(2, '0')) + ':' + (String(d.minute || 10).padStart(2, '0'));
+					nightTargets.value = d.targets || 'preset_youtube preset_discord';
+				}).catch(function() {});
+			}
 
 			var top = E('div', { id: 'bcw-evo-top', style: 'margin-top: 14px;' });
 			var hist = E('div', { id: 'bcw-evo-hist', style: 'margin-top: 14px;' });
@@ -3439,7 +3469,7 @@ return view.extend({
 					E('div', { style: 'font-weight: bold; font-size: 15px; color: var(--bcw-text-title);' }, '🧬 Эволюция стратегий'),
 					summary
 				]),
-				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [targetSel, startBtn, stopBtn, histBtn, catalogBtn, publishBtn, exportBtn, importBtn, ytapiBtn])
+				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [targetSel, startBtn, stopBtn, histBtn, nightTime, nightTargets, nightSave, catalogBtn, publishBtn, exportBtn, importBtn, ytapiBtn])
 			]));
 			root.appendChild(E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);line-height:1.5;margin-top:8px;' },
 				'Перебирает новые комбинации уже проверенных техник и запоминает, что держится у вашего провайдера. ' +
@@ -3471,6 +3501,7 @@ return view.extend({
 			root.appendChild(top);
 			root.appendChild(hist);
 			root.appendChild(logWrap);
+			loadNightSettings();
 			return root;
 		}
 

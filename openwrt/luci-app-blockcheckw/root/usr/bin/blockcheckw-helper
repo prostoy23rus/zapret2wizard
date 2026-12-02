@@ -6739,14 +6739,16 @@ cmd_evolve_nightly() {
     local provider=$(evolve_provider)
     [ -n "$provider" ] || provider="default"
 
-    # «свободный канал»: по дню выбираем сервис с наименьшим числом проверок
+    # Ротация по заданному пользователем списку пресетов (UCI main.evolve_targets).
     local doy=$(date +%j | sed 's/^0*//')
-    local target="preset_youtube"
-    case $((doy % 3)) in
-        1) target="preset_discord" ;;
-        2) target="preset_youtube" ;;
-        *) target="preset_youtube" ;;
-    esac
+    local targets n idx target
+    targets=$(uci -q get zapret2wizard.main.evolve_targets 2>/dev/null || true)
+    [ -n "$targets" ] || targets="preset_youtube preset_discord"
+    n=$(echo "$targets" | wc -w)
+    case "$n" in ""|0) n=1 ;; esac
+    idx=$(( (doy % n) + 1 ))
+    target=$(echo "$targets" | awk -v k="$idx" '{print $k}')
+    [ -n "$target" ] || target="preset_youtube"
 
     if scan_busy || [ -f /tmp/bcw_scan_paused ]; then
         echo '{"skipped":true,"reason":"busy"}'
@@ -6772,16 +6774,46 @@ cmd_evolve_nightly() {
 }
 
 # Установка cron-задачи ночного самообучения.
+cmd_evolve_night_get() {
+    local eh em targets
+    eh=$(uci -q get zapret2wizard.main.evolve_hour 2>/dev/null || echo 6)
+    em=$(uci -q get zapret2wizard.main.evolve_minute 2>/dev/null || echo 10)
+    targets=$(uci -q get zapret2wizard.main.evolve_targets 2>/dev/null || echo "preset_youtube preset_discord")
+    echo "{\"hour\":\"$eh\",\"minute\":\"$em\",\"targets\":\"$targets\"}"
+}
+
+cmd_evolve_night_set() {
+    local h="$1" m="$2"; shift 2
+    local targets="$*"
+    case "$h" in ""|*[!0-9]*) h=6 ;; esac
+    case "$m" in ""|*[!0-9]*) m=10 ;; esac
+    [ "$h" -ge 0 ] && [ "$h" -le 23 ] || { echo '{"success":false,"error":"час вне диапазона"}'; return 1; }
+    [ "$m" -ge 0 ] && [ "$m" -le 59 ] || { echo '{"success":false,"error":"минута вне диапазона"}'; return 1; }
+    [ -n "$targets" ] || targets="preset_youtube preset_discord"
+    uci -q set zapret2wizard.main.evolve_hour="$h"
+    uci -q set zapret2wizard.main.evolve_minute="$m"
+    uci -q set zapret2wizard.main.evolve_targets="$targets"
+    uci -q commit zapret2wizard || true
+    cmd_cron_install >/dev/null 2>&1 || true
+    echo '{"success":true}'
+}
 cmd_cron_install() {
     local cron_dir="/etc/crontabs"
     local cron_file="$cron_dir/root"
-    local line="10 6 * * * /usr/bin/blockcheckw-helper evolve_nightly >/dev/null 2>&1 # bcw-evolve"
+    local cron_evolve cron_health
+    local eh em line
+    eh=$(uci -q get zapret2wizard.main.evolve_hour 2>/dev/null || echo 6)
+    em=$(uci -q get zapret2wizard.main.evolve_minute 2>/dev/null || echo 10)
+    case "$eh" in ""|*[!0-9]*) eh=6 ;; esac
+    case "$em" in ""|*[!0-9]*) em=10 ;; esac
+    [ "$eh" -ge 0 ] && [ "$eh" -le 23 ] || eh=6
+    [ "$em" -ge 0 ] && [ "$em" -le 59 ] || em=10
+    line="$em $eh * * * /usr/bin/blockcheckw-helper evolve_nightly >/dev/null 2>&1 # bcw-evolve"
     mkdir -p "$cron_dir" 2>/dev/null || true
     touch "$cron_file" 2>/dev/null || true
     # Чистим старые задачи (bypass_sync из 0.19.x, прежнее время эволюции),
     # иначе они продолжают дёргать helper каждые 2 минуты после обновления.
     sed -i '/bcw-bypass/d;/bcw-health/d;/bcw-evolve/d;/bcw-deadggc/d' "$cron_file" 2>/dev/null || true
-    local cron_evolve cron_health
     cron_evolve=$(uci -q get zapret2wizard.main.cron_evolve 2>/dev/null || echo 1)
     cron_health=$(uci -q get zapret2wizard.main.cron_health 2>/dev/null || echo 1)
     [ "$cron_evolve" = "0" ] || echo "$line" >> "$cron_file"
@@ -9517,6 +9549,8 @@ optimize_dns) cmd_optimize_dns ;;
     evolve_suggestion_apply) cmd_evolve_suggestion_apply ;;
     evolve_suggestion_clear) cmd_evolve_suggestion_clear ;;
     evolve_nightly) cmd_evolve_nightly ;;
+    evolve_night_get) cmd_evolve_night_get ;;
+    evolve_night_set) shift; cmd_evolve_night_set "$@" ;;
     evolve_export) shift; cmd_evolve_export "$@" ;;
     evolve_import) shift; cmd_evolve_import "$@" ;;
     catalog_fetch) shift; cmd_catalog_fetch "$@" ;;
