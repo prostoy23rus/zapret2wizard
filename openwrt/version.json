@@ -1,9 +1,9 @@
 {
-  "version": "0.45.9",
+  "version": "0.46.0",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "evolution UI: night settings modal with checkboxes; always-visible cancel button"
+    "update через background job: нет XHR timeout на 30с; панель эволюции: модалка ночного обучения и постоянная кнопка отмены"
   ]
 }

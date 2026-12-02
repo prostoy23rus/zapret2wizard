@@ -5829,7 +5829,8 @@ var lastScanPercent = 0;
 				])
 			]);
 
-			fs.exec(HELPER_BIN, ['update']).then(function(res) {
+			runLongHelper(['update'], 300).then(function(res) {
+				if (res.cancelled) { ui.hideModal(); ui.addNotification(null, E('p', {}, 'Обновление отменено.'), 'info'); return; }
 				var parsed = null;
 				try { parsed = JSON.parse(res.stdout); } catch(e) {}
 
