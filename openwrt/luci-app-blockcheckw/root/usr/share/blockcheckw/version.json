@@ -1,9 +1,9 @@
 {
-  "version": "0.45.8",
+  "version": "0.45.9",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "nightly UI: мультиселект пресетов вместо текстового поля"
+    "evolution UI: night settings modal with checkboxes; always-visible cancel button"
   ]
 }

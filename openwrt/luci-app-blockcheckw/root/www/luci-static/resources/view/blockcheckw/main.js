@@ -3206,18 +3206,8 @@ return view.extend({
 				E('option', { value: 'preset_youtubei' }, 'YouTube API')
 			]);
 			var startBtn = E('button', { class: 'bcw-btn-launch', style: 'height: 34px;' }, '🧬 Запустить эволюцию');
-			var stopBtn = E('button', { class: 'bcw-btn-sm cbi-button cbi-button-negative', style: 'height: 34px; display: none;' }, '⏹ Остановить эволюцию');
-			var histBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🕓 Установить ночное обучение');
-			var nightTime = E('input', { type: 'time', value: '06:10', style: 'height: 34px; width: 110px;' });
-			var nightTargets = E('select', { multiple: 'multiple', style: 'height: 34px; min-width: 220px;' }, [
-				E('option', { value: 'preset_youtube' }, 'YouTube'),
-				E('option', { value: 'preset_discord' }, 'Discord'),
-				E('option', { value: 'preset_twitch' }, 'Twitch'),
-				E('option', { value: 'preset_x' }, 'X (Twitter)'),
-				E('option', { value: 'preset_instagram' }, 'Instagram'),
-				E('option', { value: 'preset_youtubei' }, 'YouTube API')
-			]);
-			var nightSave = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '💾 Сохранить ночное');
+			var stopBtn = E('button', { class: 'bcw-btn-sm cbi-button cbi-button-negative', style: 'height: 34px;', disabled: 'disabled' }, '⏹ Отменить эволюцию');
+			var nightBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🕓 Ночное обучение');
 			var exportBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬇ Экспорт геномов');
 			var importBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬆ Импорт');
 			var catalogBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🌐 Каталог по ASN');
@@ -3405,6 +3395,9 @@ return view.extend({
 					try { out = JSON.parse(res.stdout); } catch (e) {}
 					if (out && out.success) {
 						summary.textContent = '✓ Эволюция запущена. Прогресс — ниже.';
+						stopBtn.style.display = '';
+						stopBtn.disabled = false;
+						startBtn.disabled = true;
 						setTimeout(refreshEvolution, 1500);
 					} else {
 						summary.textContent = '✗ ' + ((out && out.error) || 'не удалось запустить');
@@ -3427,40 +3420,48 @@ return view.extend({
 				});
 			});
 
-			histBtn.addEventListener('click', function() {
-				fs.exec(HELPER_BIN, ['cron_install']).then(function() {
-					ui.addNotification(null, E('p', {}, 'Ночное обучение включено: один прогон в сутки'), 'info');
-				}).catch(function() {});
-			});
-
-			nightSave.addEventListener('click', function() {
-				nightSave.disabled = true;
-				var parts = (nightTime.value || '06:10').split(':');
-				var hh = parseInt(parts[0], 10);
-				var mm = parseInt(parts[1], 10);
-				if (isNaN(hh) || isNaN(mm)) { ui.addNotification(null, E('p', {}, 'Некорректное время'), 'warning'); nightSave.disabled = false; return; }
-				var tgt = Array.from(nightTargets.selectedOptions || []).map(function(o) { return o.value; });
-				if (!tgt.length) tgt = ['preset_youtube', 'preset_discord'];
-				fs.exec(HELPER_BIN, ['evolve_night_set', String(hh), String(mm)].concat(tgt)).then(function(res) {
-					var out = null; try { out = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
-					if (out && out.success) ui.addNotification(null, E('p', {}, 'Ночное обучение сохранено: ' + String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0') + ', пресеты: ' + tgt.join(', ')), 'info');
-					else ui.addNotification(null, E('p', {}, 'Не удалось сохранить ночное обучение'), 'warning');
-					refreshEvolution();
-				}).catch(function() {
-					ui.addNotification(null, E('p', {}, 'Ошибка сохранения расписания'), 'danger');
-				}).then(function() { nightSave.disabled = false; });
-			});
-
-			function loadNightSettings() {
+			function showNightSettings() {
+				bcwShowModal('🕓 Ночное обучение', [E('p', { class: 'spinning' }, 'Загружаю расписание…')]);
 				fs.exec(HELPER_BIN, ['evolve_night_get']).then(function(res) {
 					var d = null; try { d = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
-					if (!d) return;
-					nightTime.value = (String(d.hour || 6).padStart(2, '0')) + ':' + (String(d.minute || 10).padStart(2, '0'));
-					var selTargets = (d.targets || 'preset_youtube preset_discord').trim().split(/\s+/);
-					Array.from(nightTargets.options || []).forEach(function(o) { o.selected = selTargets.indexOf(o.value) !== -1; });
-				}).catch(function() {});
+					if (!d) d = { hour: 6, minute: 10, targets: 'preset_youtube preset_discord' };
+					var timeEl = E('input', { type: 'time', class: 'cbi-input-text', value: (String(d.hour || 6).padStart(2,'0') + ':' + String(d.minute || 10).padStart(2,'0')), style: 'height:36px;width:130px;' });
+					var selected = String(d.targets || 'preset_youtube preset_discord').trim().split(/\s+/);
+					var options = [
+						['preset_youtube','YouTube'],['preset_discord','Discord'],['preset_twitch','Twitch'],
+						['preset_x','X (Twitter)'],['preset_instagram','Instagram'],['preset_youtubei','YouTube API']
+					];
+					var boxes = [];
+					var grid = E('div', { style: 'display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:8px 14px;margin:12px 0;' });
+					options.forEach(function(o) {
+						var cb = E('input', { type: 'checkbox', checked: selected.indexOf(o[0]) !== -1 ? 'checked' : null });
+						boxes.push({ el: cb, value: o[0] });
+						grid.appendChild(E('label', { style: 'display:flex;align-items:center;gap:8px;font-size:13px;color:#e5e9f0;cursor:pointer;' }, [cb, ' ' + o[1]]));
+					});
+					var st = E('div', { style: 'font-size:12px;color:#abb2bf;margin-top:8px;' }, 'Ночью по очереди проверяется один из выбранных пресетов. Без выбора — YouTube и Discord.');
+					ui.hideModal();
+					bcwShowModal('🕓 Ночное обучение', [
+						E('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' }, [E('strong', {}, 'Время:'), timeEl]),
+						E('strong', { style: 'display:block;margin-top:12px;' }, 'Пресеты:'),
+						grid, st
+					], [
+						E('button', { class: 'cbi-button cbi-button-action', click: function() {
+							var parts = (timeEl.value || '06:10').split(':');
+							var hh = parseInt(parts[0], 10), mm = parseInt(parts[1], 10);
+							if (isNaN(hh) || isNaN(mm)) { ui.addNotification(null, E('p', {}, 'Некорректное время'), 'warning'); return; }
+							var tgt = boxes.filter(function(b) { return b.el.checked; }).map(function(b) { return b.value; });
+							if (!tgt.length) tgt = ['preset_youtube','preset_discord'];
+							fs.exec(HELPER_BIN, ['evolve_night_set', String(hh), String(mm)].concat(tgt)).then(function(r2) {
+								var out = null; try { out = JSON.parse(String((r2 && r2.stdout) || '')); } catch (e) {}
+								if (out && out.success) { ui.hideModal(); ui.addNotification(null, E('p', {}, '✓ Ночное обучение сохранено'), 'info'); }
+								else ui.addNotification(null, E('p', {}, '✗ Не удалось сохранить'), 'warning');
+							}).catch(function() { ui.addNotification(null, E('p', {}, '✗ Ошибка сохранения'), 'danger'); });
+						} }, 'Сохранить'),
+						E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')
+					]);
+				}).catch(function() { ui.hideModal(); ui.addNotification(null, E('p', {}, 'Не удалось загрузить расписание'), 'danger'); });
 			}
-
+			nightBtn.addEventListener('click', showNightSettings);
 			var top = E('div', { id: 'bcw-evo-top', style: 'margin-top: 14px;' });
 			var hist = E('div', { id: 'bcw-evo-hist', style: 'margin-top: 14px;' });
 			var logBox = E('pre', {
@@ -3477,7 +3478,7 @@ return view.extend({
 					E('div', { style: 'font-weight: bold; font-size: 15px; color: var(--bcw-text-title);' }, '🧬 Эволюция стратегий'),
 					summary
 				]),
-				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [targetSel, startBtn, stopBtn, histBtn, nightTime, nightTargets, nightSave, catalogBtn, publishBtn, exportBtn, importBtn, ytapiBtn])
+				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [targetSel, startBtn, stopBtn, nightBtn, catalogBtn, publishBtn, exportBtn, importBtn, ytapiBtn])
 			]));
 			root.appendChild(E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);line-height:1.5;margin-top:8px;' },
 				'Перебирает новые комбинации уже проверенных техник и запоминает, что держится у вашего провайдера. ' +
@@ -3509,7 +3510,6 @@ return view.extend({
 			root.appendChild(top);
 			root.appendChild(hist);
 			root.appendChild(logWrap);
-			loadNightSettings();
 			return root;
 		}
 
@@ -3732,7 +3732,8 @@ return view.extend({
 				// панель сразу, как только прогон завершился.
 				if (!st.running && lastEvoRunning && typeof memoryPanelRefresh === 'function') memoryPanelRefresh();
 				lastEvoRunning = !!st.running;
-				if (stopBtn) stopBtn.style.display = (st.running || live) ? '' : 'none';
+				if (stopBtn) { stopBtn.style.display = ''; stopBtn.disabled = !(st.running || live); }
+				if (startBtn) startBtn.disabled = !!(st.running || live);
 				// issue #12: эволюция в режиме «спросить» оставляет предложение.
 				if (!live && !evoSuggestionShown) {
 					fs.exec(HELPER_BIN, ['evolve_suggestion']).then(function(r2) {
