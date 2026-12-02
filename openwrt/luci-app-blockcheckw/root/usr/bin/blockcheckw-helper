@@ -277,6 +277,26 @@ wait_dpi_ready() {
     return 1
 }
 
+# Кроссплатформенный mtime файла в секундах epoch: BusyBox на OpenWrt может
+# не включать `stat`, зато `date -r` и nixio доступны на прошивке.
+_file_mtime() {
+    local f="$1" m=""
+    [ -e "$f" ] || { echo 0; return 1; }
+    m=$(date -r "$f" +%s 2>/dev/null || true)
+    case "$m" in ''|*[!0-9]*) m="" ;; esac
+    if [ -z "$m" ]; then
+        m=$(lua -e 'local ok,n=pcall(require,"nixio"); local s=ok and n.fs.stat(arg[1]); print(s and s.mtime or 0)' "$f" 2>/dev/null || echo 0)
+    fi
+    case "$m" in ''|*[!0-9]*) m=0 ;; esac
+    printf '%s\n' "$m"
+}
+
+# Не трогаем чужие процессы nfqws2 и чужие таблицы nftables, если бинарник
+# сканера поддерживает --no-conflict-cleanup (v0.18+).
+scanner_isolate_opt() {
+    /usr/bin/blockcheckw --help 2>/dev/null | grep -q -- '--no-conflict-cleanup' && printf '%s' '--no-conflict-cleanup' || true
+}
+
 # Свободная очередь NFQUEUE для подбора. Раньше был жёсткий --qnum 400:
 # на роутере, где этот номер занят чужим движком, пробы «слепли» и подбор
 # заканчивался нулём. Теперь берём первый незанятый номер из 400..499.
@@ -287,6 +307,12 @@ pick_scan_qnum() {
         c=$(tr '\0' '\n' < "$d" 2>/dev/null | grep -o '^--qnum=[0-9][0-9]*$' | cut -d= -f2)
         [ -n "$c" ] && used="$used$c "
     done
+    if [ -r /proc/net/netfilter/nfnetlink_queue ]; then
+        for c in $(awk '{print $1}' /proc/net/netfilter/nfnetlink_queue 2>/dev/null); do
+            case "$c" in ''|*[!0-9]*) continue ;; esac
+            used="$used$c "
+        done
+    fi
     while [ "$i" -lt 100 ]; do
         case "$used" in
             *" $q "*) q=$((q + 1)); i=$((i + 1)) ;;
@@ -372,7 +398,7 @@ ensure_preset_hostlist() {
         preset_twitch|twitch) existing_key=twitch; existing_section=list_hosts_twitch ;;
         preset_youtube|youtube) existing_key=youtube; existing_section=list_hosts_youtube ;;
         preset_discord|discord) existing_key=discord; existing_section=list_hosts_discord ;;
-        preset_youtubei|ytapi) existing_key=ytapi; existing_section=ytapi_hostlist ;;
+        preset_youtubei|youtubei|ytapi) existing_key=ytapi; existing_section=ytapi_hostlist ;;
         builtin|general|preset_builtin|preset_user) existing_key=user; existing_section=list_hosts_user ;;
     esac
     if [ -n "$existing_key" ]; then
@@ -439,7 +465,7 @@ ensure_preset_hostlist() {
                 "discord-attachments-uploads-prd.storage.googleapis.com"
             _uci_set_list_if_missing list_hosts_discord "$dc_file"
             ;;
-        preset_youtubei|ytapi)
+        preset_youtubei|youtubei|ytapi)
             local yta_file="$ipset_dir/zapret_hosts_ytapi.txt"
             _add_domains_if_missing "$yta_file" "youtubei.googleapis.com"
             _uci_set_list_if_missing ytapi_hostlist "$yta_file"
@@ -1297,7 +1323,7 @@ cmd_start() {
     done
 
     case "$target" in
-        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general) ;;
+        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general) ;;
         *) echo '{"error":"поддерживаются YouTube, Discord, Instagram, YouTube API, X, Twitch и встроенные хосты"}'; return 1 ;;
     esac
 
@@ -1325,7 +1351,7 @@ cmd_start() {
     # Resolve target and domain
     local protocols="tls12,tls13"
     case "$target" in
-        preset_youtubei|ytapi)
+        preset_youtubei|youtubei|ytapi)
             domain=$(get_preset_param "preset_youtubei" "domain")
             [ -n "$domain" ] || domain="youtubei.googleapis.com"
             protocols="tls12,tls13"
@@ -1627,16 +1653,17 @@ cmd_start() {
         local scan_dns=$(scan_dns_mode "$domain")
         # Не все сборки сканера знают --profiles-per-instance: ставим флаг только
         # если он реально есть, иначе вторая фаза падала с ошибкой аргументов.
-        local profiles_opt=""
+        local profiles_opt="" isolate_opt=""
         if /usr/bin/blockcheckw scan --help 2>/dev/null | grep -q 'profiles-per-instance'; then
             profiles_opt="--profiles-per-instance 64"
         fi
+        isolate_opt=$(scanner_isolate_opt)
         [ "$scan_dns" = "doh" ] && echo "[blockcheckw-helper] DNS заблокирован провайдером — подбор через DoH" >> "$LOG_FILE"
         mkdir -p "$scan_home" 2>/dev/null || true
         echo "[blockcheckw-helper] Очередь подбора: $scan_qnum" >> "$LOG_FILE"
 
         # Phase 1: Fast diagnostic probe (3-6s)
-        BCW_REPORT_DIR="$report_run/probe" HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" -w "$workers" scan -d "$domain" -p "$protocols" --dns "$scan_dns" --from-file "$probe_corpus" -o "$probe_output" --auto --timeout 120 >> "$LOG_FILE" 2>&1
+        BCW_REPORT_DIR="$report_run/probe" HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" ${isolate_opt:-} -w "$workers" scan -d "$domain" -p "$protocols" --dns "$scan_dns" --from-file "$probe_corpus" -o "$probe_output" --auto --timeout 120 >> "$LOG_FILE" 2>&1
 
         local probe_exit=$?
         # Ошибка прибора — не «0 стратегий». Не запускаем фазу 2 после
@@ -1772,7 +1799,7 @@ EOF
             local adapt_cnt=$(grep -c '^curl_test_' "$adaptive_corpus" 2>/dev/null || echo 0)
             echo "[blockcheckw-helper] [Smart Scan] Generated $adapt_cnt targeted permutations for DPI vector matrix." >> "$LOG_FILE"
 
-            BCW_REPORT_DIR="$report_run/adaptive" HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" $profiles_opt -w "$workers" scan -d "$domain" -p "$protocols" --dns "$scan_dns" --timeout 600 --from-file "$adaptive_corpus" -o "$adaptive_output" --auto --progress >> "$LOG_FILE" 2>&1 &
+            BCW_REPORT_DIR="$report_run/adaptive" HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" ${isolate_opt:-} $profiles_opt -w "$workers" scan -d "$domain" -p "$protocols" --dns "$scan_dns" --timeout 600 --from-file "$adaptive_corpus" -o "$adaptive_output" --auto --progress >> "$LOG_FILE" 2>&1 &
             local bcw_child=$!
             echo "$bcw_child" > "$PID_FILE"
 
@@ -1959,7 +1986,7 @@ for _, s in ipairs(d.strategies or {}) do
 end
 CHKEOF
             if [ -s "$check_cand" ]; then
-                HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" -w 1 check --from-file "$check_cand" -d "$domain" --dns "$scan_dns" --timeout 3 --idle-ms 1000 --deadline 90 --take 6 -o "$check_report" >> "$LOG_FILE" 2>&1
+                HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" ${isolate_opt:-} -w 1 check --from-file "$check_cand" -d "$domain" --dns "$scan_dns" --timeout 3 --idle-ms 1000 --deadline 90 --take 6 -o "$check_report" >> "$LOG_FILE" 2>&1
                 if [ -s "$check_report" ]; then
                     # Переставляем подтверждённые стратегии вперёд в scan.json
                     lua - "$OUTPUT_SCAN" "$check_report" << 'CHK2EOF' 2>/dev/null
@@ -2349,6 +2376,36 @@ EOF
             write_status "error" 0 "Ошибка DNS: $dns_err. Проверьте DoH-резолвер (https-dns-proxy) и DNS на роутере." ",\"strategies\":[]"
             echo "[blockcheckw-helper] Scan failed with DNS error: $dns_err" >> "$LOG_FILE"
         elif [ "$found_count" -gt 0 ]; then
+            if [ "$apply_ok" = "1" ] && [ -n "${rec_recipe:-}" ]; then
+                # Ставим реально применённую стратегию первой в списке results,
+                # чтобы интерфейс и UCI согласовывались после случайного выбора (issue #17).
+                strats_json=$(lua - "$strats_json" "$rec_recipe" << 'EOF' 2>/dev/null
+local json = require("luci.jsonc")
+local list = json.parse(arg[1] or "[]") or {}
+local rec = tostring(arg[2] or ""):gsub("^%s+", ""):gsub("%s+$", "")
+if type(list) == "table" and rec ~= "" then
+    local out = {}
+    local promoted = false
+    for _, item in ipairs(list) do
+        local a = (type(item) == "table" and item.args) or item
+        if type(a) == "string" and a:gsub("^%s+", ""):gsub("%s+$", "") == rec and not promoted then
+            if type(item) == "table" then item.applied = true end
+            table.insert(out, 1, item)
+            promoted = true
+        else
+            table.insert(out, item)
+        end
+    end
+    if not promoted then
+        table.insert(out, 1, { args = rec, protocols = { "verified" }, applied = true })
+    end
+    list = out
+end
+print(json.stringify(list))
+EOF
+                )
+                [ -n "$strats_json" ] || strats_json="[]"
+            fi
             local final_msg="Найдено рабочих стратегий: $found_count"
             if [ "$auto_apply" = "1" ]; then
                 if [ "$apply_ok" = "1" ]; then
@@ -2727,6 +2784,7 @@ cmd_postinstall() {
     fi
     dns_fix_discord >/dev/null 2>&1 || true
     dns_fix_instagram >/dev/null 2>&1 || true
+    dead_clusters_enabled && dead_clusters_cron_install >/dev/null 2>&1 || true
     i=0
     while [ "$i" -lt 5 ]; do
         if nslookup www.google.com 127.0.0.1 >/dev/null 2>&1 || nslookup ya.ru 127.0.0.1 >/dev/null 2>&1; then
@@ -2932,7 +2990,7 @@ client_probe_output() {
     if [ -d /tmp/bcw_probe.lock ]; then
         local _pp=$(cat /tmp/bcw_probe.lock/pid 2>/dev/null)
         local _now=$(date +%s 2>/dev/null || echo 0)
-        local _mt=$(stat -c %Y /tmp/bcw_probe.lock 2>/dev/null || echo 0)
+        local _mt=$(_file_mtime /tmp/bcw_probe.lock)
         local _age=$((_now - _mt))
         # Лок «занят» только если владелец жив, это не мы и лок свежий:
         # иначе (умерший PID, PID переиспользован, лок от нашего же шелла) —
@@ -3394,7 +3452,7 @@ cmd_apply_impl() {
         return 1
     fi
     case "$target" in
-        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general) ;;
+        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general) ;;
         *) echo '{"success":false,"error":"поддерживаются только YouTube, Discord, Instagram, YouTube API, X, Twitch и встроенные хосты"}'; return 1 ;;
     esac
 
@@ -3419,7 +3477,7 @@ cmd_apply_impl() {
     local test_url=""
 
     case "$target" in
-        preset_youtubei|ytapi)
+        preset_youtubei|youtubei|ytapi)
             ensure_preset_hostlist "preset_youtubei"
             base_sec="YTApi"
             port="443"
@@ -3530,7 +3588,7 @@ cmd_apply_impl() {
         done
         uci add_list "$pkg.$sec_name.hostlist=$hostlist"
         uci add_list "$pkg.$sec_name.hostlist_exclude=list_hosts_user_exclude"
-        if [ "$target" = "preset_youtubei" ] || [ "$target" = "ytapi" ]; then
+        if [ "$target" = "preset_youtubei" ] || [ "$target" = "youtubei" ] || [ "$target" = "ytapi" ]; then
             # API уже обрабатывает YTApi: убираем его из основной YouTube-секции.
             ensure_preset_hostlist "preset_youtubei"
             uci -q set "$pkg.ytapi_hostlist=hostlist" 2>/dev/null || true
@@ -3582,7 +3640,7 @@ cmd_apply_impl() {
     local multi_res=""
     local client_probe_res='{}'
     local _try
-    if [ "$target" = "preset_youtubei" ] || [ "$target" = "ytapi" ]; then
+    if [ "$target" = "preset_youtubei" ] || [ "$target" = "youtubei" ] || [ "$target" = "ytapi" ]; then
         # API reachability is explicit; unavailable client validation cannot accept a candidate.
         for _try in 1 2 3; do
             client_probe_res=$(client_probe_netns "$target" --allow-4xx 2>/dev/null)
@@ -4010,6 +4068,7 @@ metric_target_key() {
         preset_instagram|instagram) echo "instagram" ;;
         preset_x|x) echo "x" ;;
         preset_twitch|twitch) echo "twitch" ;;
+        preset_youtubei|youtubei|ytapi) echo "youtubei" ;;
         builtin|general|user) echo "general" ;;
         *) echo "$1" ;;
     esac
@@ -4023,6 +4082,7 @@ target_domain() {
         preset_twitch|twitch) echo "twitch.tv" ;;
         preset_x|x) echo "x.com" ;;
         preset_instagram|instagram) echo "www.instagram.com" ;;
+        preset_youtubei|youtubei|ytapi) echo "youtubei.googleapis.com" ;;
         builtin|general) echo "rutracker.org" ;;
         *) echo "" ;;
     esac
@@ -4048,6 +4108,20 @@ local f = io.open(metrics_file, "r")
 local store = {}
 if f then store = json.parse(f:read("*a")) or {}; f:close() end
 if type(store) ~= "table" then store = {} end
+
+-- Убираем дублирующие legacy-ключи (например preset_youtubei при youtubei).
+local legacy_aliases = {
+    youtube = { "preset_youtube" },
+    discord = { "preset_discord" },
+    instagram = { "preset_instagram" },
+    x = { "preset_x" },
+    twitch = { "preset_twitch" },
+    youtubei = { "preset_youtubei", "ytapi" },
+    general = { "builtin", "user" },
+}
+for _, alias in ipairs(legacy_aliases[key] or {}) do
+    store[alias] = nil
+end
 
 local total_size = 0
 if type(resp.endpoints) == "table" then
@@ -4119,6 +4193,7 @@ cmd_test() {
     case "${1:-}" in
         preset_instagram|instagram) dns_fix_instagram force >/dev/null 2>&1 || true ;;
         preset_discord|discord) dns_fix_discord >/dev/null 2>&1 || true ;;
+        builtin|general) dns_doh_repair_dead_pins "rutracker.org" >/dev/null 2>&1 || true ;;
     esac
     ensure_dpi_service
     local out vres merged
@@ -4233,10 +4308,23 @@ cmd_metrics() {
     lua - "$METRICS_FILE" "$HISTORY_FILE" << 'EOF' 2>/dev/null
 local json = require("luci.jsonc")
 local mf, hf = arg[1], arg[2]
-local tests = {}
+local tests_raw = {}
 local f = io.open(mf, "r")
-if f then tests = json.parse(f:read("*a")) or {}; f:close() end
-if type(tests) ~= "table" then tests = {} end
+if f then tests_raw = json.parse(f:read("*a")) or {}; f:close() end
+if type(tests_raw) ~= "table" then tests_raw = {} end
+local metric_alias = {
+    preset_youtube = "youtube", preset_discord = "discord", preset_instagram = "instagram",
+    preset_x = "x", preset_twitch = "twitch", preset_youtubei = "youtubei", ytapi = "youtubei",
+    builtin = "general", user = "general",
+}
+local tests = {}
+for k, v in pairs(tests_raw) do
+    local ck = metric_alias[k] or k
+    local cur = tests[ck]
+    if not cur or (tonumber(v and v.time or 0) or 0) > (tonumber(cur.time or 0) or 0) or (k == ck and (tonumber(v and v.time or 0) or 0) == (tonumber(cur.time or 0) or 0)) then
+        tests[ck] = v
+    end
+end
 
 local history = {}
 local h = io.open(hf, "r")
@@ -4773,43 +4861,99 @@ dns_doh_cloudflare_port() {
     echo 5055
 }
 
+# Проверяет, что локальный резолвер отдал реальный IPv4-адрес для домена.
+_dns_resolves_local() {
+    local dom="$1" out ips
+    out=$(nslookup "$dom" 127.0.0.1 2>&1)
+    case "$out" in *"can't find"*|*NXDOMAIN*|*SERVFAIL*|*"timed out"*|*"no servers"*|*"connection refused"*|"") return 1 ;; esac
+    ips=$(printf '%s\n' "$out" | awk '/^Name:/{ok=1; next} ok && /^Address:/{for(i=2;i<=NF;i++) if($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $i != "127.0.0.1" && $i != "0.0.0.0") print $i}')
+    [ -n "$ips" ]
+}
+
+_dns_del_domain_routes() {
+    local dom="$1" existing s changed=0
+    existing=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null) || return 0
+    for s in $existing; do
+        case "$s" in "/$dom/"*) uci -q del_list dhcp.@dnsmasq[0].server="$s" 2>/dev/null || true; changed=1 ;; esac
+    done
+    return 0
+}
+
 dns_doh_ensure() {
     lifecycle_load || return 1
     bcw_lifecycle_policy_run dns dns_doh_ensure_locked "$@"
 }
 dns_doh_ensure_locked() {
-    local dom="$1" port=5053 out alt s existing
+    local dom="$1" port=5053 alt
     [ -n "$dom" ] || return 0
     case "$dom" in *[!a-zA-Z0-9.-]*) return 0 ;; esac
     uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1 || return 0
-    netstat -ln 2>/dev/null | grep -q '127.0.0.1:5053' || return 0
-    out=$(nslookup "$dom" 127.0.0.1 2>&1)
-    case "$out" in
-        *"can't find"*|*NXDOMAIN*|*SERVFAIL*|*"timed out"*|*"no servers"*|*"connection refused"*|"") ;;
-        *) return 0 ;;
-    esac
-    # Удаляем залипший per-domain маршрут (например, на умерший 5055).
-    existing=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null)
-    for s in $existing; do
-        case "$s" in "/$dom/"*) uci -q del_list dhcp.@dnsmasq[0].server="$s" 2>/dev/null || true ;; esac
-    done
-    bcw_lifecycle_dns_add server "/$dom/127.0.0.1#5053" || return 1
-    uci commit dhcp 2>/dev/null || return 0
-    safe_dns_restart >/dev/null 2>&1 || true
-    out=$(nslookup "$dom" 127.0.0.1 2>&1)
-    case "$out" in
-        *"can't find"*|*NXDOMAIN*|*SERVFAIL*|*"timed out"*|*"no servers"*|*"connection refused"*|"")
-            alt=$(dns_doh_cloudflare_port)
-            if [ -n "$alt" ]; then
-                uci del_list dhcp.@dnsmasq[0].server="/$dom/127.0.0.1#5053" 2>/dev/null || true
-                bcw_lifecycle_dns_add server "/$dom/127.0.0.1#$alt" || return 1
-                uci commit dhcp 2>/dev/null || true
-                safe_dns_restart >/dev/null 2>&1 || true
-                port="$alt"
+    if _dns_resolves_local "$dom"; then
+        return 0
+    fi
+    if netstat -ln 2>/dev/null | grep -q '127\.0\.0\.1:5053\b'; then
+        _dns_del_domain_routes "$dom"
+        bcw_lifecycle_dns_add server "/$dom/127.0.0.1#5053" || return 1
+        uci commit dhcp 2>/dev/null || return 0
+        safe_dns_restart >/dev/null 2>&1 || true
+        if _dns_resolves_local "$dom"; then
+            echo "[blockcheckw-helper] DNS: $dom через DoH (127.0.0.1#5053)" >> "$LOG_FILE" 2>/dev/null || true
+            return 0
+        fi
+        alt=$(dns_doh_cloudflare_port)
+        if [ -n "$alt" ]; then
+            uci del_list dhcp.@dnsmasq[0].server="/$dom/127.0.0.1#5053" 2>/dev/null || true
+            bcw_lifecycle_dns_add server "/$dom/127.0.0.1#$alt" || return 1
+            uci commit dhcp 2>/dev/null || true
+            safe_dns_restart >/dev/null 2>&1 || true
+            if _dns_resolves_local "$dom"; then
+                echo "[blockcheckw-helper] DNS: $dom через DoH (127.0.0.1#$alt)" >> "$LOG_FILE" 2>/dev/null || true
+                return 0
             fi
-            ;;
-    esac
-    echo "[blockcheckw-helper] DNS: $dom через DoH (127.0.0.1#$port)" >> "$LOG_FILE" 2>/dev/null || true
+        fi
+    fi
+    # Если штатный DoH (#5053) фильтрует домен (NXDOMAIN), а #5055 недоступен — пробуем чистый UDP на 1253/5353.
+    dns_alt_ensure_locked "$dom" || true
+}
+# Восстановление протухших per-domain DoH-маршрутов на локальный порт (например #5055),
+# когда тот перестал слушать, или если локальный DoH возвращает NXDOMAIN при проверке домена.
+dns_doh_repair_dead_pins() {
+    lifecycle_load || return 1
+    bcw_lifecycle_policy_run dns dns_doh_repair_dead_pins_locked "$@"
+}
+dns_doh_repair_dead_pins_locked() {
+    local filter_dom="${1:-}" existing s dom port changed=0
+    uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1 || return 0
+    existing=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null) || return 0
+    if netstat -ln 2>/dev/null | grep -q '127\.0\.0\.1:5053\b'; then
+        for s in $existing; do
+            case "$s" in
+                /*/127.0.0.1\#*)
+                    dom=${s#/}
+                    dom=${dom%%/*}
+                    port=${s##*#}
+                    [ -n "$dom" ] && [ -n "$port" ] || continue
+                    [ "$port" = "5053" ] && continue
+                    case "$port" in *[!0-9]*) continue ;; esac
+                    if [ -n "$filter_dom" ] && [ "$dom" != "$filter_dom" ] && [ "$dom" != "$(dns_doh_base "$filter_dom")" ]; then
+                        continue
+                    fi
+                    netstat -ln 2>/dev/null | grep -q "127\\.0\\.0\\.1:$port\\b" && continue
+                    uci -q del_list dhcp.@dnsmasq[0].server="$s" 2>/dev/null || true
+                    bcw_lifecycle_dns_add server "/$dom/127.0.0.1#5053" || continue
+                    changed=1
+                    echo "[blockcheckw-helper] DNS: заменён мёртвый DoH-маршрут $s на 127.0.0.1#5053" >> "$LOG_FILE" 2>/dev/null || true
+                    ;;
+            esac
+        done
+        if [ "$changed" = "1" ]; then
+            uci commit dhcp 2>/dev/null || true
+            safe_dns_restart >/dev/null 2>&1 || true
+        fi
+    fi
+    if [ -n "$filter_dom" ] && ! _dns_resolves_local "$filter_dom"; then
+        dns_doh_ensure_locked "$filter_dom" || true
+    fi
 }
 dns_doh_base() {
     echo "$1" | awk -F. '{ if (NF > 2) print $(NF-1) "." $NF; else print $0 }'
@@ -4903,17 +5047,16 @@ dns_alt_ensure() {
     bcw_lifecycle_policy_run dns dns_alt_ensure_locked "$@"
 }
 dns_alt_ensure_locked() {
-    local dom="$1" srv out
+    local dom="$1" srv
     [ -n "$dom" ] || return 1
     case "$dom" in *[!a-zA-Z0-9.-]*) return 1 ;; esac
-    out=$(nslookup "$dom" 127.0.0.1 2>&1)
-    case "$out" in *"can't find"*|*NXDOMAIN*|*SERVFAIL*|"") ;; *) return 0 ;; esac
-    for srv in "77.88.8.8#1253" "208.67.222.222#5353"; do
-        uci -q get dhcp.@dnsmasq[0].server 2>/dev/null | grep -q "/$dom/$srv" && return 0
+    _dns_resolves_local "$dom" && return 0
+    _dns_del_domain_routes "$dom"
+    for srv in "208.67.222.222#5353" "77.88.8.8#1253"; do
         bcw_lifecycle_dns_add server "/$dom/$srv" || continue
         uci commit dhcp 2>/dev/null || true
         safe_dns_restart >/dev/null 2>&1 || true
-        if nslookup "$dom" 127.0.0.1 2>&1 | grep -q "Name:"; then
+        if _dns_resolves_local "$dom"; then
             echo "[blockcheckw-helper] DNS: $dom через $srv (без DoH)" >> "$LOG_FILE" 2>/dev/null || true
             return 0
         fi
@@ -5056,6 +5199,7 @@ cmd_optimize_dns_locked() {
     fi
     dns_fix_discord >/dev/null 2>&1 || true
     dns_fix_instagram >/dev/null 2>&1 || true
+    dns_doh_repair_dead_pins >/dev/null 2>&1 || true
     echo "{\"changed\":$changed}"
 }
 
@@ -6165,10 +6309,11 @@ cmd_health_tick() {
         return 0
     fi
 
-    # Закреплённые IP Instagram/Discord могли умереть: перепроверяем при
-    # каждом тике, не дожидаясь ночной эволюции.
+    # Закреплённые IP Instagram/Discord могли умереть, как и локальный DoH-порт:
+    # перепроверяем при каждом тике, не дожидаясь ночной эволюции.
     dns_fix_discord >/dev/null 2>&1 || true
     dns_fix_instagram >/dev/null 2>&1 || true
+    dns_doh_repair_dead_pins >/dev/null 2>&1 || true
 
     # Проверяем все включённые сервисы, а не только YouTube: два сбоя
     # подряд по сервису → L1-запись помечается непроверенной, /24 снимается,
@@ -6358,7 +6503,10 @@ cmd_youtube_audit() {
     done
     PROBE_TIMEOUT="$_probe_timeout_old"
     qm=$(uci -q get zapret2wizard.main.quic_mode); [ -n "$qm" ] || qm=auto
-    qr=$(uci -q get firewall.reject_quic.enabled 2>/dev/null); case "$qr" in 1) qr=true ;; *) qr=false ;; esac
+    qr=false
+    if nft list table inet bcw_quic >/dev/null 2>&1 || [ "$(uci -q get firewall.reject_quic.enabled 2>/dev/null)" = "1" ]; then
+        qr=true
+    fi
     ok=false
     [ "$score" -ge "$total" ] && ok=true
     printf '{"ok":%s,"score":%s,"total":%s,"advice":"%s","advice_text":"%s","checks":[%s],"quic":{"mode":"%s","reject":%s}}\n' \
@@ -6391,14 +6539,28 @@ cmd_genome_apply() {
 
     # Применение идёт общим безопасным путём: снимок конфигов, включение секции,
     # uci2config, проверка трафика и откат при неудаче (issue #17 / audit BUG-02).
-    local applied
+    local applied out
     applied=$(cmd_apply --target "$target" --script "$args" 2>/dev/null)
-    if printf '%s' "$applied" | grep -q '"success":true'; then
-        echo '{"ok":true,"applied":true,"target":"'"$target"'"}'
+    out=$(BCW_APPLIED_JSON="$applied" lua - "$target" <<'LUA' 2>/dev/null
+local j = require("luci.jsonc")
+local raw = os.getenv("BCW_APPLIED_JSON") or ""
+local d = j.parse(raw)
+if type(d) == "table" and d.success == true and d.all_ok == true then
+    print(j.stringify({ ok = true, applied = true, target = arg[1], message = d.message or "" }))
+    os.exit(0)
+end
+local msg = (type(d) == "table" and (d.error or d.message)) or "стратегия не подтвердила трафик и возвращена"
+print(j.stringify({ ok = false, error = msg }))
+os.exit(1)
+LUA
+    )
+    local rc=$?
+    if [ -n "$out" ]; then
+        printf '%s\n' "$out"
     else
         echo '{"ok":false,"error":"стратегия не подтвердила трафик и возвращена"}'
-        return 1
     fi
+    return "$rc"
 }
 
 # Прочитать стратегию сервиса.
@@ -6409,6 +6571,8 @@ _strategy_section() {
         preset_twitch|twitch) echo "BlockcheckW_Twitch" ;;
         preset_x|x) echo "BlockcheckW_X" ;;
         preset_instagram|instagram) echo "BlockcheckW_Instagram" ;;
+        preset_youtubei|youtubei|ytapi) echo "YTApi" ;;
+        tcp16) echo "BlockcheckW_TCP16" ;;
         builtin|general|domains) echo "BlockcheckW_General" ;;
         *) echo "" ;;
     esac
@@ -6472,7 +6636,7 @@ cmd_evolve_status() {
     # маркер PID по какой-то причине не читается (страховка от зависшего UI).
     local age=999
     if [ -f /tmp/bcw_evolve.log ]; then
-        local mt=$(stat -c %Y /tmp/bcw_evolve.log 2>/dev/null || echo 0)
+        local mt=$(_file_mtime /tmp/bcw_evolve.log)
         [ "${mt:-0}" -gt 0 ] && age=$(( $(date +%s) - mt ))
     fi
     printf '%s' "$out" | sed "s/}$/,\"log_age_sec\":$age}/"
@@ -6599,12 +6763,15 @@ cmd_cron_install() {
     touch "$cron_file" 2>/dev/null || true
     # Чистим старые задачи (bypass_sync из 0.19.x, прежнее время эволюции),
     # иначе они продолжают дёргать helper каждые 2 минуты после обновления.
-    sed -i '/bcw-bypass/d;/bcw-health/d;/bcw-evolve/d' "$cron_file" 2>/dev/null || true
+    sed -i '/bcw-bypass/d;/bcw-health/d;/bcw-evolve/d;/bcw-deadggc/d' "$cron_file" 2>/dev/null || true
     local cron_evolve cron_health
     cron_evolve=$(uci -q get zapret2wizard.main.cron_evolve 2>/dev/null || echo 1)
     cron_health=$(uci -q get zapret2wizard.main.cron_health 2>/dev/null || echo 1)
     [ "$cron_evolve" = "0" ] || echo "$line" >> "$cron_file"
     [ "$cron_health" = "0" ] || echo "*/30 * * * * /usr/bin/blockcheckw-helper health_tick >/dev/null 2>&1 # bcw-health" >> "$cron_file"
+    if dead_clusters_enabled; then
+        echo "17 * * * * /usr/bin/blockcheckw-helper dead_clusters_cron_run >/dev/null 2>&1 # bcw-deadggc" >> "$cron_file"
+    fi
     /etc/init.d/cron enable >/dev/null 2>&1 || true
     /etc/init.d/cron restart >/dev/null 2>&1 || true
     echo '{"success":true}'
@@ -6715,7 +6882,7 @@ evolve_provider() {
 }
 
 cmd_evolve() (
-    local target="preset_youtube" count=16 verify_n=0 tests=3 pause=2 confirm=0
+    local target="preset_youtube" count=16 verify_n=0 tests=3 pause=2 confirm=0 no_apply=0
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --target) target="$2"; shift 2 ;;
@@ -6724,10 +6891,12 @@ cmd_evolve() (
             --tests) tests="$2"; shift 2 ;;
             --sleep) pause="$2"; shift 2 ;;
             --confirm) confirm="$2"; shift 2 ;;
+            --no-apply|--dry-run) no_apply=1; shift ;;
             *) shift ;;
         esac
     done
     case "$confirm" in 1) ;; *) confirm=0 ;; esac
+    [ "$no_apply" = "1" ] && confirm=1
 
     local domain="www.youtube.com"
     case "$target" in
@@ -6784,6 +6953,13 @@ cmd_evolve() (
     echo "  провайдер:  $provider"
     echo "  домен:      $domain"
     echo "  кандидатов: $count, проверка до $verify_n, тестов на стабильность: $tests"
+    if [ "$no_apply" = "1" ]; then
+        echo "  режим:      без изменения активного пресета (dry-run)"
+    elif [ "$confirm" = "1" ]; then
+        echo "  режим:      спросить перед применением (--confirm 1)"
+    else
+        echo "  режим:      автоматически применить лучший стабильный кандидат (--confirm 0)"
+    fi
     echo "  Фоновый прогон: страницу закрывать не нужно, журнал обновляется каждые 4 с."
     echo "  Длительность: генерация и TLS-проба ~1–3 мин, затем проверка 2–4 мин на кандидата"
     echo "  (зависит от числа тестов; при 12 кандидатах и 3 тестах — обычно 20–40 минут)."
@@ -6875,10 +7051,11 @@ EVOSEED
 
     local evo_qnum=$(pick_scan_qnum)
     local evo_home="$report_run/home"
+    local evo_iso=$(scanner_isolate_opt)
     mkdir "$evo_home" || return 1
     echo "  кандидатов в корпусе: $(wc -l < "$corpus" 2>/dev/null || echo "?")"
     _evo_phase "TLS-проба кандидатов (scan, очередь $evo_qnum) — обычно 1–2 мин"
-    BCW_REPORT_DIR="$report_run/evolve" HOME="$evo_home" /usr/bin/blockcheckw --qnum "$evo_qnum" -w 2 scan -d "$domain" -p tls12,tls13 --dns "$(scan_dns_mode "$domain")" \
+    BCW_REPORT_DIR="$report_run/evolve" HOME="$evo_home" /usr/bin/blockcheckw --qnum "$evo_qnum" ${evo_iso:-} -w 2 scan -d "$domain" -p tls12,tls13 --dns "$(scan_dns_mode "$domain")" \
         --from-file "$corpus" -o "$scan" --auto --timeout 600 >"$report_run/scan.log" 2>&1
     local scan_rc=$?
     [ "$scan_rc" = 0 ] || { echo "  ОШИБКА: проба завершилась с кодом $scan_rc"; return 1; }
@@ -7008,25 +7185,37 @@ EVOLIST
     printf '%s' "$verified_lines" > "$verified"
 
     # применяем лучший стабильный кандидат (если он не последний применённый)
+    local kept_existing=0
     if [ "$applied" = "1" ] && [ -n "$best_args" ]; then
-        if [ "$confirm" = "1" ]; then
-            # issue #12: режим «спросить перед применением». Кандидаты
+        if [ "${confirm:-0}" = "1" ] || [ "${no_apply:-0}" = "1" ]; then
+            # issue #12: режим «спросить перед применением» / --no-apply. Кандидаты
             # временно применялись при проверке — возвращаем рабочую
-            # конфигурацию прогона и сохраняем предложение для UI.
-            if [ -s "$evo_cfg_snap" ]; then
+            # конфигурацию прогона и (если это не --no-apply) сохраняем предложение для UI.
+            if [ -n "${evo_cfg_snap:-}" ] && [ -s "${evo_cfg_snap:-}" ]; then
                 cp -f "$evo_cfg_snap" "/etc/config/$(_strategy_pkg)" 2>/dev/null || true
                 uci -q commit "$(_strategy_pkg)" 2>/dev/null || true
                 /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
             fi
             ( /etc/init.d/zapret2wizard restart >/dev/null 2>&1 & )
             wait_dpi_ready 20
-            lua - "$target" "$best_args" "$best_bytes" "$stable_count" "$tried_total" <<'LUA' > /tmp/bcw_evolve_suggestion.json 2>/dev/null
+            if [ "${no_apply:-0}" != "1" ] && [ "$best_args" != "${applied_script:-}" ]; then
+                lua - "$target" "$best_args" "$best_bytes" "$stable_count" "$tried_total" <<'LUA' > /tmp/bcw_evolve_suggestion.json 2>/dev/null
 local j = require("luci.jsonc")
 local function h(s) local x = 5381; for i = 1, #s do x = (x * 31 + s:byte(i)) % 2147483647 end; return string.format("%08x", math.floor(x)) end
 print(j.stringify({exists = true, target = arg[1], args = arg[2], bytes = tonumber(arg[3]) or 0,
     stable = tonumber(arg[4]) or 0, checked = tonumber(arg[5]) or 0, ts = os.time(), id = h(arg[2] or "")}))
 LUA
-            echo "[$(_evo_ts)] найдена стратегия — ожидает подтверждения (применение отложено)"
+                echo "[$(_evo_ts)] найдена стратегия — ожидает подтверждения (применение отложено)"
+            fi
+        elif [ -n "${applied_script:-}" ] && [ "$best_args" = "${applied_script:-}" ]; then
+            kept_existing=1
+            if [ -n "${evo_cfg_snap:-}" ] && [ -s "${evo_cfg_snap:-}" ]; then
+                cp -f "$evo_cfg_snap" "/etc/config/$(_strategy_pkg)" 2>/dev/null || true
+                uci -q commit "$(_strategy_pkg)" 2>/dev/null || true
+                /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
+                ( /etc/init.d/zapret2wizard restart >/dev/null 2>&1 & )
+                wait_dpi_ready 20
+            fi
         else
             printf '%s\n' "$best_args" > "$report_run/best.txt"
             local best_res best_rc
@@ -7042,6 +7231,10 @@ LUA
                 return 1
             fi
         fi
+    elif [ -n "${evo_cfg_snap:-}" ] && [ -s "${evo_cfg_snap:-}" ]; then
+        cp -f "$evo_cfg_snap" "/etc/config/$(_strategy_pkg)" 2>/dev/null || true
+        uci -q commit "$(_strategy_pkg)" 2>/dev/null || true
+        /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
     fi
 
     local stats
@@ -7078,7 +7271,11 @@ LUA
     _evo_phase "готово"
     echo "---"
     echo "Итог: прошло $(( _evo_sec / 60 ))м $(( _evo_sec % 60 ))с; проверено кандидатов $tried_done/$tried_total; стабильных $stable_count."
-    if [ "$applied" = "1" ] && [ "$confirm" = "1" ] && [ -s /tmp/bcw_evolve_suggestion.json ]; then
+    if [ "$applied" = "1" ] && [ "$no_apply" = "1" ]; then
+        echo "Проверка без изменения конфига завершена (dry-run). Память: $genomes"
+    elif [ "$applied" = "1" ] && [ "$kept_existing" = "1" ]; then
+        echo "Текущая стратегия подтверждена как лучшая. Память: $genomes"
+    elif [ "$applied" = "1" ] && [ "$confirm" = "1" ] && [ -s /tmp/bcw_evolve_suggestion.json ]; then
         _evo_phase "ожидает подтверждения"
         echo "Найдена стратегия — ждёт подтверждения в панели (применить или оставить текущую). Память: $genomes"
     elif [ "$applied" = "1" ]; then
@@ -7460,7 +7657,8 @@ fetch_remote_version() {
     fetch_file "openwrt/version.json" "$dest" 8
 }
 
-cmd_update() {
+cmd_update() (
+    umask 022
     local tmp_dir="/tmp/bcw_update_$$"
     mkdir -p "$tmp_dir"
     echo "[blockcheckw-helper] Starting update from $REPO_RAW..." >> "$LOG_FILE"
@@ -7479,6 +7677,15 @@ cmd_update() {
     local extra_module
     for extra_module in evolve.lua strategy_memory.lua dead_clusters.lua quicprobe.lua uci2config quic_reject.sh baseline_snapshot.sh baseline_restore.sh; do
         fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/$extra_module" "$tmp_dir/$extra_module" 12 || true
+    done
+    mkdir -p "$tmp_dir/lua" "$tmp_dir/ipset"
+    local lua_mod
+    for lua_mod in zapret-lib.lua zapret-antidpi.lua zapret-auto.lua zapret-obfs.lua zapret-pcap.lua zapret-tests.lua zapret-wgobfs.lua; do
+        fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua/$lua_mod" "$tmp_dir/lua/$lua_mod" 8 || true
+    done
+    local ipset_f
+    for ipset_f in zapret_hosts_youtube.txt zapret_hosts_discord.txt zapret_hosts_x.txt zapret_hosts_instagram.txt zapret_hosts_twitch.txt zapret_hosts_user.txt zapret_hosts_user_exclude.txt zapret_hosts_auto.txt; do
+        fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/ipset/$ipset_f" "$tmp_dir/ipset/$ipset_f" 6 || true
     done
     lua - "$tmp_dir/transfer_probe.lua" << 'LUA'
 assert(loadfile(arg[1]))
@@ -7541,18 +7748,20 @@ LUA
         rm -f "$tmp_dir/tspu_classifier.lua"
     fi
 
-    mkdir -p /usr/bin /usr/share/blockcheckw /usr/share/luci/menu.d /usr/share/rpcd/acl.d /www/luci-static/resources/view/blockcheckw /usr/share/zapret2wizard
-    chmod 755 /www/luci-static/resources/view/blockcheckw /usr/share/blockcheckw 2>/dev/null || true
+    mkdir -p /usr/bin /usr/share/blockcheckw /usr/share/luci/menu.d /usr/share/rpcd/acl.d /www/luci-static/resources/view/blockcheckw /usr/share/zapret2wizard /usr/share/zapret2wizard/lua /usr/share/zapret2wizard/fake /usr/share/zapret2wizard/ipset
+    chmod 755 /www/luci-static/resources/view/blockcheckw /usr/share/blockcheckw /usr/share/zapret2wizard /usr/share/zapret2wizard/lua /usr/share/zapret2wizard/fake /usr/share/zapret2wizard/ipset 2>/dev/null || true
 
-    # Prepare file permissions before moving into place to prevent 403 in uhttpd
+    # Prepare file permissions before moving into place (rpcd runs with umask 077)
     chmod +x "$tmp_dir/blockcheckw-helper" "$tmp_dir/circular-builder.lua" 2>/dev/null || true
-    chmod 644 "$tmp_dir/main.js" "$tmp_dir/zapret2_presets.json" "$tmp_dir/version.json" 2>/dev/null || true
+    chmod 644 "$tmp_dir/main.js" "$tmp_dir/zapret2_presets.json" "$tmp_dir/version.json" \
+        "$tmp_dir/transfer_probe.lua" "$tmp_dir/hostlist_io.sh" "$tmp_dir/lifecycle.sh" "$tmp_dir/engine.sh" 2>/dev/null || true
     [ -f "$tmp_dir/menu.json" ] && chmod 644 "$tmp_dir/menu.json" 2>/dev/null || true
     [ -f "$tmp_dir/acl.json" ] && chmod 644 "$tmp_dir/acl.json" 2>/dev/null || true
 
     # Install the extracted owner before any caller that requires it.
     for probe_module in transfer_probe.lua hostlist_io.sh; do
         cp -f "$tmp_dir/$probe_module" "/usr/share/zapret2wizard/$probe_module.new" &&
+            chmod 644 "/usr/share/zapret2wizard/$probe_module.new" &&
             mv -f "/usr/share/zapret2wizard/$probe_module.new" "/usr/share/zapret2wizard/$probe_module" || {
             rm -rf "$tmp_dir"
             echo '{"success":false,"error":"Unable to install required helper module"}'
@@ -7560,13 +7769,17 @@ LUA
         }
     done
     cp -f "$tmp_dir/lifecycle.sh" /usr/share/zapret2wizard/lifecycle.sh.new &&
+        chmod 644 /usr/share/zapret2wizard/lifecycle.sh.new &&
         mv -f /usr/share/zapret2wizard/lifecycle.sh.new /usr/share/zapret2wizard/lifecycle.sh || {
-            echo '{"success":false,"error":"cannot install lifecycle owner"}'; return 1;
+            rm -rf "$tmp_dir"
+            echo '{"success":false,"error":"cannot install lifecycle owner"}'; return 1
         }
     # Install files atomically
     cp -f "$tmp_dir/engine.sh" /usr/share/zapret2wizard/engine.sh.new &&
+        chmod 644 /usr/share/zapret2wizard/engine.sh.new &&
         mv -f /usr/share/zapret2wizard/engine.sh.new /usr/share/zapret2wizard/engine.sh || {
-            engine_reply 0 "Не удалось установить модуль совместимости движка"; return 1;
+            rm -rf "$tmp_dir"
+            engine_reply 0 "Не удалось установить модуль совместимости движка"; return 1
         }
     cp -f "$tmp_dir/blockcheckw-helper" /usr/bin/blockcheckw-helper
     cp -f "$tmp_dir/circular-builder.lua" /usr/bin/circular-builder.lua
@@ -7593,6 +7806,30 @@ LUA
     for extra_module in uci2config quic_reject.sh baseline_snapshot.sh baseline_restore.sh; do
         [ -s "$tmp_dir/$extra_module" ] && cp -f "$tmp_dir/$extra_module" "/usr/share/zapret2wizard/$extra_module" && chmod 755 "/usr/share/zapret2wizard/$extra_module"
     done
+    for lua_mod in "$tmp_dir/lua"/*.lua; do
+        [ -s "$lua_mod" ] || continue
+        cp -f "$lua_mod" "/usr/share/zapret2wizard/lua/$(basename "$lua_mod")"
+        chmod 644 "/usr/share/zapret2wizard/lua/$(basename "$lua_mod")" 2>/dev/null || true
+    done
+    for ipset_f in "$tmp_dir/ipset"/*.txt; do
+        [ -s "$ipset_f" ] || continue
+        cp -f "$ipset_f" "/usr/share/zapret2wizard/ipset/$(basename "$ipset_f")"
+        chmod 644 "/usr/share/zapret2wizard/ipset/$(basename "$ipset_f")" 2>/dev/null || true
+    done
+    # Догружаем недостающие fake-блобы в ограниченное время (без блокировки RPC).
+    if fetch_file "openwrt/fakes.list" "$tmp_dir/fakes.list" 5 && [ -s "$tmp_dir/fakes.list" ]; then
+        local _ft0=$(date +%s 2>/dev/null || echo 0) _fnow fb
+        while IFS= read -r fb; do
+            [ -n "$fb" ] || continue
+            [ -s "/usr/share/zapret2wizard/fake/$fb" ] && continue
+            _fnow=$(date +%s 2>/dev/null || echo 0)
+            [ $((_fnow - _ft0)) -lt 12 ] || break
+            if fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/fake/$fb" "$tmp_dir/$fb" 4 && [ -s "$tmp_dir/$fb" ]; then
+                cp -f "$tmp_dir/$fb" "/usr/share/zapret2wizard/fake/$fb"
+                chmod 644 "/usr/share/zapret2wizard/fake/$fb" 2>/dev/null || true
+            fi
+        done < "$tmp_dir/fakes.list"
+    fi
 
     chmod +x /usr/bin/blockcheckw-helper /usr/bin/circular-builder.lua
     chmod 644 /www/luci-static/resources/view/blockcheckw/main.js
@@ -7607,6 +7844,8 @@ LUA
     rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache*
     /etc/init.d/rpcd restart >/dev/null 2>&1
     ensure_all_hostlists
+    cmd_hostlists_merge >/dev/null 2>&1 || true
+    dead_clusters_enabled && dead_clusters_cron_install >/dev/null 2>&1 || true
     rm -rf "$tmp_dir"
 
     # kmod-модули: обновление с кнопки обязано не только привезти файлы,
@@ -7631,7 +7870,7 @@ LUA
     /usr/bin/blockcheckw-helper engine_repair_bg >/dev/null 2>&1
     echo "[blockcheckw-helper] Files updated to version $new_ver; runtime verification started" >> "$LOG_FILE"
     printf '{"success":true,"version":"%s","message":"Служба успешно обновлена до версии %s!%s"}\n' "$new_ver" "$new_ver" "$kmods_note"
-}
+)
 
 # Удаление наших следов: DNS-записи, Reject-QUIC, nft-таблица.
 # Нужно и при uninstall, и как отдельная команда для уже удалённых установок.
@@ -8133,14 +8372,22 @@ job_name_valid() {
 job_dir_for() { printf "%s/%s" "$BCW_JOBS_ROOT" "$1"; }
 
 job_prune_done() {
-    local now dir m
+    local now dir bname m st
     now=$(date +%s)
     for dir in "$BCW_JOBS_ROOT"/*; do
         [ -d "$dir" ] || continue
-        [ -f "$dir/done" ] || continue
-        m=$(stat -c %Y "$dir/done" 2>/dev/null || echo 0)
-        case "$m" in ""|*[!0-9]*) m=0 ;; esac
-        [ $((now - m)) -gt 3600 ] && rm -rf "$dir" 2>/dev/null || true
+        bname=${dir##*/}
+        if [ -f "$dir/done" ]; then
+            m=$(_file_mtime "$dir/done")
+            case "$m" in ""|*[!0-9]*) m=0 ;; esac
+            # Fail-safe: m=0 means unknown mtime, never delete fresh jobs prematurely.
+            [ "$m" -gt 0 ] && [ $((now - m)) -gt 3600 ] && rm -rf "$dir" 2>/dev/null || true
+        elif ! job_is_running "$bname"; then
+            st=$(cat "$dir/started" 2>/dev/null || echo 0)
+            case "$st" in ""|*[!0-9]*) st=0 ;; esac
+            [ "$st" -eq 0 ] && st=$(_file_mtime "$dir")
+            [ "$st" -gt 0 ] && [ $((now - st)) -gt 3600 ] && rm -rf "$dir" 2>/dev/null || true
+        fi
     done
 }
 
@@ -8189,7 +8436,7 @@ cmd_job_start() {
             fi
             rc=$?
             printf "%s\n" "$rc" >"$dir/rc"
-            : >"$dir/done"
+            date +%s >"$dir/done" 2>/dev/null || : >"$dir/done"
         ' bcw "$dir" "$timeout" "$BCW_HELPER_BIN" "$@" </dev/null >/dev/null 2>&1 &
     else
         BCW_ACTIVE_JOB="$name" /bin/sh -c '
@@ -8197,7 +8444,7 @@ cmd_job_start() {
             echo $$ > "$dir/pid"
             trap "trap - TERM INT; kill -TERM 0 2>/dev/null; exit 143" TERM INT
             if command -v timeout >/dev/null 2>&1; then timeout "$tmo" "$helper" "$@" >"$dir/out" 2>"$dir/err"; else "$helper" "$@" >"$dir/out" 2>"$dir/err"; fi
-            rc=$?; printf "%s\n" "$rc" >"$dir/rc"; : >"$dir/done"
+            rc=$?; printf "%s\n" "$rc" >"$dir/rc"; date +%s >"$dir/done" 2>/dev/null || : >"$dir/done"
         ' bcw "$dir" "$timeout" "$BCW_HELPER_BIN" "$@" </dev/null >/dev/null 2>&1 &
     fi
     echo $! > "$dir/pid" 2>/dev/null || true
@@ -8354,7 +8601,20 @@ local function trim(s)
 end
 local info = parse(read(os.getenv("EVIDENCE_INFO"))) or {}
 local status = parse(read("/tmp/blockcheckw_status.json")) or {}
-local tests = parse(read("/etc/zapret2wizard/tests.json")) or {}
+local tests_raw = parse(read("/etc/zapret2wizard/tests.json")) or {}
+local metric_alias = {
+    preset_youtube = "youtube", preset_discord = "discord", preset_instagram = "instagram",
+    preset_x = "x", preset_twitch = "twitch", preset_youtubei = "youtubei", ytapi = "youtubei",
+    builtin = "general", user = "general",
+}
+local tests = {}
+for k, v in pairs(tests_raw) do
+    local ck = metric_alias[k] or k
+    local cur = tests[ck]
+    if not cur or (tonumber(v and v.time or 0) or 0) > (tonumber(cur.time or 0) or 0) or (k == ck and (tonumber(v and v.time or 0) or 0) == (tonumber(cur.time or 0) or 0)) then
+        tests[ck] = v
+    end
+end
 local provider_file = trim(read("/etc/zapret2wizard/provider") or "")
 local provider = trim(status.isp or "")
 if provider_file ~= "" then provider = provider_file end
@@ -8940,7 +9200,8 @@ cmd_tspu_class_run() {
     printf '{"state":"running","percent":10,"phase":"Классификация ТСПУ: %s"}\n' "$domain" > /tmp/bcw_tspu_status.json
 
     echo "[blockcheckw-helper] TSPU class: прогон 34-стратегического каталога по $domain (queue $qnum)" >> "$LOG_FILE"
-    HOME="$scan_home" /usr/bin/blockcheckw --qnum "$qnum" -w 2 scan -d "$domain" -p tls12,tls13 --dns "$scan_dns" --from-file "$TSPU_CATALOG" -o "$out" --auto --timeout 300 >> "$LOG_FILE" 2>&1
+    local tspu_iso=$(scanner_isolate_opt)
+    HOME="$scan_home" /usr/bin/blockcheckw --qnum "$qnum" ${tspu_iso:-} -w 2 scan -d "$domain" -p tls12,tls13 --dns "$scan_dns" --from-file "$TSPU_CATALOG" -o "$out" --auto --timeout 300 >> "$LOG_FILE" 2>&1
 
     printf '{"state":"running","percent":80,"phase":"Считаю вердикт класса ТСПУ..."}\n' > /tmp/bcw_tspu_status.json
 

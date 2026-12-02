@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.45.3] (2026-12-02)
+
+### Стабилизация helper/UI, эволюции, DNS, установщика и mipsel/mips CI
+
+- **genome_apply & youtubei (`NEW-01`)**: `cmd_genome_apply` читает результат `cmd_apply` через `BCW_APPLIED_JSON` и `luci.jsonc`; добавлены цели `youtubei`/`preset_youtubei`/`ytapi` и `tcp16` в `_strategy_section`, `cmd_apply_impl`, `cmd_start`, `ensure_preset_hostlist`; модальное окно эволюции в `main.js` переведено на асинхронный `runLongHelper`.
+- **youtube_audit & QUIC (`NEW-02`)**: `quic.reject` отслеживает живую таблицу `inet bcw_quic` и `firewall.reject_quic.enabled=1`.
+- **BusyBox фоновые задачи (`NEW-03`)**: заменён неподдерживаемый `stat -c %Y` на `_file_mtime()` (`date -r` + `nixio.fs.stat`); `cmd_job_start` и `job_prune_done` корректно очищают старые директории; убран retry-костыль в `tools/browser_longjobs.cjs`.
+- **Обновление и права (`NEW-04`)**: `cmd_update` работает с `umask 022` и `chmod 644/755`, скачивает `lua/zapret-*.lua`, списки `ipset/*.txt`, недостающие fake-блобы и сохраняет cron `# bcw-deadggc`; `strategies/zapret2_presets.json` синхронизирован с пакетной копией.
+- **Эволюция и ранжирование (`NEW-05`, `BUG-13`)**: единый `genome_score` (граница Вильсона + стабильность), согласованный пересчёт `effective_stability` при битых `runs/okruns` (`(runs - okruns) < fail` или `total > runs`), сохранение DSL (`--payload=all`, `--out-range`, `seqovl`, `circular`) и поддержка `--no-apply`/`--dry-run` в `cmd_evolve`.
+- **DNS и метрики (`NEW-06`, `NEW-07`)**: авторемонт неработающих/фильтрующих per-domain DoH-пинов (`dns_doh_repair_dead_pins` + fallback в `dns_alt_ensure_locked`); дедупликация `preset_youtubei` → `youtubei`.
+- **Issue #17 (`mipsel`) и CI/установщик**: передача `--no-conflict-cleanup` при поддержке сканером, проверка `/proc/net/netfilter/nfnetlink_queue` в `pick_scan_qnum`, продвижение подтверждённого `rec_recipe` до `save_results`, `BCW_SCANNER_TARBALL` в `install.sh`, неблокирующая сборка `mipsel_24kc` / `mips_24kc` в `build.yml`, `tools/test_audit_fixes.py` в `ci.yml`, обновление `README.md`, `PACKAGING.md` и `PROVIDER-MATRIX.md`.
+
+
+
 ## [0.45.2] (2026-12-02)
 
 ### fix(evolve): честная сортировка топ-геномов

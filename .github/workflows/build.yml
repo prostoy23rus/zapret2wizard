@@ -72,6 +72,51 @@ jobs:
           path: out/blockcheckw-${{ matrix.engine }}.tar.gz
           retention-days: 14
 
+  scanner-exotic:
+    name: scanner ${{ matrix.target }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # mips/mipsel собираются через cross + nightly -Zbuild-std (без готового rust-std в stable).
+      # Изолировано от основного scanner, чтобы не блокировать релиз aarch64/armv7/x86_64.
+      matrix:
+        include:
+          - target: mipsel-unknown-linux-musl
+            openwrt_arch: mipsel_24kc
+            engine: linux-mipsel
+          - target: mips-unknown-linux-musl
+            openwrt_arch: mips_24kc
+            engine: linux-mips
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: build-exotic-${{ matrix.target }}
+      - uses: taiki-e/install-action@cross
+      - name: Build blockcheckw (musl cross nightly)
+        run: cross +nightly build --release --target ${{ matrix.target }} -Zbuild-std=std,panic_abort
+      - name: Stage & pack scanner
+        run: |
+          mkdir -p out tarout
+          cp target/${{ matrix.target }}/release/blockcheckw out/blockcheckw-${{ matrix.openwrt_arch }}
+          cp target/${{ matrix.target }}/release/blockcheckw tarout/blockcheckw
+          tar -czf "out/blockcheckw-${{ matrix.engine }}.tar.gz" -C tarout blockcheckw
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scanner-${{ matrix.openwrt_arch }}
+          path: out/blockcheckw-${{ matrix.openwrt_arch }}
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scanner-tar-${{ matrix.engine }}
+          path: out/blockcheckw-${{ matrix.engine }}.tar.gz
+          retention-days: 14
+
   package:
     name: package ${{ matrix.openwrt_arch }}
     needs: scanner
@@ -191,10 +236,84 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  package-exotic:
+    name: package ${{ matrix.openwrt_arch }}
+    needs: [scanner-exotic, package]
+    if: always() && needs.package.result == 'success'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - openwrt_arch: mipsel_24kc
+            engine: linux-mipsel
+          - openwrt_arch: mips_24kc
+            engine: linux-mips
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download scanner
+        id: dl
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3; do
+            if gh run download "$GITHUB_RUN_ID" -n "scanner-${{ matrix.openwrt_arch }}" -D out; then
+              ls -lh out
+              exit 0
+            fi
+            sleep $((i * 5))
+          done
+          exit 1
+      - name: Download apk-tools
+        if: steps.dl.outcome == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: apk-tools-bin
+          path: /tmp/apk-tools-bin
+      - name: Build bundle, apk and ipk
+        if: steps.dl.outcome == 'success'
+        env:
+          LD_LIBRARY_PATH: /tmp/apk-tools-bin
+          PKG_RELEASE: "3"
+        run: |
+          tar -xzf /tmp/apk-tools-bin/apk-tools-bin.tar.gz -C /tmp/apk-tools-bin
+          chmod +x /tmp/apk-tools-bin/apk
+          rm -rf dist && mkdir -p dist
+          python3 packaging/build.py \
+            --repo . \
+            --arch "${{ matrix.openwrt_arch }}" \
+            --engine "openwrt/engine/nfqws2-${{ matrix.engine }}" \
+            --scanner "out/blockcheckw-${{ matrix.openwrt_arch }}" \
+            --out dist
+          APK_BIN=/tmp/apk-tools-bin/apk \
+            sh packaging/build-apk.sh \
+            --bundle "dist/zapret2wizard-$(python3 -c 'import json;print(json.load(open("openwrt/version.json"))["version"])')-${{ matrix.openwrt_arch }}-bundle.tar.gz" \
+            --out dist
+          bash packaging/build-ipk.sh \
+            "${{ matrix.openwrt_arch }}" \
+            "openwrt/engine/nfqws2-${{ matrix.engine }}" \
+            "out/blockcheckw-${{ matrix.openwrt_arch }}" \
+            dist
+      - uses: actions/upload-artifact@v4
+        if: steps.dl.outcome == 'success'
+        with:
+          name: packages-${{ matrix.openwrt_arch }}
+          path: |
+            dist/*.apk
+            dist/*.ipk
+            dist/*-bundle.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
   feed:
     name: publish repo feed
-    needs: package
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [package, package-exotic]
+    if: always() && needs.package.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -289,8 +408,8 @@ jobs:
 
   release:
     name: publish release
-    needs: package
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release'
+    needs: [package, package-exotic]
+    if: always() && needs.package.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release')
     runs-on: ubuntu-latest
     permissions:
       contents: write

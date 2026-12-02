@@ -2,9 +2,9 @@
 
 **Контроль обхода DPI/ТСПУ на OpenWrt:** движок `zapret2 (nfqws2)`, Rust-сканер стратегий и веб-интерфейс LuCI в одном комплекте. Подбирайте кандидатов под свою сеть, управляйте доменами и проверяйте результат — без установки приложений на каждом устройстве. Системные зависимости устанавливаются отдельно пакетным менеджером; после установки обычная обработка трафика не требует доступа к GitHub.
 
-[![Version](https://img.shields.io/badge/version-0.45.2-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.45.3-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
-[![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64-success?style=flat-square)](#поддерживаемые-архитектуры)
+[![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
 
 <p align="center">
@@ -50,9 +50,9 @@ sh -c "$(curl -sSL https://cdn.jsdelivr.net/gh/prostoy23rus/zapret2wizard@main/i
 | OpenWrt 24.10 и старше (opkg) | `.ipk` | `opkg install --force-overwrite /tmp/luci-app-blockcheckw_<версия>-1_<арх>.ipk` |
 | совместимая OpenWrt | бандл | `tar -xzf bundle.tar.gz -C /tmp && cd /tmp/zapret2wizard-* && sh install.sh` |
 
-Подставляйте точное имя скачанного файла, включая ревизию: проверенный ARM64-пакет 0.37.10 имеет `r3`, а не `r1`. Ревизия пакета может отличаться между сборками одной версии.
+Подставляйте точное имя скачанного файла, включая ревизию (в релизах CI используется `-r3` для `.apk`, например `zapret2wizard_0.45.3-r3_aarch64_cortex-a53.apk`, и `-1` для `.ipk`). Ревизия пакета может отличаться между сборками одной версии.
 
-Бандл и `.apk` содержат LuCI-приложение, helper, сканер `blockcheckw`, движок `nfqws2`, списки доменов и пресеты. **Это не установка без зависимостей:** нужны системные пакеты OpenWrt, включая nftables/nfqueue, Lua и curl; возможность установки зависит от прошивки и её репозиториев.
+Бандл и `.apk` содержат LuCI-приложение, helper, сканер `blockcheckw`, движок `nfqws2`, списки доменов и пресеты. Для архитектур без готового бинарника в релизе можно передать локально собранный архив через `BCW_SCANNER_TARBALL=/path/blockcheckw-linux-<arch>.tar.gz sh install.sh` (см. [docs/PACKAGING.md](<./docs/PACKAGING.md>)). **Это не установка без зависимостей:** нужны системные пакеты OpenWrt, включая nftables/nfqueue, Lua и curl; возможность установки зависит от прошивки и её репозиториев.
 
 
 ### Репозиторий пакетов (feed)
@@ -73,7 +73,7 @@ echo "https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/feed/apk/$ARC
 apk update && apk add --upgrade zapret2wizard
 ```
 
-Подробности и ограничения (пока без подписи пакетов): [docs/UPDATES-FEED.md](docs/UPDATES-FEED.md).
+Для **apk** (OpenWrt 25.x) индекс `packages.adb` подписывается EC-ключом (`release-keys/zapret2wizard-apk.pem`); для **opkg** feed остаётся без подписи. Подробности, проверка хешей и ограничения: [docs/UPDATES-FEED.md](<./docs/UPDATES-FEED.md>).
 Перед установкой бандл запускает **preflight**: проверяет платформу, nftables/nfqueue, procd, память, свободное место и средства загрузки; предупреждает о чужих движках DPI. Это предварительная проверка, а не гарантия совместимости.
 
 При первичной настройке установщик может запустить фоновый подбор для YouTube и Discord (`autosetup`). Прогресс виден в LuCI → Службы → Zapret2Wizard; длительность зависит от сети. Отключить автоподбор в установщике: `AUTOSETUP=0 sh install.sh`.
@@ -111,7 +111,7 @@ blockcheckw-helper dead_clusters_toggle 0   # выключить и снять R
 Правила безопасности: включается только вручную; `/24` блокируется лишь при
 ≥2 мёртвых и 0 живых IP в подсети, одиночные мёртвые — точечно `/32`; если живых
 IP не найдено вообще (сеть/YouTube лежит), карта **не меняется** (freeze).
-Скан идёт раз в час (cron),IPv4/443; при остановке службы RST-таблица снимается.
+Скан идёт раз в час (cron), IPv4/443; при остановке службы RST-таблица снимается.
 
 ## Как это работает
 
@@ -147,7 +147,7 @@ HTTP-ответ, завершённая передача и достаточны
 
 ### История поиска и эволюция
 
-«Эволюция» синтезирует новые комбинации, хранит геномы по провайдеру и показывает результаты и поколения. Это способ расширить поиск, а не обещание найти рабочий вариант.
+«Эволюция» синтезирует новые комбинации, хранит геномы по провайдеру (ранжирование по нижней границе Вильсона и фактической стабильности `ok`/`fail`) и позволяет применять выбранный геном к нужному сервису из модального окна с откатом при неудачной проверке. Это способ расширить поиск, а не обещание найти рабочий вариант.
 
 Плановое обучение использует cron: `evolve_nightly` назначен на **06:10 по времени роутера** и может пропустить прогон, если сервис здоров или занят подбором. `health_tick` вызывается каждые 30 минут; два последовательных неуспеха могут запустить эволюцию, с ограничением автозапусков раз в 6 часов.
 
@@ -172,9 +172,10 @@ blockcheckw-helper youtube_audit   # веб + превью + API + CDN, с по�
 blockcheckw-helper quic_mode fake  # fake QUIC Initial вместо глобального reject
 blockcheckw-helper netcheck    # CIDR-whitelist, обрезка 16 КБ, подмена DNS
 blockcheckw-helper autosetup   # подбор YouTube и Discord с нуля
-blockcheckw-helper evolve      # синтез новых комбинаций + память по провайдеру
-blockcheckw-helper toggle <сервис>  # включить/выключить обход для сервиса
-blockcheckw-helper update      # обновление с GitHub
+blockcheckw-helper evolve      # синтез новых комбинаций + память по провайдеру (--no-apply для прогона без переключения)
+blockcheckw-helper evidence --markdown  # отчёт для матрицы провайдеров
+blockcheckw-helper toggle <сервис>      # включить/выключить обход для сервиса
+blockcheckw-helper update               # обновление с GitHub
 ```
 
 `class` сравнивает базовые приёмы и помогает выбрать направление поиска. Это ориентир по реакции сети на пробы, а не точное определение оборудования провайдера.
@@ -183,20 +184,20 @@ blockcheckw-helper update      # обновление с GitHub
 
 ## Что проверено
 
-### Текущий релиз 0.37.11 — совместимость очистки cron с BusyBox awk
+### Актуальный срез 0.45.3 — живой роутер, отчёты сообщества и CI
 
-Исправлен синтаксис регулярного выражения в lifecycle-очистке cron, который не принимался Ubuntu `busybox-static` awk. Отбор по принадлежности приложению сохранён; подробности — в [примечаниях к 0.37.11](<./release_0.37.11.md>). **0.37.11 пока не проверена на реальном роутере**; результаты ниже относятся именно к исторической проверке 0.37.10-r3.
+- На **Routerich AX3000 / OpenWrt 25.12.6** (`Ростелеком AS12389`, сканер `0.18.64`) проверены служба `nfqws2` (6 сервисов + Discord Voice STUN/Discovery), QUIC-блокировка (`bcw_quic`), автоподбор/перезапуск, `test preset_youtube` и `test builtin` (`optimal`, с авторемонтом мёртвых/фильтрующих DoH-пинов), `genome_apply` с проверкой трафика и откатом, а также Browser E2E в LuCI без ошибок JS/ubus и без горизонтального переполнения на мобильном экране.
+- По отчётам сообщества в [матрице провайдеров](<./docs/PROVIDER-MATRIX.md>) подтверждена работа на **Xiaomi Mi Router 3 Pro** (`mt7621`, `mipsel_24kc`, `OpenWrt 24.10.0`, `Ростелеком AS21017`: YouTube, YouTube API, Discord, X), **netis NX32U** (`МегаФон AS12714`) и **netis N6 V2** (`Уфанет AS24955`).
+- Офлайн-регрессии охватывают lifecycle (в т.ч. BusyBox `ash`), атомарный I/O списков доменов, `transfer_probe.lua` (282 утверждения), фоновые задачи, UI LuCI, ранжирование эволюции и тесты Rust-сканера.
 
 <details>
-<summary>Историческая проверка 0.37.10-r3 и её ограничения</summary>
+<summary>Ограничения проверок</summary>
 
-На **Routerich AX3000 v1 / OpenWrt 25.12.6** для пакета **0.37.10-r3** проверены остановка и повторный запуск службы, отсутствие автозапуска при открытии LuCI, редактор доменов и сохранение пользовательских рецептов. Это результаты конкретной версии на одном устройстве, не подтверждение всех прошивок и архитектур.
-
-HTTP-пробы различали полную доставку и недостаточный образец; успешная резервная загрузка не подтверждала основной видеопуть. Интерактивное воспроизведение, перезагрузка и разрушительное удаление на роутере не проверялись. Детали, локальные регрессионные тесты и ограничения — в [примечаниях к 0.37.10](<./release_0.37.10.md>).
+Ограниченная HTTP-проба в helper и замере скорости подтверждает передачу контрольного образца, но не гарантирует интерактивное воспроизведение видео или полную ёмкость канала; там, где провайдер применяет жёсткий IP-блок (например, SYN-drop на все адреса сервиса), desync-стратегии неприменимы.
 
 </details>
 
-Проверки сканера, службы и упаковки описаны в [CI](<./.github/workflows/ci.yml>); [результаты запусков](https://github.com/prostoy23rus/zapret2wizard/actions) нужно смотреть для соответствующего коммита.
+Проверки сканера, службы и упаковки описаны в [CI](<./.github/workflows/ci.yml>) и [релизном пайплайне](<./.github/workflows/build.yml>); для каждой сборки на OpenWrt 25.12.6 (`apk`) и 24.10.5 (`opkg`) автоматически гоняется `e2e_clean_install.py`. Актуальные статусы запусков см. в [Actions](https://github.com/prostoy23rus/zapret2wizard/actions).
 
 ## Если обход не работает
 
@@ -217,20 +218,21 @@ blockcheckw-helper youtube_audit
 ## Поддерживаемые архитектуры
 
 Движок `nfqws2` в репозитории: `aarch64`, `arm`, `x86_64`, `mips`, `mipsel`, `mips64`, `riscv64`, `ppc`.
-Текущая [матрица сборки сканера и пакетов](<./.github/workflows/build.yml>) содержит **три** цели: `aarch64_cortex-a53`, `arm_cortex-a7`, `x86_64`. Наличие готового движка для другой архитектуры не означает наличие полного релизного пакета или проверку на устройстве. Сборка из исходников описана в [руководстве](<./docs/BUILD-AARCH64.md>).
+Основная матрица [релизного пайплайна](<./.github/workflows/build.yml>) на stable `rust-std` собирает пакеты (`.apk`, `.ipk`, бандл) и тарбол сканера для `aarch64_cortex-a53`, `arm_cortex-a7` и `x86_64`; дополнительно через `cross + nightly` (`-Zbuild-std`) включена сборка для `mipsel_24kc` и `mips_24kc`. Для `mips64`, `riscv64`, `ppc` и нестандартных субтаргетов сканер можно собрать вручную по [docs/PACKAGING.md](<./docs/PACKAGING.md>) и передать в `install.sh` через `BCW_SCANNER_TARBALL`. Инструкция для локальной кросс-сборки ARM64 — в [docs/BUILD-AARCH64.md](<./docs/BUILD-AARCH64.md>).
 
 ## Устройство проекта
 
 ```
 src/                     Rust-сканер blockcheckw
 openwrt/
-  engine/                готовые nfqws2 под архитектуры
-  luci-app-blockcheckw/  LuCI-приложение, helper, init-скрипт, Lua-модули, fake-блоб
+  engine/                готовые nfqws2 под 8 архитектур
+  luci-app-blockcheckw/  LuCI-приложение, helper, init-скрипт, Lua-модули, fake-блобы
   version.json           текущая версия и changelog
-packaging/               сборка бандла, .apk, preflight
-strategies/              пресеты стратегий (130+ кандидатов)
-skills/, docs/           база знаний по zapret2 и гайды
-.github/workflows/       CI: сканер и пакеты под 3 архитектуры
+packaging/               сборка бандла, .ipk, .apk, feed и preflight
+strategies/              пресеты (YouTube, YTApi, Discord, Twitch, X, Instagram; 170+ записей)
+genomes/                 каталог проверенных геномов по ASN
+skills/, docs/           база знаний по zapret2, матрица провайдеров и гайды
+.github/workflows/       CI (тесты + cross-check) и сборка релизов/feed
 ```
 
 ## Благодарности

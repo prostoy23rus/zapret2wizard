@@ -3469,34 +3469,57 @@ return view.extend({
 				E('option', { value: 'preset_youtubei' }, 'YouTube API')
 			]);
 
+			var okN = g.ok || 0, failN = g.fail || 0, totalN = okN + failN;
+			var okLabel = totalN > 0 ? ('OK ' + okN + '/' + totalN) : ('OK ' + okN);
 			var stats = E('div', { style: 'font-size:12px;color:#abb2bf;margin-bottom:8px;' },
-				'OK ' + (g.ok || 0) + ' · стабильность ' + (g.stability || 0) + '% · лучший ' +
+				okLabel + ' · стабильность ' + (g.stability || 0) + '% · лучший ' +
 				Math.round((g.best || 0) / 1024) + ' КБ · ' + fmtStamp(g.last));
+			var applyNote = E('div', { style: 'font-size:12px;color:#e5c07b;margin-top:8px;min-height:18px;' }, '');
+			var applyBtn = E('button', {
+				class: 'cbi-button cbi-button-action',
+				click: function() {
+					applyBtn.disabled = true;
+					applyBtn.textContent = '⏳ Проверяю…';
+					applyNote.style.color = '#e5c07b';
+					applyNote.textContent = '⏳ Применяю стратегию и проверяю трафик (до 2 мин)…';
+					runLongHelper(['genome_apply', g.id, targetSel.value], 180).then(function(res) {
+						applyBtn.disabled = false;
+						applyBtn.textContent = 'Применить';
+						if (res && res.cancelled) {
+							applyNote.style.color = '#abb2bf';
+							applyNote.textContent = 'Отменено пользователем.';
+							return;
+						}
+						var out = parseHelperJson(res) || {};
+						if (out && (out.queued || out.applied)) {
+							ui.hideModal();
+							ui.addNotification(null, E('p', {}, out.queued ? '⏳ Применяю стратегию в фоне…' : '✓ Стратегия применена'), 'info');
+							setTimeout(function() { location.reload(); }, out.queued ? 12000 : 1200);
+						} else {
+							var errMsg = (out && out.error) || 'Не удалось применить стратегию';
+							applyNote.style.color = '#e5605c';
+							applyNote.textContent = '✗ ' + errMsg;
+							ui.addNotification(null, E('p', {}, '✗ ' + errMsg), 'warning');
+						}
+					}).catch(function(e) {
+						applyBtn.disabled = false;
+						applyBtn.textContent = 'Применить';
+						var msg = (e && e.message) ? e.message : 'Ошибка применения';
+						applyNote.style.color = '#e5605c';
+						applyNote.textContent = '✗ ' + msg;
+						ui.addNotification(null, E('p', {}, '✗ ' + msg), 'danger');
+					});
+				}
+			}, 'Применить');
 
 			bcwShowModal('🧬 Стратегия генома', [
 				stats,
 				ta,
 				E('div', { style: 'font-size:12px;color:#abb2bf;margin-top:10px;' }, 'Применить к сервису:'),
-				targetSel
+				targetSel,
+				applyNote
 			], [
-				E('button', {
-					class: 'cbi-button cbi-button-action',
-					click: function() {
-						fs.exec(HELPER_BIN, ['genome_apply', g.id, targetSel.value]).then(function(res) {
-							var out = null;
-							try { out = JSON.parse(res.stdout); } catch (e) {}
-							if (out && (out.queued || out.applied)) {
-								ui.hideModal();
-								ui.addNotification(null, E('p', {}, out.queued ? '⏳ Применяю стратегию в фоне…' : '✓ Стратегия применена'), 'info');
-								setTimeout(function() { location.reload(); }, out.queued ? 12000 : 1200);
-							} else {
-								ui.addNotification(null, E('p', {}, '✗ Не удалось применить'), 'warning');
-							}
-						}).catch(function() {
-							ui.addNotification(null, E('p', {}, '✗ Ошибка применения'), 'danger');
-						});
-					}
-				}, 'Применить'),
+				applyBtn,
 				E('button', {
 					class: 'cbi-button cbi-button-neutral',
 					click: function() {

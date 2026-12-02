@@ -1,9 +1,12 @@
 {
-  "version": "0.45.2",
-  "release_date": "2026-11-24",
+  "version": "0.45.3",
+  "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "evolve: топ-геномы сортируются по ok/stability, а не по размеру HTML"
+    "helper/UI: надёжный genome_apply (BCW_APPLIED_JSON + runLongHelper) и поддержка youtubei/tcp16",
+    "helper: фикс BusyBox date -r в job_prune_done/evolve_status, ремонт DoH-пинов, права 0644/umask 022, bcw-deadggc cron, изоляция сканера (--no-conflict-cleanup) и очередь netlink",
+    "evolve: единый рейтинг (граница Вильсона + стабильность), ремонт битых счётчиков runs/okruns, сохранение параметров DSL и флаг --no-apply",
+    "CI/установщик: BCW_SCANNER_TARBALL в install.sh, синхронизация zapret2_presets.json, поддержка mipsel/mips сборок в build.yml"
   ]
 }

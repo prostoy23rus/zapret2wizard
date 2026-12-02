@@ -54,6 +54,44 @@ local function now_ts()
     return t
 end
 
+-- Согласованная оценка стабильности и ранга генома по ok/fail/runs:
+-- старые записи (без runs или с runs < ok+fail) пересчитываются по фактическому winrate,
+-- а рейтинг использует нижнюю границу Вильсона (3/3 = 100% выше 8/24 = 33%).
+local function effective_stability(g)
+    local ok = tonumber(g and g.ok) or 0
+    local fail = tonumber(g and g.fail) or 0
+    local total = ok + fail
+    local runs = tonumber(g and g.runs) or 0
+    local okruns = tonumber(g and g.okruns) or 0
+    if runs > 0 and total <= runs and (runs - okruns) >= fail then
+        return math.floor(okruns * 100 / runs)
+    end
+    if total > 0 then
+        return math.floor(ok * 100 / total)
+    end
+    return tonumber(g and g.stability) or 0
+end
+
+local function wilson_lower(ok, fail)
+    local n = (ok or 0) + (fail or 0)
+    if n <= 0 then return 0 end
+    local z = 1.645
+    local p = ok / n
+    local z2 = z * z
+    local num = p + z2 / (2 * n) - z * math.sqrt((p * (1 - p) + z2 / (4 * n)) / n)
+    local den = 1 + z2 / n
+    local w = num / den
+    return (w > 0) and w or 0
+end
+
+local function genome_score(g)
+    local ok = tonumber(g and g.ok) or 0
+    local fail = tonumber(g and g.fail) or 0
+    local stab = effective_stability(g)
+    local best = tonumber(g and g.best) or 0
+    return wilson_lower(ok, fail) * 10000 + stab * 20 + math.min(best, 8388608) / 65536
+end
+
 -- ------------------------------------------------------- пространство генов --
 
 local POS = {
@@ -61,6 +99,7 @@ local POS = {
     "1,midsld",
     "sld",
     "1,sniext+1,endhost-1",
+    "1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1",
     "8,12",
     "host+1,midsld",
     "midsld,1220",
@@ -70,16 +109,24 @@ local FAKE_STYLES = {
     "fake:blob=0x00000000:tcp_md5:repeats=%d",
     "fake:blob=0x00000000:badsum:repeats=%d",
     "fake:blob=fake_default_tls:tcp_md5:repeats=%d",
+    "fake:blob=fake_default_tls:tcp_seq=-10000:tcp_ack=-66000:repeats=%d",
+    "fake:blob=tls_clienthello_www_google_com:tcp_md5:repeats=%d",
     "fake:blob=0x00000000:ip_autottl=-2,3-20:repeats=%d",
     "fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:repeats=%d",
 }
 
 local HOSTS = { "vk.com", "gosuslugi.ru", "sber.ru", "yandex.ru", "ozon.ru", "mail.ru" }
 
--- Разбор генома на гены: префикс wssize, fake, split, hostfake.
+-- Разбор генома на гены: сохраняем payload, range, seqovl/tls_mod и флаг circular.
 local function parse_genome(args)
-    local g = {}
-    for tok in tostring(args):gmatch("%-%-lua%-desync=(%S+)") do
+    local s = tostring(args or "")
+    local g = {
+        payload = s:match("%-%-payload=(%S+)") or "tls_client_hello",
+        out_range = s:match("%-%-out%-range=(%S+)"),
+        in_range = s:match("%-%-in%-range=(%S+)"),
+        circular = s:find("%-%-lua%-desync=circular") ~= nil,
+    }
+    for tok in s:gmatch("%-%-lua%-desync=(%S+)") do
         if tok:find("^wssize") then
             g.prefix = tok
         elseif tok:find("^fake:") then
@@ -88,7 +135,7 @@ local function parse_genome(args)
             g.split = tok
         elseif tok:find("^hostfakesplit") then
             g.hostfake = tok
-        elseif tok:find("^rst") or tok:find("^syndata") then
+        elseif tok:find("^rst") or tok:find("^syndata") or tok:find("^send:") then
             g.extra = tok
         end
     end
@@ -97,12 +144,15 @@ end
 
 local function compose_genome(g)
     local parts = {}
+    if g.out_range then parts[#parts + 1] = "--out-range=" .. g.out_range end
+    parts[#parts + 1] = "--payload=" .. (g.payload or "tls_client_hello")
+    if g.in_range then parts[#parts + 1] = "--in-range=" .. g.in_range end
     if g.prefix then parts[#parts + 1] = "--lua-desync=" .. g.prefix end
     if g.fake then parts[#parts + 1] = "--lua-desync=" .. g.fake end
     if g.split then parts[#parts + 1] = "--lua-desync=" .. g.split end
     if g.hostfake and not g.split then parts[#parts + 1] = "--lua-desync=" .. g.hostfake end
     if g.extra then parts[#parts + 1] = "--lua-desync=" .. g.extra end
-    return "--payload=tls_client_hello " .. table.concat(parts, " ")
+    return table.concat(parts, " ")
 end
 
 -- Случайный элемент набора. Объявлено ДО crossover: Lua резолвит имена
@@ -115,19 +165,28 @@ end
 -- Кроссовер: берём фейк у одного родителя, нарезку у другого.
 local function crossover(a, b)
     local ga, gb = parse_genome(a), parse_genome(b)
+    -- Многоветвевые circular-связки не режем: их синтаксис стратегий нельзя смешивать поэлементно.
+    if ga.circular and gb.circular then return a end
+    if ga.circular then ga = gb end
+    if gb.circular then gb = ga end
     local child = {
+        payload = (ga.payload == "all" or gb.payload == "all") and "all" or (ga.payload or gb.payload),
         prefix = (math.random(1, 2) == 1) and (ga.prefix or gb.prefix) or (gb.prefix or ga.prefix),
         fake = (math.random(1, 2) == 1) and (ga.fake or gb.fake) or (gb.fake or ga.fake),
         split = (math.random(1, 2) == 1) and (gb.split or ga.split) or (ga.split or gb.split),
         hostfake = ga.hostfake or gb.hostfake,
         extra = (math.random(1, 3) == 1) and (ga.extra or gb.extra) or nil,
     }
-    -- мутация: иногда меняем позицию или добавляем seqovl
+    -- мутация: меняем позицию (сохраняя seqovl/pattern/tcp_md5), либо добавляем seqovl=1
     if child.split and math.random(1, 3) == 1 then
-        local kind, rest = child.split:match("^([^:]+):(.*)$")
-        if kind and rest then
-            local pos = random_of(POS)
-            child.split = kind .. ":pos=" .. pos .. ((math.random(1, 2) == 1) and ":seqovl=1" or "")
+        local pos = random_of(POS)
+        if child.split:find(":pos=") then
+            child.split = child.split:gsub(":pos=[^:]+", ":pos=" .. pos, 1)
+        else
+            local kind, rest = child.split:match("^([^:]+):(.*)$")
+            if kind and rest then
+                child.split = kind .. ":pos=" .. pos .. ((math.random(1, 2) == 1) and ":seqovl=1" or "")
+            end
         end
     end
     if child.split then child.hostfake = nil end
@@ -283,7 +342,7 @@ local function mode_gen()
     local known = {}
     for _, g in pairs(merged) do
         if g.args and (g.ok or 0) > 0 then
-            known[#known + 1] = { args = g.args, score = (g.ok or 0) * 1000 + (g.stability or 0) * 2 + (g.best or 0) / 1024 }
+            known[#known + 1] = { args = g.args, score = genome_score(g) }
         end
     end
     table.sort(known, function(a, b) return a.score > b.score end)
@@ -400,6 +459,11 @@ local function mode_update()
             g.scan_ok = scan_ok[args] and true or false
             local v = verified_map[c.id]
             if v then
+                local pre_total = (g.ok or 0) + (g.fail or 0)
+                if pre_total > (g.runs or 0) or ((g.runs or 0) - (g.okruns or 0)) < (g.fail or 0) then
+                    g.runs = pre_total
+                    g.okruns = g.ok or 0
+                end
                 g.runs = (g.runs or 0) + (v.runs or 1)
                 g.okruns = (g.okruns or 0) + (v.okruns or 0)
                 if g.runs > 0 then
@@ -414,6 +478,8 @@ local function mode_update()
                 end
             elseif not scan_ok[args] then
                 g.fail = (g.fail or 0) + 1
+                g.runs = (g.runs or 0) + 1
+                g.stability = effective_stability(g)
             end
             touched = touched + 1
         end
@@ -424,8 +490,7 @@ local function mode_update()
     for id in pairs(prov.genomes) do ids[#ids + 1] = id end
     if #ids > 200 then
         table.sort(ids, function(a, b)
-            local ga, gb = prov.genomes[a], prov.genomes[b]
-            return ((ga.ok or 0) * 1000 + (ga.stability or 0) * 2 + (ga.best or 0) / 1024) > ((gb.ok or 0) * 1000 + (gb.stability or 0) * 2 + (gb.best or 0) / 1024)
+            return genome_score(prov.genomes[a]) > genome_score(prov.genomes[b])
         end)
         for i = 201, #ids do prov.genomes[ids[i]] = nil end
     end
@@ -576,27 +641,36 @@ local function mode_status()
     local top = {}
     for id, g in pairs(merged) do
         if g.args then
+            local exact_score = genome_score(g)
             top[#top + 1] = {
                 id = hash(g.args),
                 args = g.args,
                 ok = g.ok or 0,
                 fail = g.fail or 0,
+                runs = g.runs,
+                okruns = g.okruns,
                 best = g.best or 0,
-                stability = g.stability or 0,
+                stability = effective_stability(g),
+                score = math.floor(exact_score),
                 last = g.last or 0,
+                _score = exact_score,
             }
         end
     end
-    -- Победитель — по подтверждённым прогонам и стабильности, а не по случайным
-    -- колебаниям размера HTML www.youtube.com (±5 КБ). best остаётся справочно.
+    -- Ранжируем по единой нижней границе Вильсона и стабильности (ok и fail).
     table.sort(top, function(a, b)
-        if (a.ok or 0) ~= (b.ok or 0) then return (a.ok or 0) > (b.ok or 0) end
+        if a._score ~= b._score then return a._score > b._score end
         if (a.stability or 0) ~= (b.stability or 0) then return (a.stability or 0) > (b.stability or 0) end
         return (a.best or 0) > (b.best or 0)
     end)
 
     local top_n = {}
-    for i = 1, math.min(#top, 10) do top_n[i] = top[i] end
+    for i = 1, math.min(#top, 10) do
+        top[i]._score = nil
+        top[i].runs = nil
+        top[i].okruns = nil
+        top_n[i] = top[i]
+    end
 
     local hist = prov.history or {}
     local hist_n = {}
@@ -642,13 +716,14 @@ local function mode_export()
             list[#list + 1] = {
                 args = g.args,
                 ok = g.ok or 0,
+                fail = g.fail or 0,
                 best = g.best or 0,
-                stability = g.stability or 0,
+                stability = effective_stability(g),
             }
         end
     end
     table.sort(list, function(a, b)
-        return (a.ok * 1000 + a.stability * 2 + a.best / 1024) > (b.ok * 1000 + b.stability * 2 + b.best / 1024)
+        return genome_score(a) > genome_score(b)
     end)
 
     local asn = tostring(provider):match("(AS%d+)") or (arg[5] or "")
@@ -766,7 +841,7 @@ local function mode_args()
         ok_count = g.ok or 0,
         fail = g.fail or 0,
         best = g.best or 0,
-        stability = g.stability or 0,
+        stability = effective_stability(g),
         last = g.last or 0,
     }))
 end

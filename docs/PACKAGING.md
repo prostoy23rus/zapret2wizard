@@ -91,25 +91,27 @@ curl/wget, apk/opkg и чужие движки DPI (свои не считают
 
 ## CI
 
-`.github/workflows/build.yml` собирает `blockcheckw` под 6 архитектур
-(aarch64, armv7, x86_64, mips, mipsel, riscv64), затем бандл и `.apk` для каждой,
-артефакты прикрепляются к релизу.
+`.github/workflows/build.yml` собирает `blockcheckw` для трёх целей со штатным stable `rust-std`
+(`aarch64_cortex-a53`, `arm_cortex-a7`, `x86_64`), а затем бандл, `.ipk` и `.apk` для каждой;
+артефакты прикрепляются к релизу и публикуются в ветку `feed`.
 
 ## Сборка под mips / mipsel / mips64 / riscv64
 
 Для этих целей в Rust stable **нет готового `rust-std`** (`component 'rust-std' ... is unavailable`),
-поэтому обычный `cargo build --target` не работает. Варианты:
+поэтому обычный `cargo build --target` не работает и матрица CI ограничена `aarch64/armv7/x86_64`.
+Проверенный способ сборки под `mipsel-unknown-linux-musl` (Docker + `cross 0.2.5` + `nightly`):
 
-```sh
-# 1. через cross (Docker)
-cargo install cross
-cross build --release --target mips-unknown-linux-musl
-cross build --release --target mipsel-unknown-linux-musl
-cross build --release --target riscv64gc-unknown-linux-musl
-
-# 2. через свой musl-toolchain (как в docs/BUILD-AARCH64.md)
+```toml
+# Cross.toml
+[target.mipsel-unknown-linux-musl]
+build-std = true
 ```
 
-Готовые бинарники для этих архитектур в CI не собираются автоматически: матрица
-workflow ограничена aarch64/armv7/x86_64, где `rust-std` доступен. Движки `nfqws2`
-для всех восьми архитектур лежат в `openwrt/engine/`.
+```sh
+cross +nightly build --release --target mipsel-unknown-linux-musl
+tar -czf blockcheckw-linux-mipsel.tar.gz -C target/mipsel-unknown-linux-musl/release blockcheckw
+# Установка с локальным самосборным архивом без правки install.sh:
+BCW_SCANNER_TARBALL=/tmp/blockcheckw-linux-mipsel.tar.gz AUTOSETUP=0 sh install.sh
+```
+
+Движки `nfqws2` для всех восьми архитектур (`arm64`, `arm`, `x86_64`, `mips`, `mipsel`, `mips64`, `riscv64`, `ppc`) уже лежат в `openwrt/engine/`.

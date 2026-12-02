@@ -21,6 +21,7 @@ pub(super) struct ReportDirectory {
 }
 
 impl ReportDirectory {
+    #[cfg_attr(test, allow(dead_code))]
     pub(super) fn from_env() -> io::Result<Self> {
         Self::from_override(std::env::var_os(REPORT_DIR_ENV).as_deref())
     }

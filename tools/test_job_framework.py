@@ -82,6 +82,50 @@ class JobFramework(unittest.TestCase):
         st = self.wait("slow1", timeout=10)
         self.assertEqual(st["code"], 124)
 
+    def test_job_prune_done_without_stat_keeps_fresh_and_prunes_stale(self):
+        # Simulate OpenWrt BusyBox without `stat` binary on PATH.
+        bin_dir = self.dir / "no-stat-bin"
+        bin_dir.mkdir()
+        for cmd in ("sh", "busybox", "date", "cat", "rm", "mkdir", "printf", "timeout", "setsid", "kill", "lua", "lua5.4"):
+            src = shutil.which(cmd)
+            if src:
+                dst = bin_dir / cmd
+                if not dst.exists():
+                    dst.symlink_to(src)
+        no_stat_env = dict(self.env, PATH=str(bin_dir))
+
+        # Fresh completed job MUST survive a subsequent job_start.
+        p1 = subprocess.run([SH, str(HELPER), "job_start", "--name", "fresh1", "--timeout", "10", "--", "hello"],
+                            capture_output=True, text=True, timeout=15, env=no_stat_env)
+        self.assertEqual(p1.returncode, 0, p1.stderr)
+        deadline = time.time() + 10
+        while time.time() < deadline and not (self.jobs / "fresh1" / "done").exists():
+            time.sleep(0.1)
+        self.assertTrue((self.jobs / "fresh1" / "done").exists())
+
+        # Old done job (> 3600s) and old abandoned job without done MUST be pruned.
+        old_done = self.jobs / "old_done"
+        old_done.mkdir(parents=True)
+        (old_done / "done").write_text("")
+        old_ts = time.time() - 4000
+        os.utime(old_done / "done", (old_ts, old_ts))
+
+        abandoned = self.jobs / "abandoned1"
+        abandoned.mkdir(parents=True)
+        (abandoned / "started").write_text(str(int(old_ts)))
+
+        p2 = subprocess.run([SH, str(HELPER), "job_start", "--name", "fresh2", "--timeout", "10", "--", "hello"],
+                            capture_output=True, text=True, timeout=15, env=no_stat_env)
+        self.assertEqual(p2.returncode, 0, p2.stderr)
+
+        # fresh1 must still exist (output readable), old_done and abandoned1 must be removed.
+        st1 = json.loads(subprocess.run([SH, str(HELPER), "job_status", "--name", "fresh1"],
+                                        capture_output=True, text=True, timeout=15, env=no_stat_env).stdout)
+        self.assertEqual(st1["code"], 0)
+        self.assertIn("ok", st1["output"])
+        self.assertFalse(old_done.exists())
+        self.assertFalse(abandoned.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

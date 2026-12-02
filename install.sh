@@ -275,16 +275,27 @@ cd "$TMP_DIR"
 BIN_NAME="blockcheckw-linux-${ARCH}.tar.gz"
 echo -e "${BLUE}ℹ${NC} Скачивание сканера поиска стратегий для архитектуры ${BOLD}${ARCH}${NC}..."
 
-DOWNLOAD_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest/download/${BIN_NAME}"
-UPSTREAM_URL="https://github.com/${UPSTREAM_OWNER}/blockcheckw/releases/latest/download/${BIN_NAME}"
+if [ -n "${BCW_SCANNER_TARBALL:-}" ]; then
+    if [ ! -f "$BCW_SCANNER_TARBALL" ]; then
+        echo -e "${RED}[ERROR] Указанный BCW_SCANNER_TARBALL не найден: ${BCW_SCANNER_TARBALL}${NC}"
+        rm -rf "$TMP_DIR"
+        exit 1
+    fi
+    echo -e "${GREEN}✓${NC} Использую локальный архив сканера: ${BOLD}${BCW_SCANNER_TARBALL}${NC}"
+    cp -f "$BCW_SCANNER_TARBALL" "$BIN_NAME"
+else
+    DOWNLOAD_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/latest/download/${BIN_NAME}"
+    UPSTREAM_URL="https://github.com/${UPSTREAM_OWNER}/blockcheckw/releases/latest/download/${BIN_NAME}"
 
-if ! curl -sSL -k -f --connect-timeout 8 "$DOWNLOAD_URL" -o "$BIN_NAME" 2>/dev/null; then
-    echo -e "${YELLOW}ℹ${NC} Скачивание из репозитория ${REPO_OWNER} не удалось, пробуем зеркала и апстрим..."
-    if ! curl -sSL -k -f --connect-timeout 10 "$UPSTREAM_URL" -o "$BIN_NAME" 2>/dev/null; then
-        if ! curl -sSL -k -f --connect-timeout 10 "https://ghproxy.net/$UPSTREAM_URL" -o "$BIN_NAME"; then
-            echo -e "${RED}[ERROR] Не удалось скачать бинарник blockcheckw для архитектуры ${ARCH}!${NC}"
-            rm -rf "$TMP_DIR"
-            exit 1
+    if ! curl -sSL -k -f --connect-timeout 8 "$DOWNLOAD_URL" -o "$BIN_NAME" 2>/dev/null; then
+        echo -e "${YELLOW}ℹ${NC} Скачивание из репозитория ${REPO_OWNER} не удалось, пробуем зеркала и апстрим..."
+        if ! curl -sSL -k -f --connect-timeout 10 "$UPSTREAM_URL" -o "$BIN_NAME" 2>/dev/null; then
+            if ! curl -sSL -k -f --connect-timeout 10 "https://ghproxy.net/$UPSTREAM_URL" -o "$BIN_NAME"; then
+                echo -e "${RED}[ERROR] Не удалось скачать бинарник blockcheckw для архитектуры ${ARCH}!${NC}"
+                echo -e "${YELLOW}Подсказка:${NC} самосборный архив можно передать через BCW_SCANNER_TARBALL=/path/${BIN_NAME}"
+                rm -rf "$TMP_DIR"
+                exit 1
+            fi
         fi
     fi
 fi
@@ -295,14 +306,21 @@ if [ ! -f "$TMP_DIR/blockcheckw" ]; then
     rm -rf "$TMP_DIR"
     exit 1
 fi
-SCANNER_VER=$("$TMP_DIR/blockcheckw" --version 2>/dev/null | head -n 1 || true)
-case "$SCANNER_VER" in
-    *v0.1[0-7].*|*v0.12.1*)
-        echo -e "${RED}[ERROR] Скачан устаревший сканер ${SCANNER_VER}. Для ${ARCH} нет актуального бинарника в релизах; соберите v0.18.64 вручную (docs/PACKAGING.md) или откройте issue.${NC}"
-        rm -rf "$TMP_DIR"
-        exit 1
-        ;;
-esac
+chmod +x "$TMP_DIR/blockcheckw" 2>/dev/null || true
+if ! "$TMP_DIR/blockcheckw" --help 2>/dev/null | grep -q -- '--no-conflict-cleanup'; then
+    if command -v timeout >/dev/null 2>&1; then
+        SCANNER_VER=$(timeout 3 "$TMP_DIR/blockcheckw" --version 2>/dev/null | head -n 1 || true)
+    else
+        SCANNER_VER=$("$TMP_DIR/blockcheckw" --version 2>/dev/null | head -n 1 || true)
+    fi
+    case "$SCANNER_VER" in
+        *v0.1[0-7].*|*0.1[0-7].*|*v0.18.[0-5]*|*0.18.[0-5]*|*v0.18.6[0-3]|*0.18.6[0-3])
+            echo -e "${RED}[ERROR] Скачан устаревший сканер ${SCANNER_VER}. Для ${ARCH} нет актуального бинарника в релизах; соберите вручную (docs/PACKAGING.md) и передайте BCW_SCANNER_TARBALL=/path/${BIN_NAME}.${NC}"
+            rm -rf "$TMP_DIR"
+            exit 1
+            ;;
+    esac
+fi
 
 cp -f "$TMP_DIR/blockcheckw" /usr/bin/blockcheckw
 chmod +x /usr/bin/blockcheckw
@@ -355,7 +373,7 @@ if ! bcw_engine_require_timeout; then
 fi
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/evolve.lua" /usr/share/zapret2wizard/evolve.lua 8 || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/strategy_memory.lua" /usr/share/zapret2wizard/strategy_memory.lua 8 || true
-chmod 644 /usr/share/zapret2wizard/strategy_memory.lua 2>/dev/null || true
+chmod 644 /usr/share/zapret2wizard/evolve.lua /usr/share/zapret2wizard/strategy_memory.lua 2>/dev/null || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/dead_clusters.lua" /usr/share/zapret2wizard/dead_clusters.lua 8 || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/quicprobe.lua" /usr/share/zapret2wizard/quicprobe.lua 8 || true
 chmod 644 /usr/share/zapret2wizard/dead_clusters.lua /usr/share/zapret2wizard/quicprobe.lua 2>/dev/null || true
@@ -366,6 +384,7 @@ fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/baseline_r
 chmod 755 /usr/share/zapret2wizard/baseline_snapshot.sh /usr/share/zapret2wizard/baseline_restore.sh 2>/dev/null || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/blockcheckw/zapret2_presets.json" /usr/share/blockcheckw/zapret2_presets.json 8 || true
 fetch_req "openwrt/version.json" /usr/share/blockcheckw/version.json 8
+chmod 644 /usr/share/blockcheckw/zapret2_presets.json /usr/share/blockcheckw/version.json 2>/dev/null || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/luci/menu.d/luci-app-blockcheckw.json" /usr/share/luci/menu.d/luci-app-blockcheckw.json 8 || true
 fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/rpcd/acl.d/luci-app-blockcheckw.json" /usr/share/rpcd/acl.d/luci-app-blockcheckw.json 8 || true
 fetch_req "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js" /www/luci-static/resources/view/blockcheckw/main.js 60

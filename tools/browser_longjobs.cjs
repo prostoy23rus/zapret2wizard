@@ -38,15 +38,7 @@ async function open(browser) {
     }
     let ctx = await open(browser);
     let context = ctx.context, page = ctx.page;
-    let ms;
-    try {
-      ms = await runSpeedtest();
-    } catch (e) {
-      await context.close();
-      ctx = await open(browser);
-      context = ctx.context; page = ctx.page;
-      ms = await runSpeedtest();
-    }
+    const ms = await runSpeedtest();
     console.log(JSON.stringify({ scenario: 'speedtest', ok: true, ms }));
     await context.close();
 
