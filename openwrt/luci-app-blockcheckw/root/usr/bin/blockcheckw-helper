@@ -6917,10 +6917,12 @@ cmd_evolve() (
 
     local domain="www.youtube.com"
     case "$target" in
+        preset_youtubei|youtubei|ytapi) domain="youtubei.googleapis.com" ;;
         preset_discord|discord) domain="discord.com" ;;
         preset_twitch|twitch) domain="twitch.tv" ;;
         preset_x|x) domain="x.com" ;;
-        preset_instagram|instagram) domain="instagram.com" ;;
+        preset_instagram|instagram) domain="www.instagram.com" ;;
+        builtin|general) domain="rutracker.org" ;;
     esac
 
     local evo="/usr/share/zapret2wizard/evolve.lua"

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.45.6] (2026-12-03)
+
+### fix(evolve): домен для YouTube API
+
+- `cmd_evolve` не маппил `preset_youtubei`/`youtubei`/`ytapi` и подбирал
+  стратегии по `www.youtube.com`. Теперь использует `youtubei.googleapis.com`;
+  Instagram и builtin тоже приведены к доменам target_domain.
+
+
+
 ## [0.45.5] (2026-12-02)
 
 ### fix(ui/jobs): polling не ждёт job_start RPC

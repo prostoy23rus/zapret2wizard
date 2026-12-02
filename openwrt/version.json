@@ -1,9 +1,9 @@
 {
-  "version": "0.45.5",
+  "version": "0.45.6",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "runLongHelper polls job_status immediately and does not depend on job_start RPC; browser E2E batch-count state-agnostic"
+    "fix(evolve): preset_youtubei подбирается по youtubei.googleapis.com, а не www.youtube.com"
   ]
 }
