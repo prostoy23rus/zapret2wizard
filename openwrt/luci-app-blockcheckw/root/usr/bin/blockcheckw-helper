@@ -1227,6 +1227,7 @@ scan_tunnel_service() {
 # вернёт общее «предполётная проверка не прошла», по которому непонятно,
 # что именно чинить.
 cleanup_stale_scanner_engines() {
+    [ -d /var/run/bcw_scan.lock ] && return 0
     local c p name cmd ppid
     for c in /proc/[0-9]*/comm; do
         [ -r "$c" ] || continue
@@ -1235,8 +1236,6 @@ cleanup_stale_scanner_engines() {
         p=${c#/proc/}; p=${p%/comm}
         cmd=$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)
         case "$cmd" in *--uid=65534*) ;; *) continue ;; esac
-        ppid=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)
-        [ "$ppid" = "1" ] || continue
         kill -9 "$p" 2>/dev/null && echo "[blockcheckw-helper] cleaned stale scanner engine pid=$p" >> "$LOG_FILE" 2>/dev/null || true
     done
 }

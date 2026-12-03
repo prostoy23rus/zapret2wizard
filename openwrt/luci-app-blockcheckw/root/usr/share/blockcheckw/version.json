@@ -1,9 +1,9 @@
 {
-  "version": "0.46.1",
+  "version": "0.46.2",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(scan): очистка осиротевших scanner nfqws2 перед подбором; иначе baseline всегда blocked"
+    "fix(scan): очистка stale scanner nfqws2 без ppid-фильтра"
   ]
 }
