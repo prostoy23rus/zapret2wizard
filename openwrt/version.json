@@ -1,9 +1,9 @@
 {
-  "version": "0.46.0",
+  "version": "0.46.1",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "update через background job: нет XHR timeout на 30с; панель эволюции: модалка ночного обучения и постоянная кнопка отмены"
+    "fix(scan): очистка осиротевших scanner nfqws2 перед подбором; иначе baseline всегда blocked"
   ]
 }

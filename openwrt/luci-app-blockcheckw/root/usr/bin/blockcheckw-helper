@@ -1226,7 +1226,22 @@ scan_tunnel_service() {
 # Проверка перед подбором: движок, модули ядра и nftables. Иначе сканер
 # вернёт общее «предполётная проверка не прошла», по которому непонятно,
 # что именно чинить.
+cleanup_stale_scanner_engines() {
+    local c p name cmd ppid
+    for c in /proc/[0-9]*/comm; do
+        [ -r "$c" ] || continue
+        name=$(cat "$c" 2>/dev/null)
+        [ "$name" = "nfqws2" ] || continue
+        p=${c#/proc/}; p=${p%/comm}
+        cmd=$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)
+        case "$cmd" in *--uid=65534*) ;; *) continue ;; esac
+        ppid=$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)
+        [ "$ppid" = "1" ] || continue
+        kill -9 "$p" 2>/dev/null && echo "[blockcheckw-helper] cleaned stale scanner engine pid=$p" >> "$LOG_FILE" 2>/dev/null || true
+    done
+}
 scan_preflight() {
+    cleanup_stale_scanner_engines
     local miss="" hint="" code="" reply=1
     [ "${1:-}" = "--no-reply" ] && reply=0
     BCW_PREFLIGHT_CODE="" BCW_PREFLIGHT_JSON=""
