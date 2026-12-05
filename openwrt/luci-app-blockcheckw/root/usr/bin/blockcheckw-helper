@@ -1239,6 +1239,25 @@ cleanup_stale_scanner_engines() {
         kill -9 "$p" 2>/dev/null && echo "[blockcheckw-helper] cleaned stale scanner engine pid=$p" >> "$LOG_FILE" 2>/dev/null || true
     done
 }
+_scan_foreign_conflicts() {
+    local fam name p cmd own
+    own=" $(our_engines | tr "\n" " ") "
+    nft list tables 2>/dev/null | while read -r _ fam name; do
+        case "$name" in
+            zapret2wizard|blockcheckw|bcw_quic|fw4|mangle|filter|nat) continue ;;
+        esac
+        nft list table "$fam" "$name" 2>/dev/null | grep -q 'queue' && echo "nft:$fam/$name"
+    done
+    for p in /proc/[0-9]*/comm; do
+        [ -r "$p" ] || continue
+        [ "$(cat "$p" 2>/dev/null)" = "nfqws2" ] || continue
+        p=${p#/proc/}; p=${p%/comm}
+        cmd=$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)
+        case "$cmd" in *--uid=65534*) continue ;; esac
+        case "$own" in *" $p "*) continue ;; esac
+        echo "nfqws2:$p"
+    done
+}
 scan_preflight() {
     cleanup_stale_scanner_engines
     local miss="" hint="" code="" reply=1
@@ -1262,6 +1281,13 @@ scan_preflight() {
     modprobe nft_queue 2>/dev/null || true
     [ -d /sys/module/nfnetlink_queue ] || { miss="$miss модуль nfnetlink_queue"; hint="$hint; opkg install kmod-nfnetlink-queue"; [ -n "$code" ] || code="modules"; }
     [ -d /sys/module/nft_queue ] || { miss="$miss модуль nft_queue"; hint="$hint; opkg install kmod-nft-queue"; [ -n "$code" ] || code="modules"; }
+    local foreign
+    foreign=$(_scan_foreign_conflicts 2>/dev/null | tr "\n" " " | sed 's/ *$//' )
+    if [ -n "$foreign" ]; then
+        code="conflict"
+        miss="$miss сторонний DPI: $foreign"
+        hint="$hint; отключите сторонний обход (zapret2/Forkop/…) или запустите подбор с --pause-others 1"
+    fi
     if [ -n "$miss" ]; then
         echo "[blockcheckw-helper] scan preflight failed:$miss" >> "$LOG_FILE" 2>/dev/null || true
         # JSON must stay parseable: strip quotes from engine diagnostic text.
@@ -1477,7 +1503,7 @@ cmd_start() {
             # Пустой pid — лок только что создан другим процессом: даём 2 с и
             # перепроверяем, иначе второй скан угоняет лок у первого.
             [ -n "$_old" ] || { sleep 2; _old=$(cat "$SCAN_LOCK/pid" 2>/dev/null); }
-            if [ -n "$_old" ] && _scan_lock_alive "$_old"; then
+            if [ -n "$_old" ] && _scan_lock_alive "$_old" && ! _scan_status_stale; then
                 kill "$SCAN_KEEPER" 2>/dev/null
                 write_status "error" 0 "Подбор уже выполняется. Дождитесь завершения."
                 echo '{"success":false,"error":"Подбор уже выполняется. Дождитесь завершения."}'
@@ -1531,7 +1557,7 @@ cmd_start() {
         fi
         if [ "$pause_others" = "1" ]; then
             : > /tmp/bcw_paused_services
-            for _svc in zeroblock sing-box mihomo xray openclash passwall; do
+            for _svc in zeroblock sing-box mihomo xray openclash passwall forkop; do
                 [ -x "/etc/init.d/$_svc" ] || continue
                 "/etc/init.d/$_svc" status 2>/dev/null | grep -qiE 'running|active' || continue
                 echo "[blockcheckw-helper] $_svc остановлена по запросу (--pause-others)" >> "$LOG_FILE"
@@ -4586,7 +4612,7 @@ cmd_toggle_service() {
 # функции только собирают факты; решение (disable/remove/keep) — за командой
 # conflicts_resolve и интерфейсом.
 _conflict_service_names() {
-    echo "zapret2 zapret zapret-manager blockcheck"
+    echo "zapret2 zapret zapret-manager blockcheck forkop"
 }
 
 _conflict_engine_pid_list() {
@@ -4608,7 +4634,7 @@ _conflict_table_list() {
     local fam name
     nft list tables 2>/dev/null | while read -r _ fam name; do
         [ "$name" = "zapret2wizard" ] && continue
-        case "$name" in zapret|zapret2|blockcheck|byedpi|ciadpi) ;; *) continue ;; esac
+        case "$name" in zapret|zapret2|blockcheck|byedpi|ciadpi|Forkop*|forkop*) ;; *) continue ;; esac
         nft list table "$fam" "$name" 2>/dev/null | grep -q 'queue' && echo "$fam $name"
     done
 }
@@ -6722,12 +6748,71 @@ cmd_evolve_suggestion_apply() {
 # Ночное самообучение: один прогон в сутки, цель выбирается по дню.
 # Подбор/эволюция/health-тест не должны пересекаться: каждый из них
 # останавливает службу и запускает свой сканер.
+_scan_status_stale() {
+    local f="/tmp/blockcheckw_status.json" age=999999
+    if [ -f "$f" ]; then
+        age=$(( $(date +%s) - $(date -r "$f" +%s 2>/dev/null || echo 0) ))
+        if grep -q '"status":"\(done\|error\|idle\)"' "$f" 2>/dev/null; then
+            local lock_age=999999
+            [ -d /var/run/bcw_scan.lock ] && lock_age=$(( $(date +%s) - $(date -r /var/run/bcw_scan.lock +%s 2>/dev/null || echo 0) ))
+            [ "$lock_age" -gt 60 ] && return 0
+        fi
+    fi
+    [ "$age" -gt 180 ] && return 0
+    return 1
+}
+
+_kwt_kill_tree() {
+    local p="$1" c ppid
+    [ -n "$p" ] || return 0
+    for c in /proc/[0-9]*; do
+        c=${c#/proc/}; c=${c%/}
+        ppid=$(awk '{print $4}' "/proc/$c/stat" 2>/dev/null)
+        [ "$ppid" = "$p" ] && _kwt_kill_tree "$c"
+    done
+    kill -9 "$p" 2>/dev/null || true
+}
+
+scan_force_reset() {
+    local _self=$$ p pid cmd
+    # Владелец и scan_pid лока
+    if [ -d /var/run/bcw_scan.lock ]; then
+        for pid in $(cat /var/run/bcw_scan.lock/pid /var/run/bcw_scan.lock/scan_pid 2>/dev/null); do
+            [ -n "$pid" ] && [ "$pid" != "$_self" ] && kill -9 "$pid" 2>/dev/null || true
+        done
+    fi
+    # Осиротевшие helper-сканы и их дети (не текущий helper)
+    for p in /proc/[0-9]*; do
+        p=${p#/proc/}; p=${p%/}
+        [ "$p" = "$_self" ] && continue
+        cmd=$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)
+        case "$cmd" in
+            *"blockcheckw-helper start"*|*"blockcheckw-helper evolve"*|*"blockcheckw-helper scan"*|*"blockcheckw-helper apply"*)
+                _kwt_kill_tree "$p" ;;
+        esac
+    done
+    # Scanner-движки и старые blockcheckw
+    killall -9 blockcheckw 2>/dev/null || true
+    for p in /proc/[0-9]*/comm; do
+        [ -r "$p" ] || continue
+        [ "$(cat "$p" 2>/dev/null)" = "nfqws2" ] || continue
+        p=${p#/proc/}; p=${p%/comm}
+        cmd=$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)
+        case "$cmd" in *--uid=65534*) kill -9 "$p" 2>/dev/null || true ;; esac
+    done
+    rm -rf /var/run/bcw_scan.lock /var/run/bcw_scan.active 2>/dev/null || true
+    rm -f /tmp/bcw_scan_paused /tmp/bcw_paused_services 2>/dev/null || true
+    write_status "idle" 0 "Подбор сброшен" 2>/dev/null || true
+    echo "[blockcheckw-helper] scan force reset" >> "$LOG_FILE" 2>/dev/null || true
+}
 scan_busy() {
     local p
     if [ -d /var/run/bcw_scan.lock ]; then
         p=$(cat /var/run/bcw_scan.lock/pid 2>/dev/null)
         [ -n "$p" ] || { sleep 1; p=$(cat /var/run/bcw_scan.lock/pid 2>/dev/null); }
-        if [ -n "$p" ] && _scan_lock_alive "$p"; then return 0; fi
+        if [ -n "$p" ] && _scan_lock_alive "$p"; then
+            if _scan_status_stale; then scan_force_reset; else return 0; fi
+        fi
         [ -n "$p" ] && kill -9 "$p" 2>/dev/null
         rm -rf /var/run/bcw_scan.lock 2>/dev/null
     fi
@@ -9468,6 +9553,7 @@ if [ -f "$LOG_FILE" ]; then
 fi
 
 case "$1" in
+    scan_reset) scan_force_reset; echo '{"success":true}' ;;
     start) shift; cmd_start "$@" ;;
     tspu_class) shift; cmd_tspu_class "$@" ;;
     tspu_class_run) shift; cmd_tspu_class_run "$@" ;;
