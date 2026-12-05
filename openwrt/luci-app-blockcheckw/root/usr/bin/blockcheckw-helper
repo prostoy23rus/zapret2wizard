@@ -7992,7 +7992,9 @@ LUA
 
     # Clean caches and reload LuCI
     rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache*
-    /etc/init.d/rpcd restart >/dev/null 2>&1
+    # Не рестартуем rpcd синхронно: UI ещё должен прочитать success из job.
+    # Перезапуск через 8 с — после того как браузер покажет результат/перезагрузится.
+    ( sleep 8; /etc/init.d/rpcd restart >/dev/null 2>&1 ) >/dev/null 2>&1 &
     ensure_all_hostlists
     cmd_hostlists_merge >/dev/null 2>&1 || true
     dead_clusters_enabled && dead_clusters_cron_install >/dev/null 2>&1 || true

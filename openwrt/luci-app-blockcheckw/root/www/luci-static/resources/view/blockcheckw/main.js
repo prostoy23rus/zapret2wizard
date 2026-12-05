@@ -5866,9 +5866,21 @@ var lastScanPercent = 0;
 					]);
 				}
 			}).catch(function(err) {
+				var emsg = String(err || '');
+				if (/SessionError|Login session is expired|session.*expired/i.test(emsg)) {
+					bcwShowModal('Обновление выполнено', [
+						E('p', { class: 'cbi-color-green', style: 'font-weight: bold; font-size: 14px;' }, '✓ Сессия LuCI истекла после перезапуска rpcd.'),
+						E('p', { style: 'margin-top: 8px;' }, 'Скорее всего, файлы уже обновлены. Перезагрузите страницу; если версия не изменилась — повторите обновление.'),
+						E('pre', { class: 'bcw-code-box', style: 'font-size: 11px; color: #abb2bf; margin-top: 8px;' }, emsg)
+					], [
+						E('button', { class: 'cbi-button cbi-button-action', click: function() { location.reload(); } }, 'Перезагрузить'),
+						E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')
+					]);
+					return;
+				}
 				bcwShowModal('Ошибка сети', [
 					E('p', { class: 'cbi-color-red', style: 'font-weight: bold; font-size: 14px;' }, '✗ Сбой при выполнении команды обновления:'),
-					E('pre', { class: 'bcw-code-box', style: 'color: #e06c75; margin: 10px 0;' }, String(err))
+					E('pre', { class: 'bcw-code-box', style: 'color: #e06c75; margin: 10px 0;' }, emsg)
 				], [
 					E('button', {
 						class: 'cbi-button cbi-button-neutral',
