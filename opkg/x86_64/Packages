@@ -1,0 +1,12 @@
+Package: luci-app-blockcheckw
+Version: 0.46.4-1
+Depends: libc, luci-base, nftables, curl, coreutils-timeout, ca-bundle, kmod-nfnetlink-queue, kmod-nft-queue
+Section: luci
+Priority: optional
+Architecture: x86_64
+Installed-Size: 9416
+Filename: luci-app-blockcheckw_0.46.4-1_x86_64.ipk
+Size: 2955979
+SHA256sum: 169df16bc218fccffec581b7783b6a9ba363f56b35eb86bbf7a478f37081a9e8
+Description: Zapret2Wizard 0.46.4 — автономный обход DPI (Zapret2)
+ Включает LuCI-интерфейс, helper, сканер blockcheckw и движок nfqws2.
