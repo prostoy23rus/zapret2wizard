@@ -32,6 +32,14 @@ class ApplyRunId(unittest.TestCase):
         self.assertNotIn("killall", reset)
         self.assertNotIn("--uid=65534", reset)
         self.assertIn("kill -KILL -- \"-", reset)
+    def test_busy_scan_reports_owner_identity(self):
+        src = HELPER.read_text(encoding="utf-8")
+        self.assertIn('"busy":true' , src)
+        self.assertIn("SCAN_LOCK/run_id", src)
+        self.assertIn("SCAN_LOCK/target", src)
+        ui = UI.read_text(encoding="utf-8")
+        self.assertIn("parsed.busy", ui)
+        self.assertIn("resetScanUI();", ui)
     def test_ui_polls_own_run_id(self):
         src = UI.read_text(encoding="utf-8")
         self.assertIn("apply_status", src)

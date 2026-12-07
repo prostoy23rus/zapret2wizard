@@ -4798,12 +4798,12 @@ var lastScanPercent = 0;
 					try {
 						var parsed = JSON.parse(res.stdout);
 						if (parsed.error) {
-							// Повторный клик во время уже идущего подбора — не ошибка:
-							// подхватываем существующий скан, иначе UI застревает на 10%.
-							if (/уже/i.test(parsed.error)) {
-								ui.addNotification(null, E('p', {}, 'Подбор уже идёт — продолжаем следить за прогрессом.'), 'info');
-								isRunning = true;
-								startPolling();
+							// Параллельный запуск — НЕ наш скан: не присваиваем чужой прогресс,
+							// результаты и Apply принадлежат владельцу запуска.
+							if (parsed.busy || /уже/i.test(parsed.error)) {
+								var foreignInfo = (parsed.target && parsed.target !== currentTarget) ? (' (цель: ' + parsed.target + (parsed.domain ? ', ' + parsed.domain : '') + ')') : '';
+								ui.addNotification(null, E('p', {}, 'Подбор уже идёт' + foreignInfo + ' — дождитесь завершения; результаты принадлежат запустившему его.'), 'warning');
+								resetScanUI();
 								return;
 							}
 							if (parsed.repairing) {

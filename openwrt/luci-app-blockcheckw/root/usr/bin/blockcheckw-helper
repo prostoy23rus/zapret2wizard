@@ -1489,6 +1489,9 @@ cmd_start() {
         _starttime=$(awk '{print $22}' "/proc/$_scan_self/stat" 2>/dev/null)
         [ -n "$_pgid" ] && echo "$_pgid" > "$SCAN_LOCK/pgid" 2>/dev/null || true
         [ -n "$_starttime" ] && echo "$_starttime" > "$SCAN_LOCK/starttime" 2>/dev/null || true
+        [ -n "$_scan_self" ] && echo "$_scan_self" > "$SCAN_LOCK/run_id" 2>/dev/null || true
+        [ -n "${SCAN_TARGET:-}" ] && echo "$SCAN_TARGET" > "$SCAN_LOCK/target" 2>/dev/null || true
+        [ -n "${domain:-}" ] && echo "$domain" > "$SCAN_LOCK/domain" 2>/dev/null || true
 
 
         # Осиротевшие проверки прошлых запусков (без pkill: его нет в busybox)
@@ -2654,14 +2657,17 @@ cmd_start_bg() {
     set -x
     # Не даём запускать второй подбор: флаг, лок и живые процессы
     if [ -d /var/run/bcw_scan.lock ]; then
-        local _p=$(cat /var/run/bcw_scan.lock/pid 2>/dev/null)
+        local _p=$(cat /var/run/bcw_scan.lock/scan_pid 2>/dev/null)
         if [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; then
-            echo '{"ok":false,"error":"Подбор уже выполняется"}'
+            local _t=$(cat /var/run/bcw_scan.lock/target 2>/dev/null)
+            local _d=$(cat /var/run/bcw_scan.lock/domain 2>/dev/null)
+            local _rid=$(cat /var/run/bcw_scan.lock/run_id 2>/dev/null)
+            printf '{"ok":false,"busy":true,"run_id":"%s","target":"%s","domain":"%s","error":"Подбор уже выполняется"}\n' "$_rid" "$_t" "$_d"
             return 0
         fi
     fi
     if ps w | grep -qE '[b]lockcheckw-helper (start|apply) '; then
-        echo '{"ok":false,"error":"Подбор уже выполняется"}'
+        echo '{"ok":false,"busy":true,"run_id":"","target":"","domain":"","error":"Подбор уже выполняется"}'
         return 0
     fi
     # Быстрая синхронная проверка: UI сразу получает понятную причину.
