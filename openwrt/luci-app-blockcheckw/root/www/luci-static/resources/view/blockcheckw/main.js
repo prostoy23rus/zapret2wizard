@@ -5098,13 +5098,15 @@ var lastScanPercent = 0;
 			}, function() {
 				// rpcd может оборвать вызов по таймауту, хотя фоновый apply уже
 				// стартовал. Не считаем это ошибкой — опрашиваем apply_status.
-				return { started: true, rpc_timeout: true };
+				return { started: true, rpc_timeout: true, id: null };
 			}).then(function(started) {
 				if (!started || !started.started) return null;
+				var runId = started.id || null;
 				return new Promise(function(resolve, reject) {
 					var tries = 0;
 					function poll() {
-						fs.exec(HELPER_BIN, ['apply_status']).then(function(r) {
+						var cargs = runId ? ['apply_status', '--id', runId] : ['apply_status'];
+						fs.exec(HELPER_BIN, cargs).then(function(r) {
 							var out = parseHelperJson(r) || {};
 							if (out.pending) {
 								tries++;
@@ -5124,7 +5126,6 @@ var lastScanPercent = 0;
 				});
 			});
 		}
-
 		// issue #3: понятная причина, почему стратегия не оставлена в конфигурации.
 		function applyFailureSummary(out) {
 			out = out || {};

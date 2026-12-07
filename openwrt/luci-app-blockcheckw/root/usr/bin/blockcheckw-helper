@@ -3115,33 +3115,62 @@ client_probe_netns() {
 }
 
 cmd_apply_bg() {
-    rm -f /tmp/bcw_apply_done /tmp/bcw_apply_result.json /tmp/bcw_apply_err.log 2>/dev/null || true
-    # Маркер старта: по нему apply_status отличает «идёт» от «не запустился».
-    : > /tmp/bcw_apply_started
+    # P1: каждая заявка получает собственный run_id и каталог состояния.
+    # Глобальные /tmp/bcw_apply_* больше не используются: две вкладки LuCI
+    # не стирают и не читают результат друг друга.
+    local id dir n=0
+    id="apply_$(date +%s 2>/dev/null)_$$"
+    dir="/var/run/bcw_ops/$id"
+    while ! mkdir "$dir" 2>/dev/null; do
+        n=$((n + 1))
+        [ "$n" -gt 50 ] && { echo '{"success":false,"error":"не удалось выделить id применения"}'; return 1; }
+        id="apply_$(date +%s 2>/dev/null)_$$_$n"; dir="/var/run/bcw_ops/$id"
+    done
+    : > "$dir/started"
+    export BCW_APPLY_DIR="$dir"
     # Отдельная сессия + закрытие унаследованных fd 3..9: иначе LuCI fs.exec
     # держит pipe/ждёт процесс и UI получает XHR timeout.
     if command -v setsid >/dev/null 2>&1; then
         setsid sh -c '
             exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-;
-            /usr/bin/blockcheckw-helper apply "$@" >/tmp/bcw_apply_result.json 2>/tmp/bcw_apply_err.log;
-            echo done >/tmp/bcw_apply_done
+            /usr/bin/blockcheckw-helper apply "$@" >"$BCW_APPLY_DIR/result.json" 2>"$BCW_APPLY_DIR/err.log";
+            echo done >"$BCW_APPLY_DIR/done"
         ' bcw "$@" </dev/null >/dev/null 2>&1 &
     else
         sh -c '
             exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-;
-            /usr/bin/blockcheckw-helper apply "$@" >/tmp/bcw_apply_result.json 2>/tmp/bcw_apply_err.log;
-            echo done >/tmp/bcw_apply_done
+            /usr/bin/blockcheckw-helper apply "$@" >"$BCW_APPLY_DIR/result.json" 2>"$BCW_APPLY_DIR/err.log";
+            echo done >"$BCW_APPLY_DIR/done"
         ' bcw "$@" </dev/null >/dev/null 2>&1 &
     fi
-    echo '{"success":true,"started":true}'
+    echo '{"success":true,"started":true,"id":"'"$id"'"}'
 }
 
 cmd_apply_status() {
-    if [ -f /tmp/bcw_apply_done ]; then
-        rm -f /tmp/bcw_apply_started 2>/dev/null || true
-        cat /tmp/bcw_apply_result.json 2>/dev/null || echo '{"success":false,"error":"пустой результат apply"}'
-    elif [ -f /tmp/bcw_apply_started ]; then
-        echo '{"pending":true}'
+    local id="" dir
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --id) id="$2"; shift 2 ;;
+            *) shift ;;
+        esac
+    done
+    case "$id" in
+        "")
+            # Старый/таимaутный вызов без id: отдаём самый свежий run.
+            dir=$(ls -1dt /var/run/bcw_ops/apply_* 2>/dev/null | head -n1)
+            [ -n "$dir" ] || { echo '{"pending":false,"success":false,"error":"apply не запускался"}'; return 0; }
+            ;;
+        *[!A-Za-z0-9_.-]*|..|.) echo '{"pending":false,"success":false,"error":"некорректный id применения"}'; return 1 ;;
+        *) dir="/var/run/bcw_ops/$id" ;;
+    esac
+    if [ -d "$dir" ] && [ ! -L "$dir" ]; then
+        if [ -f "$dir/done" ]; then
+            cat "$dir/result.json" 2>/dev/null || echo '{"success":false,"error":"пустой результат apply"}'
+        elif [ -f "$dir/started" ]; then
+            echo '{"pending":true,"id":"'"${dir##*/}"'"}'
+        else
+            echo '{"pending":false,"success":false,"error":"apply не запускался"}'
+        fi
     else
         echo '{"pending":false,"success":false,"error":"apply не запускался"}'
     fi
@@ -9325,7 +9354,7 @@ case "$1" in
     stop) cmd_stop ;;
     apply) shift; cmd_apply "$@" ;;
     apply_bg) shift; cmd_apply_bg "$@" ;;
-    apply_status) cmd_apply_status ;;
+    apply_status) shift; cmd_apply_status "$@" ;;
     apply_all) shift; cmd_apply_all "$@" ;;
     apply_all_bg) shift; cmd_apply_all_bg "$@" ;;
     apply_all_status) cmd_apply_all_status ;;
