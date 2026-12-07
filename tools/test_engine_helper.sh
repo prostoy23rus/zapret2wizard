@@ -246,6 +246,7 @@ run_worker_case() (
     BCW_ENGINE_ROOT="$TMP/case-$case_name"
     export BCW_ENGINE_ROOT
     BCW_ENGINE_ARCH=x86_64; export BCW_ENGINE_ARCH
+    BCW_ENGINE_ALLOW_TEST_FETCH=1; export BCW_ENGINE_ALLOW_TEST_FETCH
     python3 - "$TMP/worker.sh" "$worker_root" "$BCW_ENGINE_ROOT" <<'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text()

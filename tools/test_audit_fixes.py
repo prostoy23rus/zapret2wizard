@@ -154,8 +154,13 @@ printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n' "$rc" "$out" "$sec" "$sec2" "$key" "$dom
             if "/usr/bin/blockcheckw " in line and "--help" not in line and (" scan " in line or " check " in line):
                 self.assertTrue("isolate" in line or "evo_iso" in line or "tspu_iso" in line, line)
 
-        # Ensure install.sh supports BCW_SCANNER_TARBALL override.
-        self.assertIn("BCW_SCANNER_TARBALL", INSTALL.read_text(encoding="utf-8"))
+        # P0: root installer accepts only a signed release bundle; scanner override
+        # cannot bypass the manifest trust boundary.
+        install_src = INSTALL.read_text(encoding="utf-8")
+        self.assertIn("RELEASE-MANIFEST", install_src)
+        self.assertIn("release-verify.sh", install_src)
+        self.assertNotIn("BCW_SCANNER_TARBALL", install_src)
+        self.assertNotIn("curl -k", install_src)
 
         # Verify record_test_metrics cleans legacy preset_youtubei key.
         metrics_f = self.work / "tests.json"

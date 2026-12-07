@@ -1,9 +1,9 @@
 {
-  "version": "0.46.5",
+  "version": "0.46.6",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(apply): блокировка при сторонних DPI; custom domains нормализуют URL/Telegram-ссылки"
+    "P0: signed RELEASE-MANIFEST for versioned assets; verified bundle installer; unsigned branch updater and engine download disabled"
   ]
 }

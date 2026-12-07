@@ -12,13 +12,11 @@ CI автоматически публикует индексы пакетов �
 
 ## OpenWrt 24.10 и старше (opkg)
 
+**Важно:** opkg feed не имеет криптографической подписи индекса. Не используйте его как доверенный автоматический канал. Скачайте versioned IPK, `RELEASE-MANIFEST` и `RELEASE-MANIFEST.sig` из одного release; проверьте IPK verifier-ом из trusted source checkout, затем выполните `opkg install`/`opkg upgrade`.
+
 ```sh
-ARCH=$(opkg print-architecture | awk '{print $2}' | grep -v -E "all|noarch" | head -1)
-echo "src/gz zapret2wizard https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/feed/opkg/$ARCH" \
-  >> /etc/opkg/customfeeds.conf
-opkg update
-opkg install luci-app-blockcheckw     # первая установка
-opkg upgrade luci-app-blockcheckw     # обновление
+# Сначала выполнить release-verify.sh, как описано в README.
+opkg install --force-overwrite /tmp/luci-app-blockcheckw_<version>_<arch>.ipk
 ```
 
 ## OpenWrt 25.x / apk (подписанный индекс)
@@ -30,7 +28,7 @@ wget -O /etc/apk/keys/zapret2wizard-apk.pem \
   "https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/release-keys/zapret2wizard-apk.pem"
 ```
 
-Затем добавьте **прямую ссылку на подписанный `packages.adb`** (архитектура — из `DISTRIB_ARCH`):
+После установки ключа добавьте **прямую ссылку на подписанный `packages.adb`** (архитектура — из `DISTRIB_ARCH`):
 ```sh
 ARCH=$(grep DISTRIB_ARCH /etc/openwrt_release | cut -d\' -f2)
 echo "https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/feed/apk/$ARCH/packages.adb" \
@@ -41,18 +39,19 @@ apk add --upgrade zapret2wizard
 
 Почему не `--allow-untrusted`: индекс `packages.adb` подписан EC-ключом
 (SHA256 публичного ключа: `3983f89f80d9168ec822c0721b72d48dd7d60b97103bd8eedb0e649431f5dbe1`), apk проверяет подпись индекса;
-пакеты проверяются по хешам из индекса. Если ключ не установлен или feed
-собран без секрета, apk потребует `--allow-untrusted`.
+пакеты проверяются по хешам из индекса. Workflow не публикует APK feed без `APK_SIGN_KEY`; отсутствие ключа — ошибка публикации, а не приглашение к `--allow-untrusted`.
 
 `.apk`-файлы в feed лежат под каноническими именами `<name>-<version>.apk`.
 
 ## Проверка и откат
 
 ```sh
-sha256sum -c <(wget -qO- https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/feed/SHA256SUMS) 2>/dev/null || true
+# После APK-feed обновления: apk сам проверил packages.adb.
 blockcheckw-helper info
 blockcheckw-helper test preset_youtube
 ```
+
+`SHA256SUMS` в движущейся feed-ветке не является подписью и не заменяет release manifest. Для ручного IPK/APK/bundle используйте `release-verify.sh` из trusted source checkout до установки.
 
 Если обновление не подошло — переустановите пакет/бандл нужной версии со страницы релиза
 или верните конфигурацию через «Откат» (`.last_good_config` / проверенные снимки — они сохраняются).
@@ -67,7 +66,7 @@ blockcheckw-helper test preset_youtube
 
 ## Ограничения
 
-- APKINDEX/packages.adb подписывается при наличии секрета `APK_SIGN_KEY`; публичный ключ — `release-keys/zapret2wizard-apk.pem`;
+- APK release-feed публикуется только с подписью `packages.adb`; workflow завершится ошибкой, если отсутствует `APK_SIGN_KEY`. Публичный ключ — `release-keys/zapret2wizard-apk.pem`;
 - feed собирается только на теги, промежуточные push в `main` туда не попадают;
 - одна версия на архитектуру: обновление идёт «вперёд», откат — вручную из релиза;
 - перед обновлением службы с активным подбором дождитесь завершения (или остановите поиск).

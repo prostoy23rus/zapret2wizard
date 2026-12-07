@@ -2,7 +2,7 @@
 
 **Контроль обхода DPI/ТСПУ на OpenWrt:** движок `zapret2 (nfqws2)`, Rust-сканер стратегий и веб-интерфейс LuCI в одном комплекте. Подбирайте кандидатов под свою сеть, управляйте доменами и проверяйте результат — без установки приложений на каждом устройстве. Системные зависимости устанавливаются отдельно пакетным менеджером; после установки обычная обработка трафика не требует доступа к GitHub.
 
-[![Version](https://img.shields.io/badge/version-0.46.5-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.46.6-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -26,38 +26,43 @@
 
 ## Установка
 
-### Одной командой (SSH на роутере)
+### Проверенная установка
+
+**Не запускайте `curl … | sh`.** Первый скачанный shell-скрипт не является доверенной границей: при MITM он может подменить и код проверки.
+
+Штатный безопасный путь — подписанный APK feed (OpenWrt 25.x) или versioned release bundle вместе с исходным checkout/release verifier, чей публичный ключ вы сверили заранее. У каждого нового release есть `RELEASE-MANIFEST` и `RELEASE-MANIFEST.sig`: они подписывают имя, размер и SHA-256 каждого asset.
+
+Для автономного бандла скачайте из **одного versioned GitHub Release** bundle, `RELEASE-MANIFEST` и `RELEASE-MANIFEST.sig`; получите trusted source checkout тем способом, которому уже доверяете, затем выполните:
 
 ```sh
-sh -c "$(curl -sSL https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/install.sh)"
+# <source-checkout> содержит release-keys/ и packaging/release-verify.sh
+sh <source-checkout>/install.sh --release-dir /tmp/zapret2wizard-release --tag vX.Y.Z
 ```
 
-Альтернативная установка через CDN, если GitHub недоступен:
-
-```sh
-sh -c "$(curl -sSL https://cdn.jsdelivr.net/gh/prostoy23rus/zapret2wizard@main/install.sh)"
-```
-
-Установщик определяет архитектуру, устанавливает системные зависимости и компоненты приложения, выполняет `preflight` и проверяет необходимость автонастройки. Для загрузки компонентов и зависимостей нужен доступ к источникам.
+Установщик сначала проверит отсоединённую подпись и hash бандла, и только затем распакует/запустит его. При отсутствии подписи, неверном hash, просроченном manifest или неверном теге он завершится до изменения системы.
 
 ### Пакетами и бандлом
 
-**Скачать:** [последний релиз](https://github.com/prostoy23rus/zapret2wizard/releases/latest) — там лежат `.apk`, `.ipk` и автономный бандл.
+**Предпочтительно:** используйте подписанный APK feed ниже. Прямой `apk add --allow-untrusted` для скачанного файла больше не является рекомендуемым путём.
 
-| Прошивка | Чем ставить | Команда |
-|---|---|---|
-| OpenWrt 25.x (apk) | `.apk` | `apk add --allow-untrusted /tmp/zapret2wizard_<версия>-r<ревизия>_<арх>.apk` |
-| OpenWrt 24.10 и старше (opkg) | `.ipk` | `opkg install --force-overwrite /tmp/luci-app-blockcheckw_<версия>-1_<арх>.ipk` |
-| совместимая OpenWrt | бандл | `tar -xzf bundle.tar.gz -C /tmp && cd /tmp/zapret2wizard-* && sh install.sh` |
+Для versioned release bundle применяется проверка из предыдущего раздела. Она проверяет bundle против `RELEASE-MANIFEST` и подписи до распаковки.
 
-Подставляйте точное имя скачанного файла, включая ревизию (в релизах CI используется `-r3` для `.apk`, например `zapret2wizard_0.45.3-r3_aarch64_cortex-a53.apk`, и `-1` для `.ipk`). Ревизия пакета может отличаться между сборками одной версии.
+Для ручной проверки любого release asset (APK/IPK/scanner/bundle) используйте verifier из trusted source checkout:
 
-Бандл и `.apk` содержат LuCI-приложение, helper, сканер `blockcheckw`, движок `nfqws2`, списки доменов и пресеты. Для архитектур без готового бинарника в релизе можно передать локально собранный архив через `BCW_SCANNER_TARBALL=/path/blockcheckw-linux-<arch>.tar.gz sh install.sh` (см. [docs/PACKAGING.md](<./docs/PACKAGING.md>)). **Это не установка без зависимостей:** нужны системные пакеты OpenWrt, включая nftables/nfqueue, Lua и curl; возможность установки зависит от прошивки и её репозиториев.
+```sh
+# пример: проверка файла до apk/opkg/tar
+sh <source-checkout>/packaging/release-verify.sh \
+  /tmp/zapret2wizard-release/RELEASE-MANIFEST \
+  /tmp/zapret2wizard-release/RELEASE-MANIFEST.sig \
+  <source-checkout>/release-keys/zapret2wizard-apk.pem \
+  vX.Y.Z <asset-name> /tmp/zapret2wizard-release/<asset-name>
+```
 
+Только после успешной проверки используйте соответствующий package manager. Старые releases без `RELEASE-MANIFEST` намеренно не проходят этот путь.
 
 ### Репозиторий пакетов (feed)
 
-CI публикует индексы в ветку `feed`: обновление штатным `opkg`/`apk`, без ручного скачивания.
+CI публикует **только подписанный APK feed** в ветку `feed`. Если signing key отсутствует, публикация завершается ошибкой; неподписанный fallback не выпускается.
 
 ```sh
 # opkg (OpenWrt <= 24.10)

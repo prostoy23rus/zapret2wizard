@@ -353,14 +353,11 @@ jobs:
           chmod +x apk-bin/apk
           ./apk-bin/apk --version
           SIGN_ARGS=""
-          if [ -n "$APK_SIGN_KEY" ]; then
-            echo "Signing key present: packages.adb will be signed"
-            printf '%s' "$APK_SIGN_KEY" > "$RUNNER_TEMP/apk-sign.key"
-            chmod 600 "$RUNNER_TEMP/apk-sign.key"
-            SIGN_ARGS="--apk-host $PWD/host-apk/staging_dir/host/bin/apk --apk-sign-key $RUNNER_TEMP/apk-sign.key --apk-sign-pub release-keys/zapret2wizard-apk.pem"
-          else
-            echo "::warning::APK_SIGN_KEY is not set; feed will be unsigned (--allow-untrusted required)"
-          fi
+          test -n "$APK_SIGN_KEY" || { echo "APK_SIGN_KEY is required; refusing to publish an unsigned feed" >&2; exit 1; }
+          echo "Signing key present: packages.adb will be signed"
+          printf '%s' "$APK_SIGN_KEY" > "$RUNNER_TEMP/apk-sign.key"
+          chmod 600 "$RUNNER_TEMP/apk-sign.key"
+          SIGN_ARGS="--apk-host $PWD/host-apk/staging_dir/host/bin/apk --apk-sign-key $RUNNER_TEMP/apk-sign.key --apk-sign-pub release-keys/zapret2wizard-apk.pem"
           python3 packaging/build-feed.py \
             --dist dist --out feed \
             --base-url "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/feed" \
@@ -443,14 +440,28 @@ jobs:
           pattern: scanner-tar-*
           merge-multiple: true
           path: dist
-      - name: Create checksums
+      - name: Create signed release manifest
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
         run: |
+          test -n "$APK_SIGN_KEY" || { echo "APK_SIGN_KEY is required to publish a release" >&2; exit 1; }
+          printf '%s' "$APK_SIGN_KEY" > "$RUNNER_TEMP/release-manifest.key"
+          chmod 600 "$RUNNER_TEMP/release-manifest.key"
+          test -s release-keys/zapret2wizard-apk.pem
           cd dist
           files=( *.apk *.ipk *-bundle.tar.gz blockcheckw-linux-*.tar.gz )
           for file in "${files[@]}"; do test -f "$file"; done
           sha256sum -- "${files[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
-          ls -l SHA256SUMS
+          python3 ../packaging/build-release-manifest.py \
+            --dist . --tag "${GITHUB_REF_NAME}" --commit "$(git -C .. rev-parse "${GITHUB_REF_NAME}^{commit}")" \
+            --expires "$(( $(date +%s) + 31536000 ))" \
+            --private-key "$RUNNER_TEMP/release-manifest.key" \
+            --public-key ../release-keys/zapret2wizard-apk.pem \
+            "${files[@]}"
+          openssl dgst -sha256 -verify ../release-keys/zapret2wizard-apk.pem \
+            -signature RELEASE-MANIFEST.sig RELEASE-MANIFEST
+          ls -l SHA256SUMS RELEASE-MANIFEST RELEASE-MANIFEST.sig
       - uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -459,6 +470,8 @@ jobs:
             dist/*-bundle.tar.gz
             dist/blockcheckw-linux-*.tar.gz
             dist/SHA256SUMS
+            dist/RELEASE-MANIFEST
+            dist/RELEASE-MANIFEST.sig
           body_path: ${{ steps.release-notes.outputs.body_path }}
           generate_release_notes: ${{ steps.release-notes.outputs.generate }}
           fail_on_unmatched_files: true

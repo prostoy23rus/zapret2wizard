@@ -15,6 +15,7 @@ reset() {
     BCW_ENGINE_ARCH=x86_64
     BCW_ENGINE_TIMEOUT=1
     BCW_ENGINE_FETCH_TIMEOUT=1
+    BCW_ENGINE_ALLOW_TEST_FETCH=1
     unset BCW_ENGINE_LUA_DIR
     mkdir -p "$BCW_ENGINE_ROOT/usr/bin" "$BCW_ENGINE_ROOT/opt/zapret2/nfq2" "$BCW_ENGINE_ROOT/usr/share/zapret2wizard/lua"
     CANON="$BCW_ENGINE_ROOT/usr/bin/nfqws2"
@@ -208,9 +209,11 @@ bcw_engine_ensure || fail 'backup collision install'
 ok 'existing rollback backup never overwritten'
 
 reset
-bcw_engine_ensure || fail 'fresh engine install'
-bcw_engine_check || fail 'fresh engine incompatible'
-ok 'missing engine installed from official project callback'
+BCW_ENGINE_ALLOW_TEST_FETCH=0
+expect_fail bcw_engine_ensure
+[ ! -e "$FETCH_LOG" ] || fail 'missing engine attempted unverified download'
+case "$BCW_ENGINE_ERROR" in *'подписанный пакет'*|*'проверенный release bundle'*) ;; *) fail 'missing engine error does not require verified reinstall';; esac
+ok 'missing engine refuses unverified source download'
 
 # Actual checked-in executable: no NFQUEUE binding in dry-run.
 case "$(uname -s):$(uname -m)" in

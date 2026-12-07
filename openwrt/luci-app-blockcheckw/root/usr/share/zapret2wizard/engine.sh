@@ -191,8 +191,16 @@ bcw_engine_ensure_locked() {
         cp -pL "$canonical" "$BCW_ENGINE_STAGE/nfqws2" || {
             BCW_ENGINE_ERROR="Не удалось заменить симлинк основного движка проверенным файлом"; return 1;
         }
-    elif ! bcw_engine_fetch "openwrt/engine/nfqws2-linux-$arch" "$BCW_ENGINE_STAGE/nfqws2"; then
-        BCW_ENGINE_ERROR="Ошибка или таймаут загрузки движка; предыдущий движок сохранён. $previous_error"; return 1
+    elif [ "${BCW_ENGINE_ALLOW_TEST_FETCH:-0}" = "1" ] && [ -n "${BCW_ENGINE_ROOT:-}" ]; then
+        # Test-only opt-in permits a fixture download inside an isolated root.
+        # Production never sets this and must not fetch an unsigned executable.
+        bcw_engine_fetch "openwrt/engine/nfqws2-linux-$arch" "$BCW_ENGINE_STAGE/nfqws2" || {
+            BCW_ENGINE_ERROR="Ошибка или таймаут загрузки движка; предыдущий движок сохранён. $previous_error"; return 1;
+        }
+    else
+        # P0: a source-branch response must never replace a root-owned executable.
+        BCW_ENGINE_ERROR="Автозагрузка движка отключена ради безопасности; переустановите подписанный пакет или проверенный release bundle. $previous_error"
+        return 1
     fi
     [ -s "$BCW_ENGINE_STAGE/nfqws2" ] && chmod 755 "$BCW_ENGINE_STAGE/nfqws2" || {
         BCW_ENGINE_ERROR="Загруженный движок пуст или недоступен; предыдущий движок сохранён"; return 1;

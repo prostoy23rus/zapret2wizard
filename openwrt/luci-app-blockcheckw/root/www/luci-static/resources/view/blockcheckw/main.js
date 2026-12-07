@@ -5876,6 +5876,14 @@ var lastScanPercent = 0;
 						location.reload();
 					}, 2000);
 				} else {
+					if (parsed && parsed.error_code === 'verified_release_required') {
+						bcwShowModal('Проверенное обновление', [
+							E('p', { class: 'cbi-color-blue', style: 'font-weight: bold; font-size: 14px;' }, 'Онлайн-обновление из ветки отключено ради безопасности.'),
+							E('p', {}, 'Используйте подписанный APK feed или versioned release bundle с RELEASE-MANIFEST и подписью.'),
+							E('code', { style: 'display:block;background:#1c2027;padding:6px 10px;border-radius:4px;color:#61afef;font-size:12px;margin-top:4px;' }, 'apk update && apk add --upgrade zapret2wizard')
+						], [E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')]);
+						return;
+					}
 					bcwShowModal('Ошибка обновления', [
 						E('p', { class: 'cbi-color-red', style: 'font-weight: bold; font-size: 14px;' }, '✗ Не удалось обновить компоненты:'),
 						E('pre', { class: 'bcw-code-box', style: 'color: #e06c75; margin: 10px 0;' }, parsed && parsed.error ? parsed.error : (res.stderr || res.stdout || 'Неизвестная ошибка')),

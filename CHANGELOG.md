@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.46.6] (2026-12-08)
+
+### security(P0): проверяемая цепочка release/install
+
+- Versioned release публикует подписанные `RELEASE-MANIFEST` и `RELEASE-MANIFEST.sig`; manifest связывает tag, commit, размер и SHA-256 всех assets.
+- Корневой installer больше не является `curl | sh`: проверяет versioned bundle до распаковки/исполнения.
+- CI отказывается публиковать unsigned feed/release без `APK_SIGN_KEY`.
+- Неподписанное branch-update из LuCI и автозагрузка executable движка отключены; используйте подписанный APK feed или проверенный bundle.
+- Добавлены офлайн regression-тесты проверки подписи, hash, tag и expiry.
+
+
+
 ## [0.46.5] (2026-12-05)
 
 ### fix(apply): сторонние DPI и домены

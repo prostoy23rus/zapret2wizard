@@ -50,7 +50,7 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq busybox-static nftables lua5.4 lua-dkjson python3 curl
+          sudo apt-get install -y -qq busybox-static nftables lua5.4 lua-dkjson python3 curl openssl
 
       - name: Syntax check (busybox ash)
         run: |
@@ -97,6 +97,7 @@ jobs:
           lua5.4 tools/test_transfer_probe.lua
           python3 tools/test_transfer_probe.py
           python3 tools/test_feed.py
+          python3 tools/test_release_integrity.py
           python3 tools/test_dead_clusters.py
           python3 tools/test_job_framework.py
           python3 tools/test_audit_fixes.py
