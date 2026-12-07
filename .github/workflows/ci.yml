@@ -98,6 +98,7 @@ jobs:
           python3 tools/test_transfer_probe.py
           python3 tools/test_feed.py
           python3 tools/test_release_integrity.py
+          python3 tools/test_genomes_atomic.py
           python3 tools/test_dead_clusters.py
           python3 tools/test_job_framework.py
           python3 tools/test_audit_fixes.py

@@ -17,21 +17,89 @@ local mode = arg[1] or ""
 
 -- ---------------------------------------------------------------- утилиты -----
 
+READ_CORRUPT = false
+READ_CORRUPT_PATH = ""
+local function shellq(v)
+    return "'" .. tostring(v):gsub("'", "'\\''") .. "'"
+end
+local function self_pid()
+    local f = io.open("/proc/self/stat", "r")
+    if f then
+        local line = f:read("*l")
+        f:close()
+        local pid = line and line:match("^(%d+)") or "0"
+        return pid
+    end
+    return "0"
+end
+local function genomes_lock(path)
+    local lock = path .. ".lock"
+    local i = 0
+    while true do
+        os.execute("mkdir " .. shellq(lock) .. " 2>/dev/null")
+        -- атомарное владение: O_EXCL через set -C; успех (rc 0) = мы владелец.
+        local claimed = os.execute("sh -c 'set -C; echo " .. self_pid() .. " > " .. shellq(lock .. "/pid") .. " 2>/dev/null'")
+        if claimed then return end
+        local rf = io.open(lock .. "/pid", "r")
+        local owner = rf and rf:read("*a") or ""
+        if rf then rf:close() end
+        -- чужой владелец: ждём или крадём мёртвый лок
+        local alive = false
+        if owner ~= "" and tonumber(owner) then
+            local pf = io.open("/proc/" .. owner .. "/stat", "r")
+            if pf then alive = true; pf:close() end
+        end
+        i = i + 1
+        if (not alive) or i >= 15 then
+            os.execute("rm -rf " .. shellq(lock) .. " 2>/dev/null")
+            i = 0
+        else
+            os.execute("sleep 1")
+        end
+    end
+end
+local function genomes_unlock(path)
+    os.execute("rm -rf " .. shellq(path .. ".lock") .. " 2>/dev/null")
+end
+local function writer_guard_genomes(path)
+    if READ_CORRUPT then
+        genomes_unlock(path)
+        io.stderr:write("genomes.json повреждён; evidence сохранён: " .. READ_CORRUPT_PATH .. "\n")
+        os.exit(2)
+    end
+end
 local function read_json(path)
     local f = io.open(path, "r")
     if not f then return nil end
     local data = f:read("*a")
     f:close()
     local ok, parsed = pcall(json.parse, data)
-    if ok then return parsed end
+    if ok and parsed ~= nil then READ_CORRUPT = false; READ_CORRUPT_PATH = ""; return parsed end
+    -- Битая база: сохраняем evidence и запрещаем писателям тихий reset.
+    READ_CORRUPT = true
+    READ_CORRUPT_PATH = path .. ".corrupt." .. tostring(os.time())
+    os.rename(path, READ_CORRUPT_PATH)
     return nil
 end
 
 local function write_json(path, obj)
-    local f = io.open(path, "w")
-    if not f then return false end
-    f:write(json.stringify(obj))
-    f:close()
+    -- Атомарная запись: lock (mkdir), temp в той же директории, rename,
+    -- предыдущая копия сохраняется в .bak. Отказ при битой базе — на стороне
+    -- вызова (READ_CORRUPT), до вызова write_json.
+    local tmp = path .. ".tmp." .. self_pid()
+    local w = io.open(tmp, "w")
+    if not w then return false end
+    w:write(json.stringify(obj))
+    w:flush()
+    w:close()
+    if not os.rename(path, path .. ".bak") then
+        -- отсутствующего файла нет — это нормально при первой записи
+    end
+    if not os.rename(tmp, path) then
+        os.remove(tmp)
+        return false
+    end
+    os.execute("sync") -- durability best-effort на flash
     return true
 end
 
@@ -407,7 +475,9 @@ local function mode_update()
     local scan_path = arg[5]
     local verified_path = arg[6]
 
+    genomes_lock(genomes_path)
     local db = read_json(genomes_path) or { providers = {} }
+    writer_guard_genomes(genomes_path)
     db.providers = db.providers or {}
     local prov = db.providers[provider] or { genomes = {} }
     db.providers[provider] = prov
@@ -496,6 +566,7 @@ local function mode_update()
     end
 
     write_json(genomes_path, db)
+    genomes_unlock(genomes_path)
     print(json.stringify({ provider = provider, touched = touched, learned = learned, total = #ids }))
 end
 
@@ -575,7 +646,9 @@ local function mode_history()
     local provider = arg[3] or "default"
     local stats_path = arg[4]
 
+    genomes_lock(genomes_path)
     local db = read_json(genomes_path) or { providers = {} }
+    writer_guard_genomes(genomes_path)
     db.providers = db.providers or {}
     local prov = db.providers[provider] or { genomes = {} }
     db.providers[provider] = prov
@@ -599,6 +672,7 @@ local function mode_history()
     while #prov.history > 30 do table.remove(prov.history, 1) end
 
     write_json(genomes_path, db)
+    genomes_unlock(genomes_path)
     print(json.stringify({ ok = true, total = n, generations = #prov.history }))
 end
 
@@ -765,7 +839,9 @@ local function mode_import()
         return
     end
 
+    genomes_lock(genomes_path)
     local db = read_json(genomes_path) or { providers = {} }
+    writer_guard_genomes(genomes_path)
     db.providers = db.providers or {}
     local prov = db.providers[provider] or { genomes = {} }
     db.providers[provider] = prov
@@ -799,6 +875,7 @@ local function mode_import()
     end
 
     write_json(genomes_path, db)
+    genomes_unlock(genomes_path)
     local total = 0
     for _ in pairs(prov.genomes) do total = total + 1 end
     print(json.stringify({ ok = true, imported = imported, updated = updated, total = total }))

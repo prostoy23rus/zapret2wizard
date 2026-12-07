@@ -513,64 +513,83 @@ ensure_all_hostlists() {
     if [ "$(cat "$HOSTLISTS_MARKER" 2>/dev/null)" = "$HOSTLISTS_REV" ] && _hostlists_ready; then
         return 0
     fi
-
-    # Сначала разворачиваем полные списки из пакета (43/66/10/9/6 доменов),
-    # иначе на чистой установке останутся только минимальные наборы.
-    local ipset_seed="/etc/zapret2wizard/ipset"
-    mkdir -p "$ipset_seed" 2>/dev/null
-    local f src
-    for f in youtube discord x instagram twitch user user_exclude; do
-        # Preserve every existing regular file, including intentionally empty.
-        [ ! -L "$ipset_seed/zapret_hosts_$f.txt" ] || return 1
-        if [ -e "$ipset_seed/zapret_hosts_$f.txt" ]; then
-            [ -f "$ipset_seed/zapret_hosts_$f.txt" ] || return 1
-            continue
+    # Epic C: сериализуем provisioning (info/scan/update вызывают его конкурентно).
+    local _hl_lock=/var/run/bcw_hostlists.lock _hl_i=0 _hl_lpid
+    while ! mkdir "$_hl_lock" 2>/dev/null; do
+        _hl_lpid=$(cat "$_hl_lock/pid" 2>/dev/null || true)
+        if [ -n "$_hl_lpid" ] && ! kill -0 "$_hl_lpid" 2>/dev/null; then
+            rm -rf "$_hl_lock" 2>/dev/null; continue
         fi
-        for src in "/usr/share/zapret2wizard/ipset/zapret_hosts_$f.txt" "/usr/share/zapret2wizard/ipset/zapret_hosts_$f.txt.default"; do
-            if [ -s "$src" ]; then
-                cp -f "$src" "$ipset_seed/zapret_hosts_$f.txt" 2>/dev/null && break
+        _hl_i=$((_hl_i + 1))
+        [ "$_hl_i" -ge 30 ] && return 1
+        sleep 1
+    done
+    echo $$ > "$_hl_lock/pid" 2>/dev/null || true
+    (
+        trap 'rm -rf "$_hl_lock"' EXIT INT TERM
+        local _hl_ok=1
+        # Сначала разворачиваем полные списки из пакета (43/66/10/9/6 доменов),
+        # иначе на чистой установке останутся только минимальные наборы.
+        local ipset_seed="/etc/zapret2wizard/ipset"
+        mkdir -p "$ipset_seed" 2>/dev/null || _hl_ok=0
+        local f src
+        for f in youtube discord x instagram twitch user user_exclude; do
+            [ ! -L "$ipset_seed/zapret_hosts_$f.txt" ] || { _hl_ok=0; continue; }
+            if [ -e "$ipset_seed/zapret_hosts_$f.txt" ]; then
+                [ -f "$ipset_seed/zapret_hosts_$f.txt" ] || _hl_ok=0
+                continue
             fi
+            for src in "/usr/share/zapret2wizard/ipset/zapret_hosts_$f.txt" "/usr/share/zapret2wizard/ipset/zapret_hosts_$f.txt.default"; do
+                if [ -s "$src" ]; then
+                    cp -f "$src" "$ipset_seed/zapret_hosts_$f.txt" 2>/dev/null && break
+                fi
+            done
         done
-    done
 
-    local ipset_dir="/etc/zapret2wizard/ipset"
-    mkdir -p "$ipset_dir" 2>/dev/null
+        local ipset_dir="/etc/zapret2wizard/ipset"
+        mkdir -p "$ipset_dir" 2>/dev/null || _hl_ok=0
 
-    local before_changes=$(uci changes zapret2wizard 2>/dev/null)
+        local before_changes=$(uci changes zapret2wizard 2>/dev/null)
 
-    ensure_preset_hostlist "preset_youtube"
-    ensure_preset_hostlist "preset_discord"
-    ensure_preset_hostlist "preset_x"
-    ensure_preset_hostlist "preset_instagram"
-    ensure_preset_hostlist "preset_twitch"
-    ensure_preset_hostlist "preset_youtubei"
-    ensure_preset_hostlist "builtin"
+        ensure_preset_hostlist "preset_youtube" || _hl_ok=0
+        ensure_preset_hostlist "preset_discord" || _hl_ok=0
+        ensure_preset_hostlist "preset_x" || _hl_ok=0
+        ensure_preset_hostlist "preset_instagram" || _hl_ok=0
+        ensure_preset_hostlist "preset_twitch" || _hl_ok=0
+        ensure_preset_hostlist "preset_youtubei" || _hl_ok=0
+        ensure_preset_hostlist "builtin" || _hl_ok=0
 
-    local excl_file="$ipset_dir/zapret_hosts_user_exclude.txt"
-    if [ ! -f "$excl_file" ]; then
-        if [ -f "$excl_file.default" ]; then
-            cp -f "$excl_file.default" "$excl_file" 2>/dev/null
-        else
-            touch "$excl_file" 2>/dev/null
+        local excl_file="$ipset_dir/zapret_hosts_user_exclude.txt"
+        if [ ! -f "$excl_file" ]; then
+            if [ -f "$excl_file.default" ]; then
+                cp -f "$excl_file.default" "$excl_file" 2>/dev/null || _hl_ok=0
+            else
+                touch "$excl_file" 2>/dev/null || _hl_ok=0
+            fi
+            chmod 644 "$excl_file" 2>/dev/null || true
         fi
-        chmod 644 "$excl_file" 2>/dev/null
-    fi
-    if ! uci -q get zapret2wizard.list_hosts_user_exclude >/dev/null; then
-        uci set zapret2wizard.list_hosts_user_exclude=list
-        uci set zapret2wizard.list_hosts_user_exclude.path="$excl_file"
-    fi
+        if ! uci -q get zapret2wizard.list_hosts_user_exclude >/dev/null; then
+            uci set zapret2wizard.list_hosts_user_exclude=list
+            uci set zapret2wizard.list_hosts_user_exclude.path="$excl_file"
+        fi
 
-    # Global excludes bind every application-generated profile, including old installs.
-    local sec
-    for sec in $(uci -q show zapret2wizard 2>/dev/null | sed -n 's/^zapret2wizard\.\([^.=]*\)=strategy$/\1/p'); do
-        case "$sec" in BlockcheckW_*|YTApi) _uci_add_list_unique "zapret2wizard.$sec.hostlist_exclude" list_hosts_user_exclude ;; esac
-    done
-    local after_changes=$(uci changes zapret2wizard 2>/dev/null)
-    if [ "$before_changes" != "$after_changes" ] && [ -n "$after_changes" ]; then
-        uci commit zapret2wizard 2>/dev/null || true
-    fi
+        local sec
+        for sec in $(uci -q show zapret2wizard 2>/dev/null | sed -n 's/^zapret2wizard\.\([^.=]*\)=strategy$/\1/p'); do
+            case "$sec" in BlockcheckW_*|YTApi) _uci_add_list_unique "zapret2wizard.$sec.hostlist_exclude" list_hosts_user_exclude ;; esac
+        done
+        local after_changes=$(uci changes zapret2wizard 2>/dev/null)
+        if [ "$before_changes" != "$after_changes" ] && [ -n "$after_changes" ]; then
+            uci commit zapret2wizard 2>/dev/null || _hl_ok=0
+        fi
 
-    printf '%s\n' "$HOSTLISTS_REV" > "$HOSTLISTS_MARKER" 2>/dev/null || true
+        # Marker только после полного успеха: частичная provisioning не
+        # должна объявляться готовой (P2-1).
+        if [ "$_hl_ok" = 1 ]; then
+            printf '%s\n' "$HOSTLISTS_REV" > "$HOSTLISTS_MARKER" 2>/dev/null || return 1
+            return 0
+        fi
+        return 1
+    )
 }
 
 write_status() {
