@@ -3473,6 +3473,12 @@ cmd_apply_impl() {
         engine_reply 0 "Дождитесь завершения проверки движка после обновления"
         return 1
     fi
+    local _foreign
+    _foreign=$(_scan_foreign_conflicts 2>/dev/null | tr "\n" " " | sed 's/ *$//' )
+    if [ -n "$_foreign" ]; then
+        engine_reply 0 "Найден сторонний DPI ($_foreign). Отключите Forkop/zapret на время применения — иначе проверка кандидата недостоверна."
+        return 1
+    fi
     local target=""
     local script_text=""
     local script_file=""

@@ -1776,6 +1776,23 @@ return view.extend({
 			style: 'width: 100%; max-width: 380px; height: 38px; font-size: 14px; padding: 0 12px; box-sizing: border-box;'
 		});
 
+		// URL/строку из Telegram приводим к чистому домену; мусор отбрасываем.
+		function normalizeDomainToken(v) {
+			var t = String(v || '').trim().toLowerCase();
+			t = t.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#]/)[0].split(':')[0];
+			t = t.replace(/^\.+|\.+$/g, '');
+			return t;
+		}
+		function parseDomainTokens(raw) {
+			var out = [], skipped = 0;
+			String(raw || '').split(/[\s,;]+/).forEach(function(t) {
+				var d = normalizeDomainToken(t);
+				if (!d) return;
+				if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d)) { skipped++; return; }
+				if (out.indexOf(d) === -1) out.push(d);
+			});
+			return { domains: out, skipped: skipped };
+		}
 		// Добавляет введённые домены в постоянный список «Общие сайты».
 		function addDomainsToGeneral() {
 			var raw = (customDomainInput.value || '').trim();
@@ -1783,7 +1800,12 @@ return view.extend({
 				ui.addNotification(null, E('p', {}, 'Введите хотя бы один домен'), 'warning');
 				return;
 			}
-			var toAdd = raw.split(/[\s,]+/).filter(Boolean);
+			var parsedInput = parseDomainTokens(raw);
+			var toAdd = parsedInput.domains;
+			if (!toAdd.length) {
+				ui.addNotification(null, E('p', {}, 'Не нашёл валидных доменов. Вставьте домены без https://, например web.telegram.org api.telegram.org'), 'warning');
+				return;
+			}
 			fs.exec(HELPER_BIN, ['read_hostlist', 'user']).then(function(res) {
 				var existing = [];
 				try { existing = (JSON.parse(res.stdout).domains) || []; } catch (e) {}
@@ -1793,7 +1815,9 @@ return view.extend({
 			}).then(function(res) {
 				var ok = false;
 				try { ok = !!JSON.parse(res.stdout).success; } catch (e) {}
-				ui.addNotification(null, E('p', {}, ok ? 'Домены добавлены в «Общие сайты»' : 'Не удалось добавить домены'), ok ? 'info' : 'error');
+				var msg = ok ? ('Домены добавлены в «Общие сайты»: ' + toAdd.join(', ')) : 'Не удалось добавить домены';
+				if (ok && parsedInput.skipped > 0) msg += ' (пропущено мусора: ' + parsedInput.skipped + ')';
+				ui.addNotification(null, E('p', {}, msg), ok ? (parsedInput.skipped ? 'warning' : 'info') : 'error');
 			}).catch(function() {
 				ui.addNotification(null, E('p', {}, 'Не удалось добавить домены'), 'error');
 			});
