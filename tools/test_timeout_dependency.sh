@@ -22,40 +22,12 @@ ok 'APK metadata requires coreutils-timeout'
 if grep -Eq 'for pkg in .*coreutils-timeout' "$REPO/install.sh"; then
     fail 'timeout bootstrap must not run through unbounded generic dependency loops'
 fi
-ok 'installer reserves timeout dependency installation for bounded shared owner'
-
-# The real installer guard must be immediately after sourcing the shared owner,
-# before ensure. Execute just that guard with function mocks, never the installer.
-awk '
-    $0 == ". /usr/share/zapret2wizard/engine.sh" { source=NR; next }
-    /^if ! bcw_engine_require_timeout; then$/ { require=NR }
-    /^if ! bcw_engine_ensure; then$/ { ensure=NR }
-    END { exit !(source && require == source + 1 && ensure > require) }
-' "$REPO/install.sh" || fail 'installer guard ordering'
-awk '
-    /^if ! bcw_engine_require_timeout; then$/ { capture=1 }
-    capture { print }
-    capture && /^fi$/ { exit }
-' "$REPO/install.sh" > "$TMP/installer-guard.sh"
-for result in success fail; do
-    rc=0
-    (
-        RED='' NC='' BCW_ENGINE_ERROR='mock coreutils-timeout unavailable'
-        bcw_engine_require_timeout() { echo require >> "$TMP/order"; [ "$result" = success ]; }
-        bcw_engine_ensure() { echo ensure >> "$TMP/order"; }
-        . "$TMP/installer-guard.sh"
-        bcw_engine_ensure
-    ) > "$TMP/installer-output" 2>&1 || rc=$?
-    if [ "$result" = success ]; then
-        [ "$rc" -eq 0 ] && [ "$(tr '\n' ' ' < "$TMP/order")" = 'require ensure ' ] || fail 'installer success ordering'
-    else
-        [ "$rc" -eq 1 ] && [ "$(tr '\n' ' ' < "$TMP/order")" = 'require ' ] || fail 'installer continued after dependency failure'
-        grep -q 'mock coreutils-timeout unavailable' "$TMP/installer-output" || fail 'installer hid dependency error'
-    fi
-    rm -f "$TMP/order"
-    ok "installer $result guard preserves dependency-before-ensure and truthful errors"
-done
-
+# Verified installer ставит единственный верификатор openssl-util через уже
+# настроенный package manager и падает честно; общего цикла по пакетам нет.
+grep -q 'apk add openssl-util' "$REPO/install.sh" || fail 'installer missing apk openssl-util'
+grep -q 'opkg install openssl-util' "$REPO/install.sh" || fail 'installer missing opkg openssl-util'
+grep -q 'openssl-util is required to verify the signed release' "$REPO/install.sh" || fail 'installer hides verifier dependency'
+ok 'installer requires openssl-util for signed release verification and fails closed'
 # Execute the real helper dependency guard alone. A failure must exit before
 # its changed marker, so the existing cleanup cannot restart a broken runtime.
 HELPER="$REPO/openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper"
