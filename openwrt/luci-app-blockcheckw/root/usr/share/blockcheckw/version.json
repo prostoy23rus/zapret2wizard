@@ -1,9 +1,9 @@
 {
-  "version": "0.46.6",
+  "version": "0.46.7",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "P0: signed RELEASE-MANIFEST for versioned assets; verified bundle installer; unsigned branch updater and engine download disabled"
+    "fix(hostlist): домены через пробел сохраняются отдельными записями"
   ]
 }

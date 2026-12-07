@@ -68,6 +68,8 @@ jobs:
       - name: Helper unit tests
         run: |
           sh tools/test_quic_mode.sh
+          sh tools/test_hostlist_tokens.sh
+          busybox ash tools/test_hostlist_tokens.sh
           sh tools/test_netcheck.sh
           sh tools/test_engine_lifecycle.sh
           busybox ash tools/test_engine_lifecycle.sh
