@@ -32,6 +32,13 @@ class ApplyRunId(unittest.TestCase):
         self.assertNotIn("killall", reset)
         self.assertNotIn("--uid=65534", reset)
         self.assertIn("kill -KILL -- \"-", reset)
+    def test_applyall_evolve_engine_owner_ids(self):
+        src = HELPER.read_text(encoding="utf-8")
+        self.assertIn("BCW_APPLYALL_DIR", src)
+        self.assertIn("applyall_", src)
+        self.assertIn("run_id", src[src.index("cmd_apply_all_stop() {"):src.index("cmd_apply_all_stop() {") + 400])
+        self.assertIn("evo_id", src)
+        self.assertIn("/var/run/bcw_engine_repair.lock/pid", src)
     def test_busy_scan_reports_owner_identity(self):
         src = HELPER.read_text(encoding="utf-8")
         self.assertIn('"busy":true' , src)

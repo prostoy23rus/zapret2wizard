@@ -3293,36 +3293,70 @@ APPLYLIST
 }
 
 cmd_apply_all_bg() {
-    rm -f /tmp/bcw_apply_all.state /tmp/bcw_apply_all.current /tmp/bcw_apply_all.stop /tmp/bcw_apply_all.done 2>/dev/null || true
+    local id dir n=0
+    id="applyall_$(date +%s 2>/dev/null)_$$"
+    dir="/var/run/bcw_ops/$id"
+    while ! mkdir "$dir" 2>/dev/null; do
+        n=$((n + 1)); [ "$n" -gt 50 ] && { echo '{"success":false,"error":"не удалось выделить id перебора"}'; return 1; }
+        id="applyall_$(date +%s 2>/dev/null)_$$_$n"; dir="/var/run/bcw_ops/$id"
+    done
+    : > "$dir/started"
+    export BCW_APPLYALL_DIR="$dir"
     if command -v setsid >/dev/null 2>&1; then
-        setsid sh -c '/usr/bin/blockcheckw-helper apply_all "$@" >/tmp/bcw_apply_all.log 2>&1; echo done >/tmp/bcw_apply_all.done' bcw "$@" </dev/null >/dev/null 2>&1 &
+        setsid sh -c '/usr/bin/blockcheckw-helper apply_all "$@" >"$BCW_APPLYALL_DIR/log" 2>&1; echo done >"$BCW_APPLYALL_DIR/done"' bcw "$@" </dev/null >/dev/null 2>&1 &
     else
-        sh -c '/usr/bin/blockcheckw-helper apply_all "$@" >/tmp/bcw_apply_all.log 2>&1; echo done >/tmp/bcw_apply_all.done' bcw "$@" </dev/null >/dev/null 2>&1 &
+        sh -c '/usr/bin/blockcheckw-helper apply_all "$@" >"$BCW_APPLYALL_DIR/log" 2>&1; echo done >"$BCW_APPLYALL_DIR/done"' bcw "$@" </dev/null >/dev/null 2>&1 &
     fi
+    _ab_pid=$!
     sleep 1
-    echo '{"success":true,"started":true}'
+    if [ -d /var/run/bcw_applyall.lock ]; then
+        echo "$_ab_pid" > /var/run/bcw_applyall.lock/run_id 2>/dev/null || true
+        awk '{print $5}' "/proc/$_ab_pid/stat" 2>/dev/null > /var/run/bcw_applyall.lock/pgid 2>/dev/null || true
+        awk '{print $22}' "/proc/$_ab_pid/stat" 2>/dev/null > /var/run/bcw_applyall.lock/starttime 2>/dev/null || true
+    fi
+    echo '{"success":true,"started":true,"id":"'"$id"'"}'
 }
 
 cmd_apply_all_status() {
+    local id="" dir=""
+    while [ "$#" -gt 0 ]; do case "$1" in --id) id="$2"; shift 2;; *) shift;; esac; done
+    if [ -n "$id" ]; then
+        case "$id" in *[!A-Za-z0-9_.-]*) echo '{"running":false,"error":"некорректный id перебора"}'; return 1;; esac
+        dir="/var/run/bcw_ops/$id"
+    fi
     local running=0
     [ -d /var/run/bcw_applyall.lock ] && running=1
-    lua - "$running" /tmp/bcw_apply_all.state /tmp/bcw_apply_all.current <<'LUA'
+    local _rid=$(cat /var/run/bcw_applyall.lock/run_id 2>/dev/null)
+    if [ -n "$id" ]; then
+        if [ -f "$dir/done" ]; then running=0;
+        elif [ -f "$dir/started" ] && [ "$_rid" != "${id#applyall_}" ] && [ -n "$_rid" ] && [ -d /var/run/bcw_applyall.lock ]; then
+            echo '{"running":false,"busy":true,"run_id":"'"$_rid"'","error":"перебор принадлежит другому запуску"}'; return 0
+        fi
+    fi
+    lua - "$running" "$_rid" /tmp/bcw_apply_all.state /tmp/bcw_apply_all.current <<'LUA'
 local j = require("luci.jsonc")
 local running = arg[1] == "1"
+local rid = arg[2] or ""
 local st, cur = {}, ""
-local f = io.open(arg[2], "r")
+local f = io.open(arg[3], "r")
 if f then for line in f:lines() do local k, v = line:match("^(%w+)=(.*)$"); if k then st[k] = v end end f:close() end
-local cf = io.open(arg[3], "r")
+local cf = io.open(arg[4], "r")
 if cf then cur = cf:read("*a") or ""; cf:close() end
 if not running and st.result == "running" then st.result = "interrupted"; st.message = "перебор прерван (служба/процесс остановлены)" end
-print(j.stringify({running = running, target = st.target, index = tonumber(st.index) or 0,
+print(j.stringify({running = running, run_id = rid, target = st.target, index = tonumber(st.index) or 0,
     total = tonumber(st.total) or 0, result = st.result or "", message = st.message or "", current = cur}))
 LUA
 }
 
 cmd_apply_all_stop() {
+    local id="" _rid=""
+    while [ "$#" -gt 0 ]; do case "$1" in --id) id="$2"; shift 2;; *) shift;; esac; done
+    _rid=$(cat /var/run/bcw_applyall.lock/run_id 2>/dev/null)
+    if [ -n "$id" ] && [ -n "$_rid" ] && [ "$_rid" != "${id#applyall_}" ]; then
+        echo '{"ok":false,"error":"перебор принадлежит другому запуску","run_id":"'"$_rid"'"}'; return 1
+    fi
     : > /tmp/bcw_apply_all.stop 2>/dev/null || true
-    echo '{"ok":true,"stopping":true}'
+    echo '{"ok":true,"stopping":true,"run_id":"'"$_rid"'"}'
 }
 
 # ---------- B) История проверенных (хороших) конфигураций ----------
@@ -5947,7 +5981,8 @@ cmd_engine_repair_bg() {
     local token
     # Только победитель mkdir публикует статус и запускает worker.
     if ! mkdir /var/run/bcw_engine_repair.lock 2>/dev/null; then
-        engine_reply 1 "Проверка движка уже выполняется"
+        local _ep=$(cat /var/run/bcw_engine_repair.lock/pid 2>/dev/null)
+        printf '{"success":false,"busy":true,"run_id":"%s","error":"Проверка движка уже выполняется"}\n' "$_ep"
         return 0
     fi
     token="$$-$(date +%s)"
@@ -5959,14 +5994,20 @@ cmd_engine_repair_bg() {
         /usr/bin/blockcheckw-helper engine_repair "$token" </dev/null >/tmp/bcw_engine_repair.log 2>&1 &
     fi
     echo $! > /tmp/bcw_engine_repair.pid
+    echo $! > /var/run/bcw_engine_repair.lock/pid 2>/dev/null || true
     engine_reply 1 "Совместимость движка проверяется в фоне"
 }
 
 cmd_engine_repair_status() {
+    local _ep=$(cat /var/run/bcw_engine_repair.lock/pid 2>/dev/null)
     if [ -s /tmp/bcw_engine_repair.json ]; then
-        cat /tmp/bcw_engine_repair.json
+        if [ -n "$_ep" ]; then
+            sed "s/}$/,\"id\":\"$_ep\"}/" /tmp/bcw_engine_repair.json
+        else
+            cat /tmp/bcw_engine_repair.json
+        fi
     else
-        printf '{"state":"idle","success":false}\n'
+        printf '{"state":"idle","success":false,"id":"%s"}\n' "$_ep"
     fi
 }
 
@@ -6690,7 +6731,7 @@ cmd_evolve_stop() {
     fi
     rm -f /tmp/bcw_evolve.running /tmp/bcw_evolve.progress /tmp/bcw_evolve.hb.* /tmp/bcw_evolve_cfg.* 2>/dev/null || true
     _svc_running || _svc_start_bg
-    echo '{"stopped":true}'
+    printf '{"stopped":true,"id":"%s"}\n' "$p"
 }
 
 cmd_evolve_status() {
@@ -6708,6 +6749,8 @@ cmd_evolve_status() {
         local mt=$(_file_mtime /tmp/bcw_evolve.log)
         [ "${mt:-0}" -gt 0 ] && age=$(( $(date +%s) - mt ))
     fi
+    local evo_id=$(cat /tmp/bcw_evolve.running 2>/dev/null || true)
+    [ -n "$evo_id" ] && out=$(printf '%s' "$out" | sed "s/}$/,\"id\":\"$evo_id\"}/") || true
     printf '%s' "$out" | sed "s/}$/,\"log_age_sec\":$age}/"
 }
 
@@ -6720,14 +6763,19 @@ cmd_evolve_start() {
     if [ -f /tmp/bcw_evolve.running ]; then
         local pid=$(cat /tmp/bcw_evolve.running 2>/dev/null)
         if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-            echo '{"success":false,"error":"Эволюция уже выполняется"}'
+            printf '{"success":false,"busy":true,"run_id":"%s","target":"%s","error":"Эволюция уже выполняется"}\n' "$pid" "$target"
             return 1
         fi
         rm -f /tmp/bcw_evolve.running
     fi
     ( /usr/bin/blockcheckw-helper evolve --target "$target" --count 12 --verify 0 --tests 3 --sleep 2 --confirm "$confirm" >/tmp/bcw_evolve.log 2>&1 & ) || true
-    sleep 1
-    echo '{"success":true,"target":"'"$target"'","confirm":'"$confirm"'}'
+    local evo_id="" _i=0
+    while [ "$_i" -lt 5 ]; do
+        evo_id=$(cat /tmp/bcw_evolve.running 2>/dev/null || true)
+        [ -n "$evo_id" ] && break
+        sleep 1; _i=$((_i + 1))
+    done
+    printf '{"success":true,"target":"%s","confirm":%s,"id":"%s"}\n' "$target" "$confirm" "$evo_id"
 }
 
 # issue #12: предложение из эволюции (режим «спросить перед применением»).
