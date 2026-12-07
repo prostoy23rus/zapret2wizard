@@ -632,6 +632,7 @@ function bcwConflictBanner(c) {
 	try { if (sessionStorage.getItem('bcw_conflicts_ignored') === '1') return null; } catch (e) {}
 
 	function act(action) {
+		if (action === 'disable' && !confirm('Отключить сторонние обходы DPI? Оставьте активным только один обход для вашего трафика.')) return;
 		fs.exec(HELPER_BIN, ['conflicts_resolve', '--action', action]).then(function() {
 			if (action === 'keep') { try { sessionStorage.setItem('bcw_conflicts_ignored', '1'); } catch (e) {} }
 			location.reload();
@@ -649,7 +650,7 @@ function bcwConflictBanner(c) {
 		style: 'border:1px solid #d97706; background:rgba(217,119,6,.08); margin-bottom:14px;'
 	}, [
 		E('div', { style: 'font-weight:bold; color:#d97706; margin-bottom:6px;' }, '⚠ Найдены сторонние обходы DPI'),
-		E('div', { style: 'font-size:13px; line-height:1.45;' }, 'Они могут конфликтовать с нашей службой (queue/маркировки/общие файлы). Рекомендуется отключить; пакеты не удаляются, чтобы не потерять движок nfqws2.'),
+		E('div', { style: 'font-size:13px; line-height:1.45;' }, 'Трафиком должен владеть только один обход DPI: одновременные движки конфликтуют по очередям и маркировкам, поэтому поиск/применение стратегий могут давать ложные результаты. Отключение выполняется только по явной кнопке ниже; пакеты не удаляются, чтобы не потерять движок nfqws2.'),
 		details.length ? E('div', { style: 'font-size:12px; opacity:.8; margin-top:6px;' }, details.join(' · ')) : null,
 		E('div', { style: 'display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;' }, [
 			E('button', { class: 'btn cbi-button cbi-button-action', type: 'button', click: function() { act('disable'); } }, 'Отключить'),
@@ -5113,6 +5114,7 @@ var lastScanPercent = 0;
 								if (tries > 150) { reject(new Error('превышено время применения')); return; }
 								setTimeout(poll, 2000);
 							} else {
+								if (runId && out) out.run_id = runId;
 								resolve(out);
 							}
 						}).catch(function() {
@@ -5160,6 +5162,7 @@ var lastScanPercent = 0;
 			var st = out.stall_reason || video.stall_reason || '';
 			if (st) lines.push({ label: 'Причина остановки', value: String(st) });
 			if (rolled) lines.push({ label: 'Что сделано', value: 'Прежняя рабочая конфигурация восстановлена, служба перезапущена.' });
+			if (out.run_id) lines.unshift({ label: 'Run ID', value: String(out.run_id) });
 			if (!lines.length) lines.push({ label: 'Результат', value: 'Подробности: /tmp/bcw_apply_result.json и раздел «Диагностика».' });
 			return { title: title, rolledBack: rolled, lines: lines };
 		}

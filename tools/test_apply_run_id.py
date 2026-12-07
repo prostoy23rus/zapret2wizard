@@ -47,6 +47,12 @@ class ApplyRunId(unittest.TestCase):
         ui = UI.read_text(encoding="utf-8")
         self.assertIn("parsed.busy", ui)
         self.assertIn("resetScanUI();", ui)
+    def test_ui_shows_run_id_and_single_owner_conflict(self):
+        ui = UI.read_text(encoding="utf-8")
+        self.assertIn("out.run_id = runId", ui)
+        self.assertIn("Run ID", ui)
+        self.assertIn("только один обход DPI", ui)
+        self.assertIn("conflicts_resolve", ui)
     def test_ui_polls_own_run_id(self):
         src = UI.read_text(encoding="utf-8")
         self.assertIn("apply_status", src)
