@@ -330,6 +330,14 @@ jobs:
         with:
           name: apk-tools-bin
           path: apk-bin
+      - name: Enforce advertised architecture completeness
+        run: |
+          for arch in aarch64_cortex-a53 arm_cortex-a7 x86_64 mipsel_24kc mips_24kc; do
+            find dist -maxdepth 1 -name "zapret2wizard_*_${arch}.apk" -print -quit | grep -q . || { echo "missing advertised apk: $arch"; exit 1; }
+            find dist -maxdepth 1 -name "luci-app-blockcheckw_*_${arch}.ipk" -print -quit | grep -q . || { echo "missing advertised ipk: $arch"; exit 1; }
+          done
+          echo "All advertised architectures present"
+
 
       - name: Install OpenWrt host apk (for signed packages.adb)
         run: |
@@ -388,6 +396,30 @@ jobs:
             --expect-version "$VER" \
             --failure-test
 
+      - name: E2E upgrade v0.46.5 -> current (OpenWrt 25.12 x86_64 apk)
+        run: |
+          PKG=$(find dist -maxdepth 1 -name "zapret2wizard_*_x86_64.apk" | head -1)
+          [ -n "$PKG" ] || { echo "no x86_64 apk artifact"; exit 1; }
+          VER=$(python3 -c 'import json; print(json.load(open("openwrt/version.json"))["version"])')
+          curl -LfsS -m 300 -o /tmp/prev.apk "https://github.com/prostoy23rus/zapret2wizard/releases/download/v0.46.5/zapret2wizard_0.46.5-r3_x86_64.apk"
+          sudo python3 tools/e2e_clean_install.py \
+            --rootfs-url "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-25.12.6-x86-64-rootfs.tar.gz" \
+            --prev-pkg /tmp/prev.apk --prev-version 0.46.5 \
+            --pkg "$PKG" --expect-version "$VER" \
+            --config-sentinel "option e2e_upgrade_sentinel 'keep'"
+
+      - name: E2E upgrade v0.46.5 -> current (OpenWrt 24.10 x86_64 opkg)
+        run: |
+          PKG=$(find dist -maxdepth 1 -name "luci-app-blockcheckw_*_x86_64.ipk" | head -1)
+          [ -n "$PKG" ] || { echo "no x86_64 ipk artifact"; exit 1; }
+          VER=$(python3 -c 'import json; print(json.load(open("openwrt/version.json"))["version"])')
+          curl -LfsS -m 300 -o /tmp/prev.ipk "https://github.com/prostoy23rus/zapret2wizard/releases/download/v0.46.5/luci-app-blockcheckw_0.46.5-1_x86_64.ipk"
+          sudo python3 tools/e2e_clean_install.py \
+            --rootfs-url "https://downloads.openwrt.org/releases/24.10.5/targets/x86/64/openwrt-24.10.5-x86-64-rootfs.tar.gz" \
+            --prev-pkg /tmp/prev.ipk --prev-version 0.46.5 \
+            --pkg "$PKG" --expect-version "$VER" \
+            --config-sentinel "option e2e_upgrade_sentinel 'keep'"
+
       - name: Publish feed branch
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -440,6 +472,17 @@ jobs:
           pattern: scanner-tar-*
           merge-multiple: true
           path: dist
+      - name: Enforce advertised architecture completeness
+        run: |
+          for engine in linux-arm64 linux-arm linux-x86_64 linux-mipsel linux-mips; do
+            test -f "dist/blockcheckw-$engine.tar.gz" || { echo "missing advertised scanner artifact: $engine"; exit 1; }
+          done
+          for arch in aarch64_cortex-a53 arm_cortex-a7 x86_64 mipsel_24kc mips_24kc; do
+            find dist -maxdepth 1 -name "zapret2wizard_*_${arch}.apk" -print -quit | grep -q . || { echo "missing advertised apk: $arch"; exit 1; }
+            find dist -maxdepth 1 -name "luci-app-blockcheckw_*_${arch}.ipk" -print -quit | grep -q . || { echo "missing advertised ipk: $arch"; exit 1; }
+          done
+          echo "All advertised architectures present"
+
       - name: Create signed release manifest
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}

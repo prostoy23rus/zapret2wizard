@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "required": [
+    "nftables",
+    "curl",
+    "coreutils-timeout",
+    "ca-bundle",
+    "kmod-nfnetlink-queue",
+    "kmod-nft-queue"
+  ],
+  "apk": {
+    "extra": [],
+    "optional": [
+      "luci-compat",
+      "kmod-veth"
+    ]
+  },
+  "ipk": {
+    "extra": [
+      "libc",
+      "luci-base"
+    ],
+    "optional": [
+      "luci-compat",
+      "kmod-veth"
+    ]
+  },
+  "luci_sdk": {
+    "extra": [
+      "luci-base",
+      "luci-compat"
+    ],
+    "optional": [
+      "kmod-veth"
+    ]
+  }
+}

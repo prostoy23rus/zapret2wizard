@@ -321,7 +321,7 @@ mod tests {
     /// весь корпус режется на два плана даже впритык к потолку.
     #[test]
     fn the_ceiling_costs_nothing_at_current_defaults() {
-        assert!(1024 < MAX_PROFILES_CLEAR_OF_NEIGHBOURS);
+        const _: () = assert!(1024 < MAX_PROFILES_CLEAR_OF_NEIGHBOURS);
         assert_eq!(13_943_usize.div_ceil(MAX_PROFILES_CLEAR_OF_NEIGHBOURS), 2);
     }
 

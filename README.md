@@ -189,7 +189,7 @@ blockcheckw-helper update               # обновление с GitHub
 
 ## Что проверено
 
-### Актуальный срез 0.45.3 — живой роутер, отчёты сообщества и CI
+### Актуальный срез 0.46.6 — подписанные release-ассеты и проверяемый installer
 
 - На **Routerich AX3000 / OpenWrt 25.12.6** (`Ростелеком AS12389`, сканер `0.18.64`) проверены служба `nfqws2` (6 сервисов + Discord Voice STUN/Discovery), QUIC-блокировка (`bcw_quic`), автоподбор/перезапуск, `test preset_youtube` и `test builtin` (`optimal`, с авторемонтом мёртвых/фильтрующих DoH-пинов), `genome_apply` с проверкой трафика и откатом, а также Browser E2E в LuCI без ошибок JS/ubus и без горизонтального переполнения на мобильном экране.
 - По отчётам сообщества в [матрице провайдеров](<./docs/PROVIDER-MATRIX.md>) подтверждена работа на **Xiaomi Mi Router 3 Pro** (`mt7621`, `mipsel_24kc`, `OpenWrt 24.10.0`, `Ростелеком AS21017`: YouTube, YouTube API, Discord, X), **netis NX32U** (`МегаФон AS12714`) и **netis N6 V2** (`Уфанет AS24955`).

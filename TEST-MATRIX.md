@@ -451,3 +451,12 @@ AS21017 отчёт добавлен в PROVIDER-MATRIX; в #17 запрошен�
 | `dead_clusters_status` | enabled, 17 alive / 0 dead, error пустой |
 | Служба | running, 3 nfqws2 |
 
+
+## 0.46.6: подписанные release-ассеты, Epic B/C runtime-транзакции (2026-12-08)
+
+| Проверка | Результат |
+|---|---|
+| CI release v0.46.6 | `RELEASE-MANIFEST` + `.sig` опубликованы вместе с `.apk`/`.ipk`/bundle/scanner |
+| Completeness gate | workflow проверяет наличие всех заявленных архитектур (aarch64/arm/x86_64/mipsel/mips) |
+| Upgrade E2E | apk 0.46.5→0.46.6 и opkg 0.46.5→0.46.6 с config sentinel — PASS локально |
+| Apply per-run ids / owned reset / busy identity / atomic genomes | офлайн регрессии в `tools/test_apply_run_id.py`, `test_scan_reset_owned.sh`, `test_genomes_atomic.py` |

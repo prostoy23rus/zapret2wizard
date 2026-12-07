@@ -50,6 +50,7 @@ class ReleaseIntegrity(unittest.TestCase):
         self.assertIn("release-keys/zapret2wizard-apk.pem", workflow)
         self.assertTrue((ROOT / "release-keys/zapret2wizard-apk.pem").is_file())
         self.assertIn("python3 tools/test_release_integrity.py", ci)
+        self.assertIn("Enforce advertised architecture completeness", workflow)
     def test_production_installer_has_no_insecure_bootstrap(self):
         source = (ROOT / "install.sh").read_text(encoding="utf-8")
         self.assertNotIn("curl -k", source)
