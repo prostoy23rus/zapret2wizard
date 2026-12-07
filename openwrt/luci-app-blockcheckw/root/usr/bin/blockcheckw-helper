@@ -1485,6 +1485,10 @@ cmd_start() {
         local _scan_self=""
         read -r _scan_self _ < /proc/self/stat 2>/dev/null || true
         [ -n "$_scan_self" ] && echo "$_scan_self" > "$SCAN_LOCK/scan_pid" 2>/dev/null || true
+        _pgid=$(awk '{print $5}' "/proc/$_scan_self/stat" 2>/dev/null)
+        _starttime=$(awk '{print $22}' "/proc/$_scan_self/stat" 2>/dev/null)
+        [ -n "$_pgid" ] && echo "$_pgid" > "$SCAN_LOCK/pgid" 2>/dev/null || true
+        [ -n "$_starttime" ] && echo "$_starttime" > "$SCAN_LOCK/starttime" 2>/dev/null || true
 
 
         # Осиротевшие проверки прошлых запусков (без pkill: его нет в busybox)
@@ -3200,7 +3204,8 @@ apply_all_cleanup() {
     if [ "$APPLY_ALL_SVC_WAS" = "1" ] && ! _svc_running; then
         restart_dpi_service
     fi
-    rm -rf /var/run/bcw_applyall.lock /tmp/bcw_apply_all.current "$APPLY_ALL_ORIG" 2>/dev/null || true
+    rm -rf /var/run/bcw_applyall.lock /tmp/bcw_apply_all.current 2>/dev/null || true
+    rm -f "$APPLY_ALL_ORIG" /var/run/bcw_applyall/state 2>/dev/null || true
 }
 
 cmd_apply_all() {
@@ -3219,10 +3224,19 @@ cmd_apply_all() {
     fi
     # state-файл НЕ удаляем: UI читает финальный результат (applied/failed/stopped).
     APPLY_ALL_CFG_PKG=$(_strategy_pkg)
-    APPLY_ALL_ORIG="/tmp/bcw_apply_all_orig.$$.uci"
+    mkdir -p /var/run/bcw_applyall
+    APPLY_ALL_ORIG="/var/run/bcw_applyall/backup.uci"
+    # Crash-recovery: если прошлый прогон был убит (SIGKILL), возвращаем
+    # исходный конфиг до начала нового перебора.
+    if [ -s "$APPLY_ALL_ORIG" ] && [ -f /var/run/bcw_applyall/state ]; then
+        cp -f "$APPLY_ALL_ORIG" "/etc/config/$APPLY_ALL_CFG_PKG" 2>/dev/null || true
+        uci -q commit "$APPLY_ALL_CFG_PKG" >/dev/null 2>&1 || true
+        /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
+    fi
     APPLY_ALL_SVC_WAS=0
     _svc_running && APPLY_ALL_SVC_WAS=1
     cp -f "/etc/config/$APPLY_ALL_CFG_PKG" "$APPLY_ALL_ORIG" 2>/dev/null || APPLY_ALL_ORIG=""
+    echo running > /var/run/bcw_applyall/state 2>/dev/null || true
     trap 'apply_all_cleanup' EXIT INT TERM
     rm -f /tmp/bcw_apply_all.stop
     local dom=$(target_domain "$target")
@@ -6766,37 +6780,34 @@ _kwt_kill_tree() {
 }
 
 scan_force_reset() {
-    local _self=$$ p pid cmd
-    # Владелец и scan_pid лока
+    local _self=$$ p pgid st cur_pg cur_st i=0
+    # B3: сигналим только владельцу, записанному нашим локом, с проверкой
+    # starttime из /proc/<pid>/stat. Никаких широких name/uid/cmdline эвристик.
     if [ -d /var/run/bcw_scan.lock ]; then
-        for pid in $(cat /var/run/bcw_scan.lock/pid /var/run/bcw_scan.lock/scan_pid 2>/dev/null); do
-            [ -n "$pid" ] && [ "$pid" != "$_self" ] && kill -9 "$pid" 2>/dev/null || true
-        done
+        p=$(cat /var/run/bcw_scan.lock/scan_pid 2>/dev/null)
+        pgid=$(cat /var/run/bcw_scan.lock/pgid 2>/dev/null)
+        st=$(cat /var/run/bcw_scan.lock/starttime 2>/dev/null)
+        if [ -n "$p" ] && [ -r "/proc/$p/stat" ]; then
+            cur_pg=$(awk '{print $5}' "/proc/$p/stat" 2>/dev/null)
+            cur_st=$(awk '{print $22}' "/proc/$p/stat" 2>/dev/null)
+            if [ -n "$pgid" ] && [ "$cur_pg" = "$pgid" ] && [ -n "$st" ] && [ "$cur_st" = "$st" ]; then
+                kill -TERM -- "-$pgid" 2>/dev/null || true
+                while kill -0 "$p" 2>/dev/null && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
+                kill -KILL -- "-$pgid" 2>/dev/null || true
+            else
+                # Legacy lock без pgid/starttime: убиваем только записанный pid.
+                [ "$p" != "$_self" ] && kill -9 "$p" 2>/dev/null || true
+            fi
+        fi
+        p=$(cat /var/run/bcw_scan.lock/pid 2>/dev/null)
+        [ -n "$p" ] && [ "$p" != "$_self" ] && kill -9 "$p" 2>/dev/null || true
     fi
-    # Осиротевшие helper-сканы и их дети (не текущий helper)
-    for p in /proc/[0-9]*; do
-        p=${p#/proc/}; p=${p%/}
-        [ "$p" = "$_self" ] && continue
-        cmd=$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)
-        case "$cmd" in
-            *"blockcheckw-helper start"*|*"blockcheckw-helper evolve"*|*"blockcheckw-helper scan"*|*"blockcheckw-helper apply"*)
-                _kwt_kill_tree "$p" ;;
-        esac
-    done
-    # Scanner-движки и старые blockcheckw
-    killall -9 blockcheckw 2>/dev/null || true
-    for p in /proc/[0-9]*/comm; do
-        [ -r "$p" ] || continue
-        [ "$(cat "$p" 2>/dev/null)" = "nfqws2" ] || continue
-        p=${p#/proc/}; p=${p%/comm}
-        cmd=$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)
-        case "$cmd" in *--uid=65534*) kill -9 "$p" 2>/dev/null || true ;; esac
-    done
     rm -rf /var/run/bcw_scan.lock /var/run/bcw_scan.active 2>/dev/null || true
     rm -f /tmp/bcw_scan_paused /tmp/bcw_paused_services 2>/dev/null || true
     write_status "idle" 0 "Подбор сброшен" 2>/dev/null || true
-    echo "[blockcheckw-helper] scan force reset" >> "$LOG_FILE" 2>/dev/null || true
+    echo "[blockcheckw-helper] scan force reset (owned only)" >> "$LOG_FILE" 2>/dev/null || true
 }
+
 scan_busy() {
     local p
     if [ -d /var/run/bcw_scan.lock ]; then

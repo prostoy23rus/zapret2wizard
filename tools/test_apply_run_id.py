@@ -23,6 +23,15 @@ class ApplyRunId(unittest.TestCase):
         r = helper_status(["--id", "apply_1_1_999999"]); self.assertEqual(r.returncode, 0)
         d = json.loads(r.stdout); self.assertEqual(d.get("pending"), False)
         self.assertFalse(d.get("success"))
+    def test_owned_reset_and_durable_applyall_backup(self):
+        src = HELPER.read_text(encoding="utf-8")
+        self.assertIn("/var/run/bcw_applyall/backup.uci", src)
+        self.assertIn("/var/run/bcw_applyall/state", src)
+        # owned-only reset: no killall, no uid-wide, no cmdline-substring kill
+        reset = src[src.index("scan_force_reset() {"):src.index("\nscan_busy() {", src.index("scan_force_reset() {"))]
+        self.assertNotIn("killall", reset)
+        self.assertNotIn("--uid=65534", reset)
+        self.assertIn("kill -KILL -- \"-", reset)
     def test_ui_polls_own_run_id(self):
         src = UI.read_text(encoding="utf-8")
         self.assertIn("apply_status", src)
