@@ -216,10 +216,14 @@ run_gate preset_youtube
         self.assertNotIn('scanner-trust',gate)
 
     def test_delivery_includes_canonical_modules(self):
-        install=(ROOT/'install.sh').read_text()
+        # P0: доставка идёт versioned bundle/пакетом; canonical модули обязаны
+        # присутствовать в packaged tree, а installer — проверять manifest.
+        packaged = ROOT/'openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard'
         for module in ('transfer_probe.lua','hostlist_io.sh'):
-            self.assertIn('zapret2wizard/'+module,install)
-            self.assertIn('transfer_probe.lua hostlist_io.sh',self.source)
+            self.assertTrue((packaged/module).is_file(), module)
+        install=(ROOT/'install.sh').read_text()
+        self.assertIn('RELEASE-MANIFEST', install)
+        self.assertNotIn('curl -k', install)
         self.assertNotIn('1200)',self.heredoc('cmd_speedtest'))
         self.assertNotIn('60fps',self.heredoc('cmd_speedtest'))
 
