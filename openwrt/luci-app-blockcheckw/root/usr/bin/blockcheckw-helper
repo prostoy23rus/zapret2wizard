@@ -514,14 +514,19 @@ ensure_all_hostlists() {
         return 0
     fi
     # Epic C: сериализуем provisioning (info/scan/update вызывают его конкурентно).
-    local _hl_lock=/var/run/bcw_hostlists.lock _hl_i=0 _hl_lpid
+    # Non-root тестовые окружения не имеют доступа к /var/run — используем
+    # writable fallback, иначе lock-цикл блокирует caller на десятки секунд.
+    local _hl_run="${BCW_RUN_DIR:-/var/run}"
+    mkdir -p "$_hl_run" 2>/dev/null || _hl_run=/tmp
+    [ -w "$_hl_run" ] || _hl_run=/tmp
+    local _hl_lock="$_hl_run/bcw_hostlists.lock" _hl_i=0 _hl_lpid
     while ! mkdir "$_hl_lock" 2>/dev/null; do
         _hl_lpid=$(cat "$_hl_lock/pid" 2>/dev/null || true)
         if [ -n "$_hl_lpid" ] && ! kill -0 "$_hl_lpid" 2>/dev/null; then
             rm -rf "$_hl_lock" 2>/dev/null; continue
         fi
         _hl_i=$((_hl_i + 1))
-        [ "$_hl_i" -ge 30 ] && return 1
+        [ "$_hl_i" -ge 7 ] && return 1
         sleep 1
     done
     echo $$ > "$_hl_lock/pid" 2>/dev/null || true

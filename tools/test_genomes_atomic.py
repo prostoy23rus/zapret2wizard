@@ -51,7 +51,8 @@ HELPER = ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper"
 class HostlistProvisioning(unittest.TestCase):
     def test_lock_and_success_gated_marker(self):
         src = HELPER.read_text(encoding="utf-8")
-        self.assertIn("/var/run/bcw_hostlists.lock", src)
+        self.assertIn("bcw_hostlists.lock", src)
+        self.assertIn("BCW_RUN_DIR", src)
         self.assertIn('echo $', src)
         self.assertIn('$_hl_lock/pid', src)
         self.assertIn("ensure_preset_hostlist \"preset_youtube\" || _hl_ok=0", src)
