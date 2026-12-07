@@ -65,6 +65,7 @@ def main():
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--config-sentinel", default="", help="append this uci line after prev install; must survive upgrade")
     ap.add_argument("--failure-test", action="store_true", help="corrupt current package, expect rejection and intact install")
+    ap.add_argument("--no-scripts", action="store_true", help="disable maintainer scripts (legacy offline-root fallback)")
     args = ap.parse_args()
 
     manager = detect_manager(args.pkg, args.pkg_manager)
@@ -124,6 +125,8 @@ def main():
                 (root / d).mkdir(parents=True, exist_ok=True)
             prefix = tool_prefix(tool) + ["--offline-root", str(root), "--no-check-certificate"]
 
+        no_scripts = ["--no-scripts"] if args.no_scripts else []
+
         def mgr(*cmd, check=True):
             return run(prefix + list(cmd), check=check)
 
@@ -146,7 +149,7 @@ def main():
 
         if args.prev_pkg:
             if manager == "apk":
-                mgr("add", "--no-scripts", args.prev_pkg)
+                mgr("add", *no_scripts, args.prev_pkg)
             else:
                 mgr("install", args.prev_pkg)
             if args.prev_version:
@@ -161,7 +164,7 @@ def main():
             print("config sentinel written")
 
         if manager == "apk":
-            mgr("add", "--no-scripts", args.pkg)
+            mgr("add", *no_scripts, args.pkg)
         else:
             mgr("install", args.pkg)
         version = verify(args.expect_version)
@@ -177,7 +180,7 @@ def main():
             bad = work / ("corrupt" + (".apk" if manager == "apk" else ".ipk"))
             bad.write_bytes(b"BCW-E2E-CORRUPT-PACKAGE\n")
             if manager == "apk":
-                p = mgr("add", "--no-scripts", "--force-reinstall", str(bad), check=False)
+                p = mgr("add", *no_scripts, "--force-reinstall", str(bad), check=False)
             else:
                 p = mgr("install", "--force-reinstall", str(bad), check=False)
             if p.returncode == 0:
@@ -188,7 +191,7 @@ def main():
             print("corrupt package rejected; previous install intact")
 
         if manager == "apk":
-            mgr("del", "--no-scripts", pkg_name)
+            mgr("del", *no_scripts, pkg_name)
         else:
             mgr("remove", pkg_name)
         if (root / "usr/bin/blockcheckw-helper").exists():

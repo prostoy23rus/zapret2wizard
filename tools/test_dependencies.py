@@ -25,4 +25,15 @@ class Dependencies(unittest.TestCase):
         apk = (ROOT / "packaging/build-apk.sh").read_text(encoding="utf-8")
         self.assertNotIn("kmod-veth", apk[apk.index("depends:"):apk.index("depends:") + 200])
 
+
+class LifecycleScripts(unittest.TestCase):
+    def test_e2e_runs_maintainer_scripts_by_default(self):
+        src = (ROOT / "tools/e2e_clean_install.py").read_text(encoding="utf-8")
+        self.assertIn("no_scripts = [", src)
+        self.assertIn("--no-scripts", src)
+        self.assertIn("args.no_scripts", src)
+        for line in src.splitlines():
+            if "--no-scripts" in line and "no_scripts" not in line and "add_argument" not in line:
+                self.fail("hardcoded --no-scripts: " + line)
+
 if __name__ == "__main__": unittest.main(verbosity=2)
