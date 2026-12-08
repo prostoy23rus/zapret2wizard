@@ -26,8 +26,8 @@ class InstallerBootstrap(unittest.TestCase):
         self.assertIn("DISTRIB_ARCH", self.src)
     def test_root_mode_and_retries(self):
         self.assertIn("--root", self.src)
-        self.assertIn("apk --root", self.src)
-        self.assertIn("opkg --offline-root", self.src)
+        self.assertIn('--root "$ROOT"', self.src)
+        self.assertIn('--offline-root "$ROOT"', self.src)
         self.assertIn("--retry 3", self.src)
 
     def test_release_ships_installer(self):
