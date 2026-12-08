@@ -6914,12 +6914,13 @@ _kwt_kill_tree() {
 
 scan_force_reset() {
     local _self=$$ p pgid st cur_pg cur_st i=0
+    local lock_dir="${BCW_SCAN_LOCK_DIR:-/var/run/bcw_scan.lock}" active_file="${BCW_SCAN_ACTIVE_FILE:-/var/run/bcw_scan.active}"
     # B3: сигналим только владельцу, записанному нашим локом, с проверкой
     # starttime из /proc/<pid>/stat. Никаких широких name/uid/cmdline эвристик.
-    if [ -d /var/run/bcw_scan.lock ]; then
-        p=$(cat /var/run/bcw_scan.lock/scan_pid 2>/dev/null)
-        pgid=$(cat /var/run/bcw_scan.lock/pgid 2>/dev/null)
-        st=$(cat /var/run/bcw_scan.lock/starttime 2>/dev/null)
+    if [ -d "$lock_dir" ]; then
+        p=$(cat "$lock_dir/scan_pid" 2>/dev/null)
+        pgid=$(cat "$lock_dir/pgid" 2>/dev/null)
+        st=$(cat "$lock_dir/starttime" 2>/dev/null)
         if [ -n "$p" ] && [ -r "/proc/$p/stat" ]; then
             cur_pg=$(awk '{print $5}' "/proc/$p/stat" 2>/dev/null)
             cur_st=$(awk '{print $22}' "/proc/$p/stat" 2>/dev/null)
@@ -6932,10 +6933,10 @@ scan_force_reset() {
                 [ "$p" != "$_self" ] && kill -9 "$p" 2>/dev/null || true
             fi
         fi
-        p=$(cat /var/run/bcw_scan.lock/pid 2>/dev/null)
+        p=$(cat "$lock_dir/pid" 2>/dev/null)
         [ -n "$p" ] && [ "$p" != "$_self" ] && kill -9 "$p" 2>/dev/null || true
     fi
-    rm -rf /var/run/bcw_scan.lock /var/run/bcw_scan.active 2>/dev/null || true
+    rm -rf "$lock_dir" "$active_file" 2>/dev/null || true
     rm -f /tmp/bcw_scan_paused /tmp/bcw_paused_services 2>/dev/null || true
     write_status "idle" 0 "Подбор сброшен" 2>/dev/null || true
     echo "[blockcheckw-helper] scan force reset (owned only)" >> "$LOG_FILE" 2>/dev/null || true

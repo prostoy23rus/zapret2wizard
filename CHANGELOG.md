@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.48.9] (2026-12-08)
+
+### fix(ci,e2e): исправление прогона CI и публикации APK/IPK feed
+
+- Параметризован путь lock (`BCW_SCAN_LOCK_DIR`/`BCW_SCAN_ACTIVE_FILE`) в `scan_force_reset` и `tools/test_scan_reset_owned.sh` для прохождения `openwrt-scripts` под непривилегированным пользователем на GitHub Actions.
+- В `tools/e2e_clean_install.py` строгий контроль (`root:root` и наличие `release-verify.sh`/`release-public.pem`) применяется только к тестируемому пакету, а не к базовому `v0.46.5` при проверке обновления.
+
+
 ## [0.48.8] (2026-12-08)
 
 ### fix(ui): устойчивый polling и fallback при перезапуске rpcd

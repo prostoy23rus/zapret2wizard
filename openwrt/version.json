@@ -1,9 +1,9 @@
 {
-  "version": "0.48.8",
+  "version": "0.48.9",
   "release_date": "2026-12-08",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(ui): пережить RPC -32000 (Object not found) при перезапуске rpcd во время обновления"
+    "fix(ci,e2e): изолирован путь lock в scan_force_reset и строгая E2E-проверка только для новой версии"
   ]
 }
