@@ -141,9 +141,15 @@ def main():
                 raise SystemExit("version mismatch: %s != %s" % (got, expected))
             for rel in ("usr/bin/blockcheckw-helper", "etc/init.d/zapret2wizard",
                         "usr/share/luci/menu.d/luci-app-blockcheckw.json",
-                        "usr/share/rpcd/acl.d/luci-app-blockcheckw.json"):
-                if not (root / rel).exists():
+                        "usr/share/rpcd/acl.d/luci-app-blockcheckw.json",
+                        "usr/share/zapret2wizard/release-verify.sh",
+                        "usr/share/zapret2wizard/release-public.pem"):
+                target = root / rel
+                if not target.exists():
                     raise SystemExit("missing installed file: " + rel)
+                st = target.lstat()
+                if st.st_uid != 0 or st.st_gid != 0:
+                    raise SystemExit("non-root owner (%s:%s) on installed file: %s" % (st.st_uid, st.st_gid, rel))
             print("installed version OK: " + got)
             return got
 

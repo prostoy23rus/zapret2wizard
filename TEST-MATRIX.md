@@ -1,4 +1,4 @@
-# Матрица проверок 0.36.9
+# Матрица проверок (актуально до 0.48.6+)
 
 Проверки выполнены на реальных роутерах после чистых пакетных установок.
 Тестовые данные не заменяют проверки на других провайдерах.
@@ -460,3 +460,12 @@ AS21017 отчёт добавлен в PROVIDER-MATRIX; в #17 запрошен�
 | Completeness gate | workflow проверяет наличие всех заявленных архитектур (aarch64/arm/x86_64/mipsel/mips) |
 | Upgrade E2E | apk 0.46.5→0.46.6 и opkg 0.46.5→0.46.6 с config sentinel — PASS локально |
 | Apply per-run ids / owned reset / busy identity / atomic genomes | офлайн регрессии в `tools/test_apply_run_id.py`, `test_scan_reset_owned.sh`, `test_genomes_atomic.py` |
+
+
+## 0.48.6: аудит и фиксы кросс-устройств (2026-12-08)
+
+| Проверка | Результат |
+|---|---|
+| Локальный прогон (JS 10 + Shell `sh`/`ash` 9×2 + Lua + Python 17 + Rust 406) | PASS (`0` падений) |
+| Routerich AX3000 (OpenWrt 25.12.6, `AS12389`, `v0.48.6-r3`) | `doctor ok`, `youtube_audit 4/4`, `test` `youtube`/`youtubei`/`discord`/`instagram`/`x` optimal; `browser_e2e`/`failure`/`longjobs` PASS |
+| Исправленные дефекты аудита (`AUD-01`..`AUD-16`) | `fakeroot` в `build-apk.sh`, верификатор в `build-ipk.sh`, `preset_youtubei` `client_probe_output` fallback (#21), arch-маппинг и interlock в `pkg_update`, `uclient-fetch` цикл в `install.sh`, `job_status` JSON/FD, `preset_twitch` `allow_4xx` (#17), UI откатов и `evolve.lua` lock/allowlist |

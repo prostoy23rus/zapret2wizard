@@ -46,6 +46,19 @@ class GenomesAtomic(unittest.TestCase):
         data = json.loads(self.g.read_text())
         self.assertEqual(len(data["providers"]["AS1"]["genomes"]), 4)
 
+    def test_import_rejects_unsafe_args_and_trims_lock_pid(self):
+        r = self._import([
+            {"args": "--payload=tls_client_hello --lua-init=@/tmp/evil.lua --lua-desync=multisplit:pos=midsld", "ok": 1},
+            {"args": "--payload=tls_client_hello;id --lua-desync=multisplit:pos=midsld", "ok": 1},
+            {"args": "--out-range=-s34228 --payload=tls_client_hello --lua-desync=multisplit:pos=midsld:seqovl=681", "ok": 2},
+        ])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        res = json.loads(r.stdout)
+        self.assertEqual(res["imported"], 1)
+        self.assertEqual(res["rejected"], 2)
+        src = EVOLVE.read_text(encoding="utf-8")
+        self.assertIn(':match("^(%d+)")', src)
+
 HELPER = ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper"
 
 class HostlistProvisioning(unittest.TestCase):

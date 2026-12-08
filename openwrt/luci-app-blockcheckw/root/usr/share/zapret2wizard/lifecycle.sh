@@ -208,7 +208,7 @@ bcw_lifecycle_cron_cleanup() {
     [ -f "$cron" ] || return 0
     tmp="$cron.bcw.$$"
     # A generic word such as watchdog is never ownership evidence.
-    awk '!/\/usr\/bin\/blockcheckw-helper[[:space:]]+(health_tick|evolve_nightly|bypass_sync|dead_clusters_cron_run)([[:space:]]|$)/ && !/[[:space:]]#[[:space:]]bcw-(health|evolve|bypass|deadggc)[[:space:]]*$/' "$cron" > "$tmp" || return 1
+    awk '!/\/usr\/bin\/blockcheckw-helper[[:space:]]+(health_tick|evolve_nightly|bypass_sync|dead_clusters_cron_run|pkg_update)([[:space:]]|$)/ && !/[[:space:]]#[[:space:]]bcw-(health|evolve|bypass|deadggc|autoupdate)[[:space:]]*$/' "$cron" > "$tmp" || return 1
     if ! cmp -s "$cron" "$tmp"; then
         cat "$tmp" > "$cron" || { rm -f "$tmp"; return 1; }
         rm -f "$tmp"
@@ -307,7 +307,8 @@ bcw_lifecycle_remove_locked() {
     # Also retire files left by an in-place bundle update over a package.
     bcw_lifecycle_remove_files || { bcw_lifecycle_error "owned files remain"; rm -f "$root/var/run/bcw_service.removing"; return 1; }
     [ -z "$(bcw_lifecycle_engines)" ] || { bcw_lifecycle_error "owned engines remain"; rm -f "$root/var/run/bcw_service.removing"; return 1; }
-    rm -rf "$root/var/run/bcw_jobs" "$root/var/run/bcw_ops" "$root/var/run/bcw_apply_runtime.lock" "$root/var/run/bcw_start.lock" "$root/var/run/bcw_applyall.lock" "$root/var/run/bcw_dead_clusters.lock" 2>/dev/null || true
+    rm -f "$root/var/run/zapret2wizard_"*.pid 2>/dev/null || true
+    rm -rf "$root/var/run/bcw_jobs" "$root/var/run/bcw_ops" "$root/var/run/bcw_update.lock" "$root/var/run/bcw_apply_runtime.lock" "$root/var/run/bcw_start.lock" "$root/var/run/bcw_applyall.lock" "$root/var/run/bcw_dead_clusters.lock" 2>/dev/null || true
     rm -f "$root/var/run/bcw_service.removing"
 }
 bcw_lifecycle_remove_status() {

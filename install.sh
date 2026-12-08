@@ -97,24 +97,36 @@ fetch() {
             --retry 3 --retry-delay 2 --retry-all-errors \
             -A "zapret2wizard-installer" "$_url" -o "$_out"
     elif command -v wget >/dev/null 2>&1; then
-        wget -q --tries=3 --timeout=30 -O "$_out" "$_url"
+        for _try in 1 2 3; do
+            rm -f "$_out"
+            wget -q -T 30 -O "$_out" "$_url" 2>/dev/null && [ -s "$_out" ] && return 0
+            [ "$_try" -lt 3 ] && sleep 2
+        done
+        return 1
     else
         return 1
     fi
 }
 
 install_verifier_dependency() {
-    [ -n "$ROOT" ] || command -v openssl >/dev/null 2>&1 && [ -z "$ROOT" ] && return 0
-    [ -n "$ROOT" ] && [ -x "$ROOT/usr/bin/openssl" ] && return 0
-    command -v openssl >/dev/null 2>&1 && [ -z "$ROOT" ] && return 0
+    if [ -n "$ROOT" ]; then
+        [ -x "$ROOT/usr/bin/openssl" ] && return 0
+    else
+        command -v openssl >/dev/null 2>&1 && return 0
+    fi
     info "Устанавливаю openssl-util (нужен для проверки подписи)..."
     if [ "$MG" = apk ]; then
+        apk_run update >/dev/null 2>&1 || true
         apk_run add openssl-util >/dev/null 2>&1 || true
     else
         opkg_run update >/dev/null 2>&1 || true
         opkg_run install openssl-util >/dev/null 2>&1 || true
     fi
-    command -v openssl >/dev/null 2>&1 || die "не удалось установить openssl-util из официального репозитория"
+    if [ -n "$ROOT" ]; then
+        [ -x "$ROOT/usr/bin/openssl" ] || die "не удалось установить openssl-util из официального репозитория"
+    else
+        command -v openssl >/dev/null 2>&1 || die "не удалось установить openssl-util из официального репозитория"
+    fi
 }
 
 install_verifier_dependency
@@ -129,12 +141,16 @@ if fetch "$API" "$TMP/release.json" 2>/dev/null; then
     TAG=$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/release.json" | head -n1)
 fi
 
-fetch "$REL/RELEASE-MANIFEST" "$TMP/RELEASE-MANIFEST" || die "не удалось скачать RELEASE-MANIFEST"
-fetch "$REL/RELEASE-MANIFEST.sig" "$TMP/RELEASE-MANIFEST.sig" || die "не удалось скачать подпись manifest"
+DL_BASE="$REL"
+[ -n "$TAG" ] && DL_BASE="https://github.com/$REPO/releases/download/$TAG"
+
+fetch "$DL_BASE/RELEASE-MANIFEST" "$TMP/RELEASE-MANIFEST" || die "не удалось скачать RELEASE-MANIFEST"
+fetch "$DL_BASE/RELEASE-MANIFEST.sig" "$TMP/RELEASE-MANIFEST.sig" || die "не удалось скачать подпись manifest"
 
 [ -n "$TAG" ] || TAG=$(sed -n "2s/^tag=//p" "$TMP/RELEASE-MANIFEST")
 [ -n "$TAG" ] || die "не удалось определить версию релиза"
 VER=${TAG#v}
+DL_BASE="https://github.com/$REPO/releases/download/$TAG"
 
 printf "%s\n" "$PUBKEY_PEM" > "$TMP/release-public.pem"
 openssl dgst -sha256 -verify "$TMP/release-public.pem" \
@@ -164,7 +180,7 @@ else
 fi
 [ -n "$ASSET" ] || die "в релизе нет пакета для $PKG_ARCH"
 
-fetch "$REL/$ASSET" "$TMP/$ASSET" || die "не удалось скачать $ASSET"
+fetch "$DL_BASE/$ASSET" "$TMP/$ASSET" || die "не удалось скачать $ASSET"
 REC=$(awk -F "\t" -v a="$ASSET" '$1=="asset" && $2==a {n++; line=$0} END{if(n==1) print line; else exit 1}' "$TMP/RELEASE-MANIFEST") || die "пакет отсутствует/дублируется в manifest"
 SIZE=$(printf "%s\n" "$REC" | awk -F "\t" '{print $3}')
 SHA=$(printf "%s\n" "$REC" | awk -F "\t" '{print $4}')
@@ -176,6 +192,7 @@ info "Пакет $ASSET проверен"
 
 info "Устанавливаю Zapret2Wizard $VER..."
 if [ "$MG" = apk ]; then
+    apk_run update >/dev/null 2>&1 || true
     apk_run add --allow-untrusted --force-non-repository --arch "$PKG_ARCH" "$TMP/$ASSET" \
         || die "apk не смог установить пакет"
 else

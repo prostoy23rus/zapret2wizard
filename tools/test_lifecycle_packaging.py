@@ -23,6 +23,8 @@ with tempfile.TemporaryDirectory(prefix="bcw-packaging-") as temp:
             assert "bcw_lifecycle_prepare_remove" in hook and '"$1" = upgrade' in hook
         with tarfile.open(fileobj=io.BytesIO(outer.extractfile("./data.tar.gz").read())) as data:
             assert data.extractfile("./usr/share/zapret2wizard/lifecycle.sh").read().startswith(b"#!/bin/sh")
+            assert data.extractfile("./usr/share/zapret2wizard/release-verify.sh").read().startswith(b"#!/bin/sh")
+            assert b"BEGIN PUBLIC KEY" in data.extractfile("./usr/share/zapret2wizard/release-public.pem").read()
     bundle = temp / "bundle.tar.gz"
     module.build_bundle(module.collect_files(str(repo), str(engine), ""), "test", "test", str(bundle))
     with tarfile.open(bundle) as outer:

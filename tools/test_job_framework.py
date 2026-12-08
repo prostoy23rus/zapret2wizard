@@ -126,6 +126,16 @@ class JobFramework(unittest.TestCase):
         self.assertFalse(old_done.exists())
         self.assertFalse(abandoned.exists())
 
+    def test_missing_job_status_is_valid_json_and_kill_env_uses_pid(self):
+        p = self.run_helper("job_status", "--name", "nonexistent_job_xyz")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        st = json.loads(p.stdout)
+        self.assertFalse(st["exists"])
+        self.assertFalse(st["running"])
+        src = HELPER.read_text(encoding="utf-8")
+        ke = src[src.index("job_kill_env() {"):src.index("cmd_job_stop() {")]
+        self.assertIn('"$pid" = "$$"', ke)
+
 
 if __name__ == "__main__":
     unittest.main()

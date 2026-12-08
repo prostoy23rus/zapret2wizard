@@ -5,7 +5,7 @@ LUCI_DEPENDS:=+luci-base +luci-compat +curl +coreutils-timeout +openssl-util +nf
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-blockcheckw
-PKG_VERSION:=0.48.6
+PKG_VERSION:=0.48.7
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 
@@ -24,7 +24,7 @@ endef
 
 define Package/luci-app-blockcheckw/postinst
 #!/bin/sh
-[ -n "$IPKG_INSTROOT" ] && exit 0
+[ -n "$$IPKG_INSTROOT" ] && exit 0
 # A package install is an explicit start; clear fail-closed removal markers.
 rm -f /var/run/bcw_service.removing /var/run/bcw_service.stopped 2>/dev/null || true
 exit 0

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.48.7] (2026-12-08)
+
+### fix(audit): исправление проблем упаковки, установщика, helper, эволюции и LuCI (AUD-01..AUD-16)
+
+- **Упаковка (APK/IPK):** выставление владельца `0:0` через `fakeroot` в `build-apk.sh`, закрытие FD `3..9` в `post-install`, включение `release-verify.sh` и `release-public.pem` в `build-ipk.sh`.
+- **Установка и обновление:** в `install.sh` заменён несовместимый `wget --tries` на BusyBox-совместимый цикл, добавлен `apk update` и скачивание по тегу; в `pkg_update` исправлены маппинг архитектур, очистка временных файлов и блокировка параллельного запуска.
+- **Helper и инициация:** исправлены JSON-ответ `cmd_job_status`, закрытие FD и `job_kill_env`, поддержка `--pause-others` и таблиц `mangle` в префлайте, строгий HTTPS/TLS в `catalog_fetch`/`evolve_import`, изоляция глоббинга в hostlist, `setsid`/process-group в canary и согласована очистка PID с `procd`.
+- **Эволюция, пресеты и UI:** трим PID в `genomes_lock`, проверка `cron_evolve`/crontab и allowlist `is_safe_nfqws_args` в `evolve.lua`; `allow_4xx` для Twitch `usher.ttvnw.net`; масштабирование таймаута `runLongHelper`, строгий `addDomainsToGeneral` и честное отображение отката в LuCI.
+
+
 ## [0.48.6] (2026-12-08)
 
 ### fix(update): retry сетевых операций

@@ -230,7 +230,8 @@
         {
           "name": "Видео-шлюз и CDN (usher.ttvnw.net)",
           "url": "https://usher.ttvnw.net",
-          "range": "0-4096"
+          "range": "0-4096",
+          "allow_4xx": true
         }
       ],
       "hostlist": "list_hosts_twitch",

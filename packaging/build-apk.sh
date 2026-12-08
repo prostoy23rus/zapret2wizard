@@ -65,8 +65,7 @@ cat > "$WORK/post-install" <<'EOF'
 # service was previously stopped. A package install is an explicit start.
 rm -f /var/run/bcw_service.removing /var/run/bcw_service.stopped 2>/dev/null || true
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache* 2>/dev/null || true
-( /etc/init.d/rpcd restart >/dev/null 2>&1 </dev/null & )
-( /etc/init.d/uhttpd restart >/dev/null 2>&1 </dev/null & )
+( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; /etc/init.d/rpcd restart >/dev/null 2>&1; /etc/init.d/uhttpd restart >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
 chmod 755 /usr/bin/blockcheckw-helper /usr/share/zapret2wizard/uci2config \
          /etc/init.d/zapret2wizard /usr/bin/circular-builder.lua 2>/dev/null || true
 /usr/bin/blockcheckw-helper kmods_modprobe >/dev/null 2>&1 || true
@@ -75,7 +74,7 @@ chmod 755 /usr/bin/blockcheckw-helper /usr/share/zapret2wizard/uci2config \
 /etc/init.d/zapret2wizard restart >/dev/null 2>&1 || true
 /usr/bin/blockcheckw-helper postinstall >/dev/null 2>&1 || true
 # Eligibility is checked by the helper; never infer it from any strategy count.
-(/usr/bin/blockcheckw-helper autosetup --if-needed >/tmp/bcw_autosetup.log 2>&1 </dev/null &) || true
+( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; /usr/bin/blockcheckw-helper autosetup --if-needed >/tmp/bcw_autosetup.log 2>&1 ) </dev/null >/dev/null 2>&1 &
 exit 0
 EOF
 
@@ -90,21 +89,52 @@ chmod 755 "$WORK/post-install" "$WORK/pre-deinstall"
 mkdir -p "$OUT"
 OUTFILE="$OUT/${PKGNAME}_${VERSION}-r${PKG_RELEASE}_${ARCH}.apk"
 
-"$APK_BIN" mkpkg \
-    --info "name:$PKGNAME" \
-    --info "version:${VERSION}-r${PKG_RELEASE}" \
-    --info "description:Zapret2Wizard ${VERSION} - autonomous DPI bypass (Zapret2) with LuCI, scanner and engine" \
-    --info "arch:$ARCH" \
-    --info "license:MIT" \
-    --info "origin:$PKGNAME" \
-    --info "maintainer:prostoy23rus" \
-    --info "url:https://github.com/prostoy23rus/zapret2wizard" \
-    --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue" \
-    --script "post-install:$WORK/post-install" \
-    --script "post-upgrade:$WORK/post-install" \
-    --script "pre-deinstall:$WORK/pre-deinstall" \
-    --files "$PAYLOAD" \
-    --output "$OUTFILE"
+run_mkpkg() {
+    "$APK_BIN" mkpkg \
+        --info "name:$PKGNAME" \
+        --info "version:${VERSION}-r${PKG_RELEASE}" \
+        --info "description:Zapret2Wizard ${VERSION} - autonomous DPI bypass (Zapret2) with LuCI, scanner and engine" \
+        --info "arch:$ARCH" \
+        --info "license:MIT" \
+        --info "origin:$PKGNAME" \
+        --info "maintainer:prostoy23rus" \
+        --info "url:https://github.com/prostoy23rus/zapret2wizard" \
+        --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue" \
+        --script "post-install:$WORK/post-install" \
+        --script "post-upgrade:$WORK/post-install" \
+        --script "pre-deinstall:$WORK/pre-deinstall" \
+        --files "$PAYLOAD" \
+        --output "$OUTFILE"
+}
+
+if [ "$(id -u)" = "0" ]; then
+    chown -R 0:0 "$PAYLOAD"
+    run_mkpkg
+else
+    command -v fakeroot >/dev/null 2>&1 || { echo "fakeroot is required to build .apk as root:root from non-root" >&2; exit 1; }
+    fakeroot sh -c '
+        chown -R 0:0 "$1" || exit 1
+        apk_bin="$2"; pkgname="$3"; pkgver="$4"; desc="$5"; arch="$6"
+        post="$7"; pre="$8"; payload="$9"; shift 9; outfile="$1"
+        exec "$apk_bin" mkpkg \
+            --info "name:$pkgname" \
+            --info "version:$pkgver" \
+            --info "description:$desc" \
+            --info "arch:$arch" \
+            --info "license:MIT" \
+            --info "origin:$pkgname" \
+            --info "maintainer:prostoy23rus" \
+            --info "url:https://github.com/prostoy23rus/zapret2wizard" \
+            --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue" \
+            --script "post-install:$post" \
+            --script "post-upgrade:$post" \
+            --script "pre-deinstall:$pre" \
+            --files "$payload" \
+            --output "$outfile"
+    ' _ "$PAYLOAD" "$APK_BIN" "$PKGNAME" "${VERSION}-r${PKG_RELEASE}" \
+        "Zapret2Wizard ${VERSION} - autonomous DPI bypass (Zapret2) with LuCI, scanner and engine" \
+        "$ARCH" "$WORK/post-install" "$WORK/pre-deinstall" "$PAYLOAD" "$OUTFILE"
+fi
 
 echo "apk: $OUTFILE ($(wc -c < "$OUTFILE") bytes)"
 echo "установка: scp -O $OUTFILE root@РОУТЕР:/tmp/ && ssh root@РОУТЕР 'apk add --allow-untrusted /tmp/$(basename "$OUTFILE")'"

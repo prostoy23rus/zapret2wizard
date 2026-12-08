@@ -134,7 +134,7 @@ function runLongHelper(args, timeoutSec) {
 			fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
 				var st = parseHelperJson(r) || {};
 				if (st.running) {
-					if (++polls > 130) { fail(new Error('таймаут фоновой проверки')); return; }
+					if (++polls > Math.max(130, Math.ceil(tmo / 2) + 20)) { fail(new Error('таймаут фоновой проверки')); return; }
 					setTimeout(poll, 2000);
 					return;
 				}
@@ -1818,19 +1818,25 @@ return view.extend({
 				return;
 			}
 			fs.exec(HELPER_BIN, ['read_hostlist', 'user']).then(function(res) {
-				var existing = [];
-				try { existing = (JSON.parse(res.stdout).domains) || []; } catch (e) {}
-				var merged = existing.slice();
+				var parsed = null;
+				try { parsed = JSON.parse(res.stdout); } catch (e) {}
+				if (!parsed || !parsed.success || !Array.isArray(parsed.domains)) {
+					throw new Error((parsed && parsed.error) || 'не удалось прочитать текущий список');
+				}
+				var merged = parsed.domains.slice();
 				toAdd.forEach(function(d) { if (merged.indexOf(d) === -1) merged.push(d); });
-				return fs.exec(HELPER_BIN, ['write_hostlist', 'user'].concat(merged));
+				var writeArgs = ['write_hostlist', 'user'];
+				if (parsed.revision) writeArgs.push('--revision', String(parsed.revision));
+				return fs.exec(HELPER_BIN, writeArgs.concat(merged));
 			}).then(function(res) {
-				var ok = false;
-				try { ok = !!JSON.parse(res.stdout).success; } catch (e) {}
-				var msg = ok ? ('Домены добавлены в «Общие сайты»: ' + toAdd.join(', ')) : 'Не удалось добавить домены';
+				var parsedWrite = null;
+				try { parsedWrite = JSON.parse(res.stdout); } catch (e) {}
+				var ok = !!(parsedWrite && parsedWrite.success);
+				var msg = ok ? ('Домены добавлены в «Общие сайты»: ' + toAdd.join(', ')) : ('Не удалось добавить домены' + (parsedWrite && parsedWrite.error ? ': ' + parsedWrite.error : ''));
 				if (ok && parsedInput.skipped > 0) msg += ' (пропущено мусора: ' + parsedInput.skipped + ')';
 				ui.addNotification(null, E('p', {}, msg), ok ? (parsedInput.skipped ? 'warning' : 'info') : 'error');
-			}).catch(function() {
-				ui.addNotification(null, E('p', {}, 'Не удалось добавить домены'), 'error');
+			}).catch(function(err) {
+				ui.addNotification(null, E('p', {}, 'Не удалось добавить домены: ' + (err && err.message ? err.message : 'ошибка чтения/записи')), 'error');
 			});
 		}
 
@@ -5143,12 +5149,15 @@ var lastScanPercent = 0;
 			out = out || {};
 			var lines = [];
 			var rolled = out.rolled_back === true;
-			var title = (out.success === false)
+			var isHelperErr = out.success === false && !rolled;
+			var title = isHelperErr
 				? 'Стратегия не применена'
 				: (rolled ? 'Стратегия не подтвердилась — возвращена прежняя конфигурация'
 				          : 'Стратегия записана, но трафик не подтверждён');
-			if (out.success === false) {
-				lines.push({ label: 'Ошибка helper', value: out.error || 'неизвестная ошибка' });
+			if (out.error) {
+				lines.push({ label: 'Ошибка helper', value: out.error });
+			} else if (isHelperErr) {
+				lines.push({ label: 'Ошибка helper', value: 'неизвестная ошибка' });
 			}
 			var cp = out.client_probe || {};
 			var video = cp.video || {};
@@ -5173,7 +5182,8 @@ var lastScanPercent = 0;
 			if (st) lines.push({ label: 'Причина остановки', value: String(st) });
 			if (rolled) lines.push({ label: 'Что сделано', value: 'Прежняя рабочая конфигурация восстановлена, служба перезапущена.' });
 			if (out.run_id) lines.unshift({ label: 'Run ID', value: String(out.run_id) });
-			if (!lines.length) lines.push({ label: 'Результат', value: 'Подробности: /tmp/bcw_apply_result.json и раздел «Диагностика».' });
+			if (!lines.length && out.message) lines.push({ label: 'Причина', value: String(out.message) });
+			if (!lines.length) lines.push({ label: 'Результат', value: 'Подробности: /tmp/blockcheckw_apply_result.json и раздел «Диагностика».' });
 			return { title: title, rolledBack: rolled, lines: lines };
 		}
 
@@ -5220,11 +5230,12 @@ var lastScanPercent = 0;
 				if (out.success && out.all_ok) {
 					ui.addNotification(null, E('p', {}, '✓ Стратегия применена и проверена, видео-хост доступен: ' + label), 'info');
 				} else {
-					var shortMsg = !out.success
-						? ('✗ Не удалось применить: ' + (out.error || 'ошибка'))
-						: (out.rolled_back ? '⚠ Стратегия не прошла проверку — прежняя конфигурация восстановлена. Открыл подробности.'
-						                    : '⚠ Стратегия записана, но трафик не подтвердился. Открыл подробности.');
-					ui.addNotification(null, E('p', {}, shortMsg), out.success ? 'warning' : 'danger');
+					var shortMsg = out.rolled_back
+						? '⚠ Стратегия не прошла проверку — прежняя конфигурация восстановлена. Открыл подробности.'
+						: (!out.success
+							? ('✗ Не удалось применить: ' + (out.error || 'ошибка'))
+							: '⚠ Стратегия записана, но трафик не подтвердился. Открыл подробности.');
+					ui.addNotification(null, E('p', {}, shortMsg), (out.success || out.rolled_back) ? 'warning' : 'danger');
 					showApplyFailureModal({ applyResult: out, label: label, retry: function() { applyStrategyFromCard(args, btn); } });
 				}
 				return getZapretInfo().catch(function() { return null; });
@@ -5771,7 +5782,7 @@ var lastScanPercent = 0;
 					updateVersionSummary(installedVer, nextVer),
 					E('div', { style: 'font-size: 13px; color: #e5e9f0; margin-top: 4px;' }, 'Изменения в доступной версии:'),
 					changelogNodes.length > 0 ? E('div', {}, changelogNodes) : null,
-					E('div', { style: 'font-size: 11px; color: #abb2bf; margin-top: 6px;' }, 'Репозиторий: ' + repoName + ' (ветка main)')
+					E('div', { style: 'font-size: 11px; color: #abb2bf; margin-top: 6px;' }, 'Репозиторий: ' + repoName + ' (GitHub Release)')
 				].filter(Boolean)),
 				E('div', { style: 'display: flex; flex-wrap: wrap; gap: 10px; align-items: center;' }, [
 					E('button', {
@@ -5905,7 +5916,7 @@ var lastScanPercent = 0;
 						E('p', { class: 'cbi-color-red', style: 'font-weight: bold; font-size: 14px;' }, '✗ Не удалось обновить компоненты:'),
 						E('pre', { class: 'bcw-code-box', style: 'color: #e06c75; margin: 10px 0;' }, parsed && parsed.error ? parsed.error : (res.stderr || res.stdout || 'Неизвестная ошибка')),
 						E('p', { style: 'font-size: 12px; color: #abb2bf; margin-top: 8px;' }, '💡 Вы также можете обновить службу вручную через терминал роутера командой:'),
-						E('code', { style: 'display: block; background: #1c2027; padding: 6px 10px; border-radius: 4px; color: #61afef; font-size: 12px; margin-top: 4px;' }, 'blockcheckw-helper update')
+						E('code', { style: 'display: block; background: #1c2027; padding: 6px 10px; border-radius: 4px; color: #61afef; font-size: 12px; margin-top: 4px;' }, 'blockcheckw-helper pkg_update')
 					], [
 						E('button', {
 							class: 'cbi-button cbi-button-neutral',

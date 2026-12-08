@@ -301,9 +301,9 @@ class Lifecycle(unittest.TestCase):
         cron = self.root / "etc/crontabs/root"
         preserved = ("* * * * * /usr/bin/blockcheckw-helper health_tick_extra\n"
                      "* * * * * /usr/bin/blockcheckw-helperx health_tick\n")
-        cron.write_text(cron.read_text() + "* * * * * /usr/bin/blockcheckw-helper bypass_sync\n" + preserved)
+        cron.write_text(cron.read_text() + "* * * * * /usr/bin/blockcheckw-helper bypass_sync\n40 4 * * * /usr/bin/blockcheckw-helper pkg_update --auto >/dev/null 2>&1 # bcw-autoupdate\n* * * * * /opt/zapret-manager-luci/backend.sh zm_watch >/dev/null 2>&1 # zm-rpcd-watch\n" + preserved)
         self.assert_ok(self.run_shell("bcw_lifecycle_cleanup; bcw_lifecycle_cleanup", shell=["busybox", "ash"]))
-        self.assertEqual(cron.read_text(), "* * * * * /vendor/watchdog\n* * * * * /other/task # watchdog\n" + preserved)
+        self.assertEqual(cron.read_text(), "* * * * * /vendor/watchdog\n* * * * * /other/task # watchdog\n* * * * * /opt/zapret-manager-luci/backend.sh zm_watch >/dev/null 2>&1 # zm-rpcd-watch\n" + preserved)
 
     def test_unknown_user_pins_and_preexisting_identical_not_adopted(self):
         journal = self.root / "etc/zapret2wizard/dns-owned"

@@ -29,6 +29,9 @@ class InstallerBootstrap(unittest.TestCase):
         self.assertIn('--root "$ROOT"', self.src)
         self.assertIn('--offline-root "$ROOT"', self.src)
         self.assertIn("--retry 3", self.src)
+        self.assertNotIn("wget -q --tries=3", self.src)
+        self.assertIn("wget -q -T 30", self.src)
+        self.assertIn("apk_run update", self.src)
 
     def test_release_ships_installer(self):
         wf = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")

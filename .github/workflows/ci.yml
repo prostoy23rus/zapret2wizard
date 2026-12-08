@@ -60,6 +60,7 @@ jobs:
                    openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/engine.sh \
                    openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lifecycle.sh \
                    openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/hostlist_io.sh \
+                   packaging/release-verify.sh packaging/build-apk.sh packaging/build-ipk.sh \
                    install.sh uninstall.sh; do
             printf '%s: ' "$f"
             busybox ash -n "$f" && echo OK
@@ -83,6 +84,10 @@ jobs:
           node tools/test_evidence_ui.js
           sh tools/test_timeout_dependency.sh
           busybox ash tools/test_timeout_dependency.sh
+          sh tools/test_apply_lock.sh
+          busybox ash tools/test_apply_lock.sh
+          sh tools/test_scan_reset_owned.sh
+          busybox ash tools/test_scan_reset_owned.sh
 
       # Disposable roots, stubbed router commands, and loopback HTTP only; no sudo.
       - name: Offline repair regressions
@@ -107,6 +112,7 @@ jobs:
           python3 tools/test_dead_clusters.py
           python3 tools/test_job_framework.py
           python3 tools/test_audit_fixes.py
+          python3 tools/test_apply_run_id.py
           node tools/test_dead_clusters_ui.js
           node tools/test_results_spoiler_ui.js
           node tools/test_lifecycle_ui.js

@@ -1225,7 +1225,7 @@ _scan_foreign_conflicts() {
     own=" $(our_engines | tr "\n" " ") "
     nft list tables 2>/dev/null | while read -r _ fam name; do
         case "$name" in
-            zapret2wizard|blockcheckw|bcw_quic|fw4|mangle|filter|nat) continue ;;
+            zapret2wizard|blockcheckw|bcw_quic|fw4|filter|nat) continue ;;
         esac
         nft list table "$fam" "$name" 2>/dev/null | grep -q 'queue' && echo "nft:$fam/$name"
     done
@@ -1241,8 +1241,14 @@ _scan_foreign_conflicts() {
 }
 scan_preflight() {
     cleanup_stale_scanner_engines
-    local miss="" hint="" code="" reply=1
-    [ "${1:-}" = "--no-reply" ] && reply=0
+    local miss="" hint="" code="" reply=1 allow_pause=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --no-reply) reply=0 ;;
+            --pause-others) allow_pause=1 ;;
+        esac
+        shift
+    done
     BCW_PREFLIGHT_CODE="" BCW_PREFLIGHT_JSON=""
     if [ -d /var/run/bcw_engine_repair.lock ]; then
         BCW_PREFLIGHT_CODE="repairing"
@@ -1262,8 +1268,10 @@ scan_preflight() {
     modprobe nft_queue 2>/dev/null || true
     [ -d /sys/module/nfnetlink_queue ] || { miss="$miss модуль nfnetlink_queue"; hint="$hint; opkg install kmod-nfnetlink-queue"; [ -n "$code" ] || code="modules"; }
     [ -d /sys/module/nft_queue ] || { miss="$miss модуль nft_queue"; hint="$hint; opkg install kmod-nft-queue"; [ -n "$code" ] || code="modules"; }
-    local foreign
-    foreign=$(_scan_foreign_conflicts 2>/dev/null | tr "\n" " " | sed 's/ *$//' )
+    local foreign=""
+    if [ "$allow_pause" != "1" ]; then
+        foreign=$(_scan_foreign_conflicts 2>/dev/null | tr "\n" " " | sed 's/ *$//' )
+    fi
     if [ -n "$foreign" ]; then
         code="conflict"
         miss="$miss сторонний DPI: $foreign"
@@ -1355,10 +1363,14 @@ cmd_start() {
 
     # Раньше сканер падал с общим «предполётная проверка не прошла»: проверяем
     # движок, модули и nftables сами и говорим, что именно поставить.
-    scan_preflight || return 1
+    if [ "$pause_others" = "1" ]; then
+        scan_preflight --pause-others || return 1
+    else
+        scan_preflight || return 1
+    fi
 
     # Clean up stale lock if no scanner is actually running
-    if ! pgrep -f blockcheckw >/dev/null 2>&1; then
+    if ! pgrep -x blockcheckw >/dev/null 2>&1; then
         rm -f /tmp/blockcheckw.lock 2>/dev/null || true
     fi
 
@@ -1437,6 +1449,7 @@ cmd_start() {
 
     # Run in background via child process detached from rpcd pipes
     (
+        exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-;
         local scan_service_was_running=0 scan_lock_owned=0 report_run=""
         report_run=$(bcw_report_run_create) || { write_status "error" 0 "Не удалось создать каталог отчётов"; exit 1; }
         _svc_running && scan_service_was_running=1
@@ -1545,12 +1558,19 @@ cmd_start() {
         fi
         if [ "$pause_others" = "1" ]; then
             : > /tmp/bcw_paused_services
-            for _svc in zeroblock sing-box mihomo xray openclash passwall forkop; do
+            for _svc in zeroblock sing-box mihomo xray openclash passwall forkop zapret zapret2; do
                 [ -x "/etc/init.d/$_svc" ] || continue
                 "/etc/init.d/$_svc" status 2>/dev/null | grep -qiE 'running|active' || continue
                 echo "[blockcheckw-helper] $_svc остановлена по запросу (--pause-others)" >> "$LOG_FILE"
                 "/etc/init.d/$_svc" stop >/dev/null 2>&1 && echo "$_svc" >> /tmp/bcw_paused_services
             done
+            local _rem_foreign
+            _rem_foreign=$(_scan_foreign_conflicts 2>/dev/null | tr "\n" " " | sed 's/ *$//')
+            if [ -n "$_rem_foreign" ]; then
+                write_status "error" 0 "После --pause-others остался сторонний DPI: $_rem_foreign"
+                echo "[blockcheckw-helper] scan aborted: remaining foreign conflicts: $_rem_foreign" >> "$LOG_FILE"
+                exit 1
+            fi
         fi
 
         # Flush DNS cache in case Fake-IP pool (198.18.x.x) was cached by dnsmasq
@@ -2255,7 +2275,10 @@ EOF
                     apply_ok="1"
                     break
                 fi
-                mem ban "$domain" "$cand" "применение не подтвердилось" >/dev/null 2>&1 || true
+                case "$apply_res" in
+                    *"veth unsupported"*|*"netns unsupported"*|*"probe busy"*|*"Применение стратегии уже выполняется"*|*"Найден сторонний DPI"*|*"Дождитесь завершения проверки движка"*) ;;
+                    *) mem ban "$domain" "$cand" "применение не подтвердилось" >/dev/null 2>&1 || true ;;
+                esac
             done < "$candidates"
             rm -f "$candidates"
 
@@ -2697,7 +2720,12 @@ cmd_start_bg() {
     # Быстрая синхронная проверка: UI сразу получает понятную причину.
     # Несовместимый/чужой nfqws2 (issue #6) — не тупик: запускаем штатное
     # восстановление движка и просим UI дождаться его и повторить подбор.
-    if ! scan_preflight --no-reply; then
+    local _bg_pause="" _bg_prev="" _bg_arg
+    for _bg_arg in "$@"; do
+        [ "$_bg_prev" = "--pause-others" ] && [ "$_bg_arg" = "1" ] && _bg_pause="--pause-others"
+        _bg_prev="$_bg_arg"
+    done
+    if ! scan_preflight --no-reply $_bg_pause; then
         case "$BCW_PREFLIGHT_CODE" in
             engine)
                 if [ -d /var/run/bcw_engine_repair.lock ]; then
@@ -2725,10 +2753,10 @@ cmd_start_bg() {
     done
     if command -v setsid >/dev/null 2>&1; then
         : > /tmp/bcw_scan_bg.log
-        setsid /bin/sh -c "exec /usr/bin/blockcheckw-helper start$quoted" </dev/null >>/tmp/bcw_scan_bg.log 2>&1 &
+        setsid /bin/sh -c "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec /usr/bin/blockcheckw-helper start$quoted" </dev/null >>/tmp/bcw_scan_bg.log 2>&1 &
     else
-        start-stop-daemon -S -b -x /bin/sh -- -c "/usr/bin/blockcheckw-helper start$quoted" >/dev/null 2>&1 \
-            || ( /bin/sh -c "/usr/bin/blockcheckw-helper start$quoted" >/dev/null 2>&1 & )
+        start-stop-daemon -S -b -x /bin/sh -- -c "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; /usr/bin/blockcheckw-helper start$quoted" >/dev/null 2>&1 \
+            || ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; /bin/sh -c "/usr/bin/blockcheckw-helper start$quoted" >/dev/null 2>&1 & )
     fi
     set +x
     echo "=== $(date +%H:%M:%S) start_bg end ===" >> /tmp/bcw_sb_trace.log
@@ -3063,7 +3091,7 @@ client_probe_output() {
     # Видео-CDN и объёмный гейт — обязательные части проверки YouTube:
     # страница открывается и при стратегии, которая не поднимает видеопоток
     # и не снимает побайтовый кап провайдера (issue #9).
-    local video_res='{"ok":true}' vol_res='{"ok":true,"skipped":"n/a"}'
+    local video_res='{}' vol_res='{"ok":true,"skipped":"n/a"}'
     if [ "$target" = "preset_youtube" ] || [ "$target" = "youtube" ]; then
         video_res=$(probe_youtube_video_host "$q" "$ip" 2>/dev/null || true)
         [ -n "$video_res" ] || video_res='{"ok":false,"video_error":"no video probe result"}'
@@ -3078,10 +3106,12 @@ local json = require("luci.jsonc")
 local out = json.parse(arg[1]) or {}
 local v = json.parse(arg[2]) or {}
 local vol = json.parse(arg[3]) or {}
-if out and v then
-    out.video = v
-    if v.ok ~= true then out.ok = false end
-    local volobj = v.volume or vol
+if out then
+    if v and next(v) ~= nil then
+        out.video = v
+        if v.ok ~= true then out.ok = false end
+    end
+    local volobj = (v and v.volume) or vol
     if volobj then
         out.volume = volobj
         if volobj.skipped == nil and volobj.ok ~= true then out.ok = false end
@@ -3769,15 +3799,26 @@ cmd_apply_impl() {
     local client_probe_res='{}'
     local _try
     if [ "$target" = "preset_youtubei" ] || [ "$target" = "youtubei" ] || [ "$target" = "ytapi" ]; then
-        # API reachability is explicit; unavailable client validation cannot accept a candidate.
+        # API reachability is explicit; fallback to output-queue probe when netns/veth is missing (issue #21).
         for _try in 1 2 3; do
-            client_probe_res=$(client_probe_netns "$target" --allow-4xx 2>/dev/null)
+            client_probe_res=$(client_probe_netns "$target" --allow-4xx 2>/dev/null || true)
             if echo "$client_probe_res" | grep -q '"ok":true'; then
                 curl_status=1
                 http_code=$(echo "$client_probe_res" | sed -n 's/.*"code":"\([0-9]*\)".*/\1/p')
                 [ -n "$http_code" ] || http_code=200
                 break
             fi
+            case "$client_probe_res" in
+                *"veth unsupported"*|*"netns unsupported"*|*"ip missing"*)
+                    client_probe_res=$(client_probe_output "$target" 2>/dev/null || true)
+                    if echo "$client_probe_res" | grep -q '"ok":true'; then
+                        curl_status=1
+                        http_code=$(echo "$client_probe_res" | sed -n 's/.*"code":"\([0-9]*\)".*/\1/p')
+                        [ -n "$http_code" ] || http_code=200
+                        break
+                    fi
+                    ;;
+            esac
             sleep 2
         done
         if [ "$curl_status" = "1" ]; then
@@ -3786,7 +3827,8 @@ cmd_apply_impl() {
             all_ok_val=false
             http_code="000"
         fi
-        multi_res='{"overall_status":"client-api","all_ok":'"$all_ok_val"'}'
+        multi_res=$(cmd_test "$target" "$test_url" 2>/dev/null | tail -n 1)
+        [ -n "$multi_res" ] || multi_res='{"overall_status":"client-api","all_ok":'"$all_ok_val"'}'
     else
         for _try in 1 2 3; do
             multi_res=$(cmd_test "$target" "$test_url" 2>/dev/null)
@@ -4387,7 +4429,7 @@ if out and v then
         out.overall_status = "degraded"
         out.message = "Канал открывается, но поток рвётся по объёму (" ..
             tostring(vol.bytes or 0) .. " из " .. tostring(vol.expected or 0) ..
-            " байт): это побайтовый кап провайдера. Против этого DPI стратегий нет —",
+            " байт): это побайтовый кап провайдера. Против этого DPI стратегий нет —" ..
             " помогает только смена пути/протокола или ожидание."
     elseif v.ok ~= true then
         out.all_ok = false
@@ -5542,7 +5584,15 @@ YTJSON
         if [ $(( _now - _prev )) -gt 600 ]; then
             echo "[blockcheckw-helper] YTApi: быстрые кандидаты не подошли — точечный подбор (scan)" >> "$LOG_FILE" 2>/dev/null || true
             echo "$_now" > "$deep_stamp" 2>/dev/null || true
-            timeout 420 /usr/bin/blockcheckw-helper start --target preset_youtubei --auto-apply 1 --workers 2 >>"$LOG_FILE" 2>&1 || true
+            if /usr/bin/blockcheckw-helper start --target preset_youtubei --auto-apply 1 --workers 2 >>"$LOG_FILE" 2>&1; then
+                local _yt_i=0 _yt_st=""
+                while [ "$_yt_i" -lt 28 ]; do
+                    sleep 15
+                    _yt_i=$((_yt_i + 1))
+                    _yt_st=$(grep -o '"status": *"[a-z]*"' "$STATUS_FILE" 2>/dev/null | head -n 1 | sed 's/.*"\([a-z]*\)"$/\1/')
+                    case "$_yt_st" in done|error) break ;; esac
+                done
+            fi
             if _ytapi_probe; then
                 local found
                 found=$(uci -q get zapret2wizard.YTApi.script 2>/dev/null)
@@ -6350,12 +6400,12 @@ cmd_catalog_fetch() {
 
     local url="https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/genomes/${asn}.json"
     local tmp="/tmp/bcw_catalog.json"
-    curl -fsSL -k -m 30 "$url" -o "$tmp" 2>/dev/null || wget -q -O "$tmp" "$url" 2>/dev/null || true
+    curl -fsSL --proto "=https" --tlsv1.2 --max-filesize 262144 -m 30 "$url" -o "$tmp" 2>/dev/null || true
 
     if [ ! -s "$tmp" ]; then
         local asns=""
         local idx="/tmp/bcw_catalog_index.json"
-        curl -fsSL -k -m 20 "https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/genomes/index.json" -o "$idx" 2>/dev/null || true
+        curl -fsSL --proto "=https" --tlsv1.2 --max-filesize 262144 -m 20 "https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/genomes/index.json" -o "$idx" 2>/dev/null || true
         if [ -s "$idx" ]; then
             asns=$(lua -e 'local j=require("luci.jsonc"); local f=io.open("/tmp/bcw_catalog_index.json","r"); if not f then return end; local ok,d=pcall(j.parse,f:read("*a")); f:close(); if not ok or not d or not d.providers then return end; local t={}; for k in pairs(d.providers) do t[#t+1]=k end; table.sort(t); print(table.concat(t, ","))' 2>/dev/null)
         fi
@@ -6523,8 +6573,12 @@ cmd_evolve_import() {
     fi
 
     case "$src" in
-        http://*|https://*)
-            curl -fsSL -k -m 30 "$src" -o "$tmp" 2>/dev/null || wget -q -O "$tmp" "$src" 2>/dev/null || true
+        https://*)
+            curl -fsSL --proto "=https" --tlsv1.2 --max-filesize 262144 -m 30 "$src" -o "$tmp" 2>/dev/null || true
+            ;;
+        http://*)
+            echo '{"ok":false,"error":"небезопасный http:// запрещён; используйте https:// или локальный файл"}'
+            return 1
             ;;
         *)
             cp -f "$src" "$tmp" 2>/dev/null || true
@@ -7903,7 +7957,17 @@ RELEASE_VERIFIER="/usr/share/zapret2wizard/release-verify.sh"
 RELEASE_PUB="/usr/share/zapret2wizard/release-public.pem"
 
 pkg_update_arch() {
-    sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1
+    local arch
+    arch=$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1)
+    [ -n "$arch" ] || return 1
+    case "$arch" in
+        *aarch64*) echo "aarch64_cortex-a53" ;;
+        arm_*|armv7*) echo "arm_cortex-a7" ;;
+        x86_64) echo "x86_64" ;;
+        mipsel*) echo "mipsel_24kc" ;;
+        *mips*) echo "mips_24kc" ;;
+        *) echo "$arch" ;;
+    esac
 }
 pkg_update_current() {
     sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /usr/share/blockcheckw/version.json 2>/dev/null | head -n1
@@ -7935,7 +7999,7 @@ pkg_update_try_feed() {
     mkdir -p /etc/apk/keys 2>/dev/null || return 1
     [ -f "$key" ] || cp -f "$RELEASE_PUB" "$key" 2>/dev/null || return 1
     if ! grep -qxF "$repo" /etc/apk/repositories 2>/dev/null; then
-        cp -f /etc/apk/repositories "/tmp/bcw_repositories.bak.$" 2>/dev/null || true
+        cp -f /etc/apk/repositories "/tmp/bcw_repositories.bak.$$" 2>/dev/null || true
         printf "%s\n" "$repo" >> /etc/apk/repositories || return 1
     fi
     echo "[pkg_update] apk update ($repo)" >>"$PKG_UPDATE_LOG"
@@ -7949,91 +8013,132 @@ pkg_update_try_feed() {
 pkg_update_install_file() {
     local file="$1" arch="$2"
     if command -v apk >/dev/null 2>&1; then
+        apk update >>"$PKG_UPDATE_LOG" 2>&1 || true
         apk add --allow-untrusted --force-non-repository --arch "$arch" "$file" >>"$PKG_UPDATE_LOG" 2>&1
     elif command -v opkg >/dev/null 2>&1; then
-        opkg install "$file" >>"$PKG_UPDATE_LOG" 2>&1
+        opkg update >>"$PKG_UPDATE_LOG" 2>&1 || true
+        opkg install --force-architecture "$file" >>"$PKG_UPDATE_LOG" 2>&1
     else
         return 1
     fi
 }
 
-pkg_update_try_release() {
-    local tmp tag api_tag ver asset manifest sig arch pkg_arch installed
-    tmp=$(mktemp -d /tmp/bcw-pkg.XXXXXX) || return 1
+pkg_update_try_release() (
+    local tmp tag api_tag ver asset dl_base arch installed
+    tmp=$(mktemp -d /tmp/bcw-pkg.XXXXXX) || exit 1
     trap 'rm -rf "$tmp"' EXIT INT TERM
-    arch=$(pkg_update_arch); [ -n "$arch" ] || return 1
+    arch=$(pkg_update_arch); [ -n "$arch" ] || exit 1
     installed=$(pkg_update_current)
     api_tag=$(curl -fsSL --proto "=https" --tlsv1.2 -m 20 --retry 3 --retry-delay 2 --retry-all-errors -A "zapret2wizard-updater" \
         "https://api.github.com/repos/prostoy23rus/zapret2wizard/releases/latest" 2>/dev/null \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-    pkg_update_http "$RELEASE_LATEST/RELEASE-MANIFEST" "$tmp/RELEASE-MANIFEST" || return 1
-    pkg_update_http "$RELEASE_LATEST/RELEASE-MANIFEST.sig" "$tmp/RELEASE-MANIFEST.sig" || return 1
+    dl_base="$RELEASE_LATEST"
+    [ -n "$api_tag" ] && dl_base="https://github.com/prostoy23rus/zapret2wizard/releases/download/$api_tag"
+    pkg_update_http "$dl_base/RELEASE-MANIFEST" "$tmp/RELEASE-MANIFEST" || exit 1
+    pkg_update_http "$dl_base/RELEASE-MANIFEST.sig" "$tmp/RELEASE-MANIFEST.sig" || exit 1
     tag="$api_tag"
     [ -n "$tag" ] || tag=$(sed -n "2s/^tag=//p" "$tmp/RELEASE-MANIFEST")
-    [ -n "$tag" ] || return 1
+    [ -n "$tag" ] || exit 1
     ver=${tag#v}
     if [ -n "$installed" ] && ! pkg_update_gt "$ver" "$installed"; then
         echo "already up to date: $installed" >>"$PKG_UPDATE_LOG"
-        return 2
+        exit 2
     fi
-    [ -f "$RELEASE_VERIFIER" ] && [ -f "$RELEASE_PUB" ] || return 1
+    [ -f "$RELEASE_VERIFIER" ] && [ -f "$RELEASE_PUB" ] || exit 1
     if command -v apk >/dev/null 2>&1; then
         asset=$(awk -F "\t" -v a="asset" -v suf="_${arch}.apk" '$1==a && $2 ~ /^zapret2wizard_/ && substr($2,length($2)-length(suf)+1)==suf {print $2}' "$tmp/RELEASE-MANIFEST" | head -n1)
     else
         asset=$(awk -F "\t" -v a="asset" -v suf="_${arch}.ipk" '$1==a && $2 ~ /^luci-app-blockcheckw_/ && substr($2,length($2)-length(suf)+1)==suf {print $2}' "$tmp/RELEASE-MANIFEST" | head -n1)
     fi
-    [ -n "$asset" ] || { echo "no matching package asset for $arch" >>"$PKG_UPDATE_LOG"; return 1; }
-    pkg_update_http "$RELEASE_LATEST/$asset" "$tmp/$asset" || return 1
-    sh "$RELEASE_VERIFIER" "$tmp/RELEASE-MANIFEST" "$tmp/RELEASE-MANIFEST.sig" "$RELEASE_PUB" "$tag" "$asset" "$tmp/$asset" >/dev/null 2>>"$PKG_UPDATE_LOG" || return 1
-    pkg_update_install_file "$tmp/$asset" "$arch" || return 1
-    return 0
-}
+    [ -n "$asset" ] || { echo "no matching package asset for $arch" >>"$PKG_UPDATE_LOG"; exit 1; }
+    dl_base="https://github.com/prostoy23rus/zapret2wizard/releases/download/$tag"
+    pkg_update_http "$dl_base/$asset" "$tmp/$asset" || exit 1
+    sh "$RELEASE_VERIFIER" "$tmp/RELEASE-MANIFEST" "$tmp/RELEASE-MANIFEST.sig" "$RELEASE_PUB" "$tag" "$asset" "$tmp/$asset" >/dev/null 2>>"$PKG_UPDATE_LOG" || exit 1
+    pkg_update_install_file "$tmp/$asset" "$arch" || exit 1
+    exit 0
+)
 
 pkg_update_latest_tag() {
     curl -fsSL --proto "=https" --tlsv1.2 --connect-timeout 6 -m 20 -A "zapret2wizard-updater" \
         "https://api.github.com/repos/prostoy23rus/zapret2wizard/releases/latest" 2>/dev/null \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1
 }
+pkg_update_busy() {
+    if scan_busy 2>/dev/null || [ -d /var/run/bcw_apply_runtime.lock ] || [ -d /var/run/bcw_policy.lock ] || [ -e /var/run/bcw_service.removing ]; then
+        return 0
+    fi
+    local ep
+    if [ -f /tmp/bcw_evolve.running ]; then
+        ep=$(cat /tmp/bcw_evolve.running 2>/dev/null || true)
+        [ -n "$ep" ] && kill -0 "$ep" 2>/dev/null && return 0
+    fi
+    return 1
+}
 cmd_pkg_update() {
-    local auto=0 cur new latest method="" rc=0
+    local auto=0 lock="/var/run/bcw_update.lock" lpid
     while [ "$#" -gt 0 ]; do
         case "$1" in --auto) auto=1; shift ;; *) shift ;; esac
     done
-    : > "$PKG_UPDATE_LOG" 2>/dev/null || true
     if [ "$auto" = 1 ]; then
         case "$(uci -q get zapret2wizard.main.auto_update 2>/dev/null || echo 1)" in
             0) printf '{"success":true,"skipped":true,"reason":"auto_update disabled"}\n'; return 0 ;;
         esac
     fi
-    cur=$(pkg_update_current)
-    latest=$(pkg_update_latest_tag)
-    # Release-путь первым: github assets не кэшируются так, как raw.githubusercontent.
-    if pkg_update_try_release; then
-        method="release"
-    else
-        rc=$?
-        if [ "$rc" = 2 ]; then
-            printf '{"success":true,"updated":false,"method":"release","version":"%s"}\n' "$(pkg_update_current)"
+    if pkg_update_busy; then
+        if [ "$auto" = 1 ]; then
+            printf '{"success":true,"skipped":true,"reason":"busy"}\n'
             return 0
         fi
-        if pkg_update_try_feed; then method="feed"; fi
+        printf '{"success":false,"error":"обновление отложено: выполняется подбор, применение или удаление службы"}\n'
+        return 1
     fi
-    new=$(pkg_update_current)
-    if [ -n "$new" ] && [ "$new" != "$cur" ]; then
-        printf '{"success":true,"updated":true,"method":"%s","previous":"%s","version":"%s"}\n' "$method" "$cur" "$new"
-        return 0
+    if ! mkdir "$lock" 2>/dev/null; then
+        lpid=$(cat "$lock/pid" 2>/dev/null || true)
+        if [ -n "$lpid" ] && kill -0 "$lpid" 2>/dev/null; then
+            if [ "$auto" = 1 ]; then
+                printf '{"success":true,"skipped":true,"reason":"update_in_progress"}\n'
+                return 0
+            fi
+            printf '{"success":false,"error":"обновление уже выполняется"}\n'
+            return 1
+        fi
+        rm -rf "$lock" 2>/dev/null || true
+        if ! mkdir "$lock" 2>/dev/null; then
+            printf '{"success":false,"error":"обновление уже выполняется"}\n'
+            return 1
+        fi
     fi
-    if [ -n "$latest" ] && { [ "v$new" = "$latest" ] || [ "$new" = "${latest#v}" ]; }; then
-        printf '{"success":true,"updated":false,"method":"%s","version":"%s"}\n' "${method:-check}" "$new"
-        return 0
-    fi
-    if [ "$method" != "" ]; then
-        printf '{"success":true,"updated":false,"method":"%s","version":"%s"}\n' "$method" "$new"
-        return 0
-    fi
-    printf '{"success":false,"method":"%s","error":"обновление не удалось","log":"%s"}\n' \
-        "${method:-none}" "$(tail -n 3 "$PKG_UPDATE_LOG" 2>/dev/null | tr '\n' ' ' | tr -d '"\\')"
-    return 1
+    printf '%s\n' "$$" > "$lock/pid" 2>/dev/null || true
+    (
+        trap 'rm -rf "$lock" 2>/dev/null || true' EXIT
+        trap 'exit 1' INT TERM HUP
+        local cur new method="" rc=0
+        : > "$PKG_UPDATE_LOG" 2>/dev/null || true
+        cur=$(pkg_update_current)
+        # Release-путь первым: github assets не кэшируются так, как raw.githubusercontent.
+        if pkg_update_try_release; then
+            method="release"
+        else
+            rc=$?
+            if [ "$rc" = 2 ]; then
+                printf '{"success":true,"updated":false,"method":"release","version":"%s"}\n' "$(pkg_update_current)"
+                exit 0
+            fi
+            if pkg_update_try_feed; then method="feed"; fi
+        fi
+        new=$(pkg_update_current)
+        if [ -n "$new" ] && [ "$new" != "$cur" ]; then
+            printf '{"success":true,"updated":true,"method":"%s","previous":"%s","version":"%s"}\n' "$method" "$cur" "$new"
+            exit 0
+        fi
+        if [ "$method" != "" ]; then
+            printf '{"success":true,"updated":false,"method":"%s","version":"%s"}\n' "$method" "$new"
+            exit 0
+        fi
+        printf '{"success":false,"method":"%s","error":"обновление не удалось","log":"%s"}\n' \
+            "${method:-none}" "$(tail -n 3 "$PKG_UPDATE_LOG" 2>/dev/null | tr '\n' ' ' | tr -d '"\\')"
+        exit 1
+    )
 }
 
 cmd_update() (
@@ -8598,6 +8703,7 @@ cmd_job_start() {
     : > "$dir/out"; : > "$dir/err"
     if command -v setsid >/dev/null 2>&1; then
         BCW_ACTIVE_JOB="$name" setsid /bin/sh -c '
+            exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-;
             dir="$1"; tmo="$2"; helper="$3"; shift 3
             echo $$ > "$dir/pid"
             trap "trap - TERM INT; kill -TERM 0 2>/dev/null; exit 143" TERM INT
@@ -8612,6 +8718,7 @@ cmd_job_start() {
         ' bcw "$dir" "$timeout" "$BCW_HELPER_BIN" "$@" </dev/null >/dev/null 2>&1 &
     else
         BCW_ACTIVE_JOB="$name" /bin/sh -c '
+            exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-;
             dir="$1"; tmo="$2"; helper="$3"; shift 3
             echo $$ > "$dir/pid"
             trap "trap - TERM INT; kill -TERM 0 2>/dev/null; exit 143" TERM INT
@@ -8619,7 +8726,7 @@ cmd_job_start() {
             rc=$?; printf "%s\n" "$rc" >"$dir/rc"; date +%s >"$dir/done" 2>/dev/null || : >"$dir/done"
         ' bcw "$dir" "$timeout" "$BCW_HELPER_BIN" "$@" </dev/null >/dev/null 2>&1 &
     fi
-    echo $! > "$dir/pid" 2>/dev/null || true
+    [ -f "$dir/pid" ] || echo $! > "$dir/pid" 2>/dev/null || true
     printf '{"started":true,"name":"%s"}\n' "$name"
 }
 
@@ -8628,16 +8735,24 @@ cmd_job_status() {
     while [ "$#" -gt 0 ]; do case "$1" in --name) name="$2"; shift 2 ;; *) shift ;; esac; done
     job_name_valid "$name" || { echo '{"running":false,"error":"invalid job name"}'; return 1; }
     local dir=$(job_dir_for "$name") running=false code=0 started=0 now duration=0
-    if job_is_running "$name"; then running=true; fi
+    if [ ! -d "$dir" ]; then
+        printf '{"name":"%s","exists":false,"running":false}\n' "$name"
+        return 0
+    fi
     if [ -f "$dir/started" ]; then started=$(cat "$dir/started" 2>/dev/null || echo 0); fi
     case "$started" in ""|*[!0-9]*) started=0 ;; esac
     now=$(date +%s)
+    if job_is_running "$name"; then
+        running=true
+    elif [ ! -f "$dir/done" ] && [ "$started" -gt 0 ] && [ $((now - started)) -le 5 ]; then
+        running=true
+    fi
     if [ "$running" = "false" ] && [ -f "$dir/rc" ]; then
         code=$(cat "$dir/rc" 2>/dev/null || echo 0)
         case "$code" in ""|*[!0-9]*) code=0 ;; esac
         duration=$((now - started))
     fi
-    local output=""
+    local output='""'
     if [ "$running" = "false" ] && [ -f "$dir/out" ]; then
         LUA_BIN=$(command -v lua 2>/dev/null || command -v lua5.4 2>/dev/null || true)
         output=$("$LUA_BIN" - "$dir/out" <<'LUA' 2>/dev/null
@@ -8682,7 +8797,7 @@ job_kill_env() {
     local name="$1" sig="$2" p pid cmd
     for p in /proc/[0-9]*; do
         pid=${p#/proc/}
-        [ "$pid" = "$" ] && continue
+        [ "$pid" = "$$" ] && continue
         [ -r "$p/environ" ] || continue
         tr "\000" "\n" < "$p/environ" 2>/dev/null | grep -qx "BCW_ACTIVE_JOB=$name" || continue
         cmd=$(tr "\000" " " < "$p/cmdline" 2>/dev/null || true)
@@ -9228,7 +9343,9 @@ _hl_mutate() (
 cmd_add_hostlist_domain() { _hl_mutate add "$@"; }
 cmd_remove_hostlist_domain() { _hl_mutate remove "$@"; }
 _hl_collect() {
-    local line token rc
+    local line token rc _had_f=0
+    case "$-" in *f*) _had_f=1 ;; esac
+    set -f
     while IFS= read -r line || [ -n "$line" ]; do
         # Комментарии: строка, начинающаяся с # (после пробелов).
         case "$(printf "%s" "$line" | sed "s/^[[:space:]]*//")" in
@@ -9237,18 +9354,19 @@ _hl_collect() {
         # Пробелы/табы внутри строки — разделители доменов, а не часть имени:
         # "web.telegram.org api.telegram.org" должно дать два домена, а не склейку.
         for token in $line; do
-            token=$(_hl_sanitize "$token") || return 1
+            token=$(_hl_sanitize "$token") || { [ "$_had_f" = 1 ] || set +f; return 1; }
             [ -n "$token" ] || continue
             case "$token" in "#"*) continue ;; esac
             if ! _hl_valid "$token"; then skipped=$((skipped + 1)); continue; fi
             rc=0
             grep -qxF -e "$token" "$tmp" || rc=$?
-            [ "$rc" -le 1 ] || return 1
+            [ "$rc" -le 1 ] || { [ "$_had_f" = 1 ] || set +f; return 1; }
             [ "$rc" = 0 ] && continue
-            printf '%s\n' "$token" >> "$tmp" || return 1
+            printf '%s\n' "$token" >> "$tmp" || { [ "$_had_f" = 1 ] || set +f; return 1; }
             written=$((written + 1))
         done
     done
+    [ "$_had_f" = 1 ] || set +f
 }
 cmd_write_hostlist() (
     local target="${1:-user}" file lock count revision expected="" no_restart=0 src_file="" domains="" empty=0
@@ -9455,10 +9573,19 @@ canary_alive() {
 }
 
 canary_stop_silent() {
+    local cpid pgid
     touch /tmp/bcw_canary.stop 2>/dev/null
-    if canary_alive; then kill "$(cat "$CANARY_PIDF" 2>/dev/null)" 2>/dev/null; fi
+    cpid=$(cat "$CANARY_PIDF" 2>/dev/null || true)
+    if [ -n "$cpid" ] && kill -0 "$cpid" 2>/dev/null; then
+        pgid=$(awk '{print $5}' "/proc/$cpid/stat" 2>/dev/null || true)
+        [ -n "$pgid" ] && kill -TERM -"$pgid" 2>/dev/null || true
+        job_signal_tree "$cpid" TERM 2>/dev/null || kill "$cpid" 2>/dev/null || true
+    fi
     sleep 1
-    if canary_alive; then kill -9 "$(cat "$CANARY_PIDF" 2>/dev/null)" 2>/dev/null; fi
+    if [ -n "$cpid" ] && kill -0 "$cpid" 2>/dev/null; then
+        [ -n "$pgid" ] && kill -KILL -"$pgid" 2>/dev/null || true
+        job_signal_tree "$cpid" KILL 2>/dev/null || kill -9 "$cpid" 2>/dev/null || true
+    fi
     rm -f "$CANARY_PIDF"
 }
 
@@ -9478,7 +9605,11 @@ cmd_canary_start_locked() {
 
     canary_stop_silent
     rm -f /tmp/bcw_canary.stop
-    /bin/sh -c "/usr/bin/blockcheckw-helper canary_run '$domain' '$interval' > /tmp/bcw_canary_run.log 2>&1 &"
+    if command -v setsid >/dev/null 2>&1; then
+        setsid /bin/sh -c "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec /usr/bin/blockcheckw-helper canary_run '$domain' '$interval'" </dev/null >/tmp/bcw_canary_run.log 2>&1 &
+    else
+        /bin/sh -c "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; /usr/bin/blockcheckw-helper canary_run '$domain' '$interval'" </dev/null >/tmp/bcw_canary_run.log 2>&1 &
+    fi
     sleep 1
     if canary_alive; then
         printf '{"ok":true,"started":true,"domain":"%s","interval":%s}\n' "$domain" "$interval"

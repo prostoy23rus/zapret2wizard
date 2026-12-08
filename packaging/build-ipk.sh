@@ -27,6 +27,9 @@ chmod 755 "$DATA/usr/bin/blockcheckw-helper" "$DATA/usr/bin/circular-builder.lua
 [ -f "$DATA/etc/hotplug.d/firewall/90-zapret2wizard-bypass" ] && chmod 755 "$DATA/etc/hotplug.d/firewall/90-zapret2wizard-bypass"
 [ -f "$DATA/usr/bin/blockcheckw" ] && chmod 755 "$DATA/usr/bin/blockcheckw"
 chmod 644 "$DATA/www/luci-static/resources/view/blockcheckw/main.js"
+cp -f "$REPO/packaging/release-verify.sh" "$DATA/usr/share/zapret2wizard/release-verify.sh"
+cp -f "$REPO/release-keys/zapret2wizard-apk.pem" "$DATA/usr/share/zapret2wizard/release-public.pem"
+chmod 644 "$DATA/usr/share/zapret2wizard/release-verify.sh" "$DATA/usr/share/zapret2wizard/release-public.pem"
 
 mkdir -p "$DATA/opt/zapret2/nfq2"
 ln -sf /usr/bin/nfqws2 "$DATA/opt/zapret2/nfq2/nfqws2"

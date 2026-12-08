@@ -11,12 +11,15 @@ for (const marker of ['Подобрать стратегию для этих с�
 			out = out || {};
 			var lines = [];
 			var rolled = out.rolled_back === true;
-			var title = (out.success === false)
+			var isHelperErr = out.success === false && !rolled;
+			var title = isHelperErr
 				? 'Стратегия не применена'
 				: (rolled ? 'Стратегия не подтвердилась — возвращена прежняя конфигурация'
 				          : 'Стратегия записана, но трафик не подтверждён');
-			if (out.success === false) {
-				lines.push({ label: 'Ошибка helper', value: out.error || 'неизвестная ошибка' });
+			if (out.error) {
+				lines.push({ label: 'Ошибка helper', value: out.error });
+			} else if (isHelperErr) {
+				lines.push({ label: 'Ошибка helper', value: 'неизвестная ошибка' });
 			}
 			var cp = out.client_probe || {};
 			var video = cp.video || {};
@@ -40,7 +43,9 @@ for (const marker of ['Подобрать стратегию для этих с�
 			var st = out.stall_reason || video.stall_reason || '';
 			if (st) lines.push({ label: 'Причина остановки', value: String(st) });
 			if (rolled) lines.push({ label: 'Что сделано', value: 'Прежняя рабочая конфигурация восстановлена, служба перезапущена.' });
-			if (!lines.length) lines.push({ label: 'Результат', value: 'Подробности: /tmp/bcw_apply_result.json и раздел «Диагностика».' });
+			if (out.run_id) lines.unshift({ label: 'Run ID', value: String(out.run_id) });
+			if (!lines.length && out.message) lines.push({ label: 'Причина', value: String(out.message) });
+			if (!lines.length) lines.push({ label: 'Результат', value: 'Подробности: /tmp/blockcheckw_apply_result.json и раздел «Диагностика».' });
 			return { title: title, rolledBack: rolled, lines: lines };
 		}
 
@@ -57,5 +62,10 @@ if (!/не применена/.test(s2.title)) { console.log('FAIL: error title'
 if (!s2.lines.some(function(l) { return l.label === 'Ошибка helper' && l.value === 'helper exploded'; })) { console.log('FAIL: no helper error line'); process.exit(1); }
 
 var s3 = applyFailureSummary({ success: true });
-if (!/записана/.test(s3.title) || s3.lines.length !== 1 || !/bcw_apply_result/.test(s3.lines[0].value)) { console.log('FAIL: fallback summary', JSON.stringify(s3)); process.exit(1); }
+if (!/записана/.test(s3.title) || s3.lines.length !== 1 || !/blockcheckw_apply_result/.test(s3.lines[0].value)) { console.log('FAIL: fallback summary', JSON.stringify(s3)); process.exit(1); }
+
+var s4 = applyFailureSummary({ success: false, rolled_back: true, message: 'Стратегия не подтвердила трафик — прежняя конфигурация восстановлена' });
+if (!/не подтвердилась/.test(s4.title) || !s4.rolledBack) { console.log('FAIL: real rollback title', s4.title); process.exit(1); }
+if (s4.lines.some(function(l) { return l.label === 'Ошибка helper'; })) { console.log('FAIL: spurious helper error on rollback', JSON.stringify(s4.lines)); process.exit(1); }
+
 console.log('OK: apply failure summary + hostlist CTA markers');

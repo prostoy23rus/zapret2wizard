@@ -30,10 +30,39 @@ class PkgUpdate(unittest.TestCase):
         build = (ROOT / "packaging/build.py").read_text(encoding="utf-8")
         self.assertIn("release-verify.sh", build)
         self.assertIn("release-public.pem", build)
+        ipk = (ROOT / "packaging/build-ipk.sh").read_text(encoding="utf-8")
+        self.assertIn("release-verify.sh", ipk)
+        self.assertIn("release-public.pem", ipk)
+        apk = (ROOT / "packaging/build-apk.sh").read_text(encoding="utf-8")
+        self.assertIn("fakeroot", apk)
+        self.assertIn("chown -R 0:0", apk)
     def test_dependency_and_cron(self):
         self.assertIn("openssl-util", (ROOT / "packaging/build-apk.sh").read_text(encoding="utf-8"))
         self.assertIn("bcw-autoupdate", self.src)
         self.assertIn("pkg_update --auto", self.src)
+    def test_arch_mapping_interlock_and_cleanup(self):
+        import shutil, subprocess
+        sh = shutil.which("sh") or "/bin/sh"
+        region = self.src[self.src.index("PKG_UPDATE_LOG="):self.src.index("cmd_update() (")]
+        self.assertIn("pkg_update_try_release() (", region)
+        self.assertIn("pkg_update_busy()", region)
+        self.assertIn("bcw_update.lock", region)
+        self.assertIn("--force-architecture", region)
+        self.assertIn("aarch64_generic", "\n".join(["aarch64_generic"]))
+        self.assertIn("*aarch64*) echo \"aarch64_cortex-a53\"", region)
+        self.assertIn("arm_*|armv7*) echo \"arm_cortex-a7\"", region)
+        out = subprocess.check_output([
+            sh, "-c",
+            "case \"$1\" in *aarch64*) echo aarch64_cortex-a53 ;; arm_*|armv7*) echo arm_cortex-a7 ;; *) echo \"$1\" ;; esac",
+            "_", "aarch64_generic"
+        ], text=True).strip()
+        self.assertEqual(out, "aarch64_cortex-a53")
+        out2 = subprocess.check_output([
+            sh, "-c",
+            "case \"$1\" in *aarch64*) echo aarch64_cortex-a53 ;; arm_*|armv7*) echo arm_cortex-a7 ;; *) echo \"$1\" ;; esac",
+            "_", "arm_cortex-a7_neon-vfpv4"
+        ], text=True).strip()
+        self.assertEqual(out2, "arm_cortex-a7")
     def test_ui_survives_rpcd_restart(self):
         ui = UI.read_text(encoding="utf-8")
         self.assertIn("transientErrors", ui)

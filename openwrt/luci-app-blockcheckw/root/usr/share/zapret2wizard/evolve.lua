@@ -41,7 +41,7 @@ local function genomes_lock(path)
         local claimed = os.execute("sh -c 'set -C; echo " .. self_pid() .. " > " .. shellq(lock .. "/pid") .. " 2>/dev/null'")
         if claimed then return end
         local rf = io.open(lock .. "/pid", "r")
-        local owner = rf and rf:read("*a") or ""
+        local owner = (rf and rf:read("*a") or ""):match("^(%d+)") or ""
         if rf then rf:close() end
         -- чужой владелец: ждём или крадём мёртвый лок
         local alive = false
@@ -755,19 +755,34 @@ local function mode_status()
     if #hist > 0 then last_run = hist[#hist].ts end
 
     -- Время читаем из реальной cron-записи bcw-evolve; fallback 06:10.
+    local nightly_enabled = true
+    local ce = io.popen("uci -q get zapret2wizard.main.cron_evolve 2>/dev/null")
+    if ce then
+        local cv = ce:read("*l")
+        ce:close()
+        if cv and cv:match("^%s*0%s*$") then nightly_enabled = false end
+    end
     local lt = os.date("*t")
     local nh, nm = 6, 10
+    local has_cron = false
     local cp = io.popen("grep 'bcw-evolve' /etc/crontabs/root 2>/dev/null")
     if cp then
         local cl = cp:read("*l")
         cp:close()
         if cl then
             local mm, hh = cl:match("^(%d+)%s+(%d+)")
-            if mm and hh then nm = tonumber(mm); nh = tonumber(hh) end
+            if mm and hh then nm = tonumber(mm); nh = tonumber(hh); has_cron = true end
         end
     end
-    local next_run = os.time({ year = lt.year, month = lt.month, day = lt.day, hour = nh, min = nm, sec = 0 })
-    if next_run <= now_ts() then next_run = next_run + 86400 end
+    local next_run = 0
+    if nightly_enabled and (has_cron or nightly_enabled) then
+        if has_cron then
+            next_run = os.time({ year = lt.year, month = lt.month, day = lt.day, hour = nh, min = nm, sec = 0 })
+            if next_run <= now_ts() then next_run = next_run + 86400 end
+        else
+            next_run = 0
+        end
+    end
 
     print(json.stringify({
         provider = provider,
@@ -778,6 +793,7 @@ local function mode_status()
         progress_total = running and prog_total or nil,
         last_run = last_run,
         next_run = next_run,
+        nightly_enabled = nightly_enabled and has_cron,
         total_genomes = #top,
         history = hist_n,
         top = top_n,
@@ -822,6 +838,30 @@ local function mode_export()
     }))
 end
 
+local function is_safe_nfqws_args(s)
+    if type(s) ~= "string" then return false end
+    local trimmed = s:gsub("^%s+", ""):gsub("%s+$", "")
+    if #trimmed <= 10 or #trimmed > 1024 then return false end
+    if trimmed:find("[\r\n%z;|&$<>(){}\\`\"']") then return false end
+    local lower = trimmed:lower()
+    for _, forbidden in ipairs({ "--lua-init", "--hostlist", "--ipset", "--pidfile", "--user", "--uid" }) do
+        if lower:find(forbidden, 1, true) then return false end
+    end
+    local has_desync = false
+    for tok in trimmed:gmatch("%S+") do
+        if tok:match("^%-%-payload=[A-Za-z0-9_,%-]+$") then
+            -- ok
+        elseif tok:match("^%-%-out%-range=[A-Za-z0-9_,%-%+:=<>]+$") or tok:match("^%-%-in%-range=[A-Za-z0-9_,%-%+:=<>x]+$") then
+            -- ok
+        elseif tok:match("^%-%-lua%-desync=[A-Za-z0-9_,%.:%-%+=]+$") then
+            has_desync = true
+        else
+            return false
+        end
+    end
+    return has_desync
+end
+
 local function mode_import()
     local genomes_path = arg[2]
     local provider = arg[3] or "default"
@@ -847,10 +887,10 @@ local function mode_import()
     db.providers[provider] = prov
     prov.genomes = prov.genomes or {}
 
-    local imported, updated = 0, 0
+    local imported, updated, rejected = 0, 0, 0
     for _, g in ipairs(list) do
         local args = g.args
-        if type(args) == "string" and #args > 10 then
+        if type(args) == "string" and is_safe_nfqws_args(args) then
             local id = hash(args)
             local cur = prov.genomes[id]
             if cur then
@@ -871,6 +911,8 @@ local function mode_import()
                 }
                 imported = imported + 1
             end
+        elseif type(args) == "string" then
+            rejected = rejected + 1
         end
     end
 
@@ -878,7 +920,7 @@ local function mode_import()
     genomes_unlock(genomes_path)
     local total = 0
     for _ in pairs(prov.genomes) do total = total + 1 end
-    print(json.stringify({ ok = true, imported = imported, updated = updated, total = total }))
+    print(json.stringify({ ok = true, imported = imported, updated = updated, rejected = rejected, total = total }))
 end
 
 -- ASN из строки провайдера ("AS25490 OJSC ..." -> "AS25490")
