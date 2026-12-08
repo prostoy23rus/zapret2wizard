@@ -153,6 +153,11 @@ def main():
                     st = target.lstat()
                     if st.st_uid != 0 or st.st_gid != 0:
                         raise SystemExit("non-root owner (%s:%s) on installed file: %s" % (st.st_uid, st.st_gid, rel))
+            if strict:
+                for lua_rel in ("usr/bin/lua", "usr/lib/lua/luci/jsonc.so",
+                                "usr/lib/lua/nixio.so", "usr/lib/lua/uci.so"):
+                    if not (root / lua_rel).exists():
+                        raise SystemExit("missing Lua runtime file: " + lua_rel)
             print("installed version OK: " + got)
             return got
 

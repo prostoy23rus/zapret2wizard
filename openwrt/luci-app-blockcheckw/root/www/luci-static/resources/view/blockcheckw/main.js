@@ -5387,7 +5387,12 @@ var lastScanPercent = 0;
 				var parsed = null;
 				try { parsed = JSON.parse(res.stdout); } catch(e) {}
 				if (!parsed) {
-					ui.addNotification(null, E('p', {}, 'Не удалось проанализировать ответ проверки.'), 'danger');
+					var rawHint = String(res.stdout || '').trim();
+					ui.addNotification(null, E('p', {}, rawHint ? 'Не удалось проанализировать ответ проверки.' : 'Не удалось проанализировать ответ проверки (пустой ответ helper — проверьте Диагностику).'), 'danger');
+					return;
+				}
+				if (parsed.error || parsed.overall_status === 'error') {
+					ui.addNotification(null, E('p', {}, 'Ошибка проверки: ' + (parsed.error || 'неизвестная ошибка')), 'danger');
 					return;
 				}
 

@@ -40,7 +40,7 @@ SIZE=$(du -sk "$DATA" | cut -f1)
 cat > "$CTRL/control" <<EOF
 Package: luci-app-blockcheckw
 Version: ${VERSION}-1
-Depends: libc, luci-base, nftables, curl, coreutils-timeout, openssl-util, ca-bundle, kmod-nfnetlink-queue, kmod-nft-queue
+Depends: libc, luci-base, nftables, curl, coreutils-timeout, openssl-util, ca-bundle, kmod-nfnetlink-queue, kmod-nft-queue, lua, luci-lib-jsonc, luci-lib-nixio, libuci-lua
 Section: luci
 Priority: optional
 Architecture: ${ARCH}

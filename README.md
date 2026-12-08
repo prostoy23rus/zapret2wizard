@@ -3,7 +3,7 @@
 **Простой обход блокировок YouTube, Discord, Twitch, X и Instagram на роутере OpenWrt.**
 Приложение работает на самом роутере, поэтому VPN и программы на телефонах, ноутбуках и телевизорах не нужны.
 
-[![Version](https://img.shields.io/badge/version-0.48.10-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.48.11-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -209,7 +209,7 @@ blockcheckw-helper pkg_update    # обновление подписанным �
 
 ## Что проверено
 
-### Версия 0.48.10
+### Версия 0.48.11
 
 - **Routerich AX3000 / OpenWrt 25.12.6** (`Ростелеком AS12389`): служба `nfqws2` (6 сервисов + Discord Voice), QUIC, автоподбор и перезапуск, `test preset_youtube`, `test builtin`, `genome_apply` с проверкой и откатом, Browser E2E в LuCI без ошибок JS/ubus.
 - **Установка с нуля** проверена на чистом OpenWrt 25.12.6 x86_64 (`v0.48.4`): опубликованный `install.sh` проверил подпись, поставил пакет и зависимости, helper и движок на месте (в релизах ≥ `0.48.6` включены retry загрузок и правки инсталлятора).

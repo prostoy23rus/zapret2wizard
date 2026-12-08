@@ -301,7 +301,7 @@ def main():
     control = (
         f"Package: {PKG_NAME}\n"
         f"Version: {version}-1\n"
-        f"Depends: libc, luci-base, nftables, curl, coreutils-timeout, openssl-util, ca-bundle, kmod-nfnetlink-queue, kmod-nft-queue\n"
+        f"Depends: libc, luci-base, nftables, curl, coreutils-timeout, openssl-util, ca-bundle, kmod-nfnetlink-queue, kmod-nft-queue, lua, luci-lib-jsonc, luci-lib-nixio, libuci-lua\n"
         f"Section: luci\n"
         f"Priority: optional\n"
         f"Architecture: {args.arch}\n"

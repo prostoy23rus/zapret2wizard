@@ -99,7 +99,7 @@ run_mkpkg() {
         --info "origin:$PKGNAME" \
         --info "maintainer:prostoy23rus" \
         --info "url:https://github.com/prostoy23rus/zapret2wizard" \
-        --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue" \
+        --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue lua luci-lib-jsonc luci-lib-nixio libuci-lua" \
         --script "post-install:$WORK/post-install" \
         --script "post-upgrade:$WORK/post-install" \
         --script "pre-deinstall:$WORK/pre-deinstall" \
@@ -125,7 +125,7 @@ else
             --info "origin:$pkgname" \
             --info "maintainer:prostoy23rus" \
             --info "url:https://github.com/prostoy23rus/zapret2wizard" \
-            --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue" \
+            --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue lua luci-lib-jsonc luci-lib-nixio libuci-lua" \
             --script "post-install:$post" \
             --script "post-upgrade:$post" \
             --script "pre-deinstall:$pre" \

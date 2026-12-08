@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.48.11] (2026-12-08)
+
+### fix(deps,helper,ui): добавлен Lua-рантайм в зависимости APK/IPK/SDK и явная диагностика
+
+- В `packaging/dependencies.json`, `build-apk.sh`, `build-ipk.sh`, `build.py` и `Makefile` добавлены обязательные зависимости `lua`, `luci-lib-jsonc`, `luci-lib-nixio`, `libuci-lua` (~301 КБ суммарно), без которых на чистом OpenWrt 24.10/25.12 падали `test`, подбор, эволюция и часть `info`.
+- В `blockcheckw-helper` (`cmd_test_impl`, `cmd_doctor`, `cmd_selftest`) и `main.js` добавлена явная ошибка/диагностика при отсутствии `lua` или модулей `luci.jsonc`/`nixio`/`uci`.
+- В `tools/e2e_clean_install.py` добавлена строгая проверка наличия установленных файлов Lua-рантайма.
+
+
 ## [0.48.10] (2026-12-08)
 
 ### fix(install): обход 4 КБ ограничения заголовков uclient-fetch на OpenWrt

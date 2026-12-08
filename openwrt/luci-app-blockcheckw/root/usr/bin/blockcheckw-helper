@@ -4039,6 +4039,12 @@ cmd_delete_strategy() {
 cmd_test_impl() {
     local target_or_url="${1:-preset_youtube}"
     local custom_url="$2"
+    if ! command -v lua >/dev/null 2>&1 || ! lua -e 'require("luci.jsonc")' >/dev/null 2>&1; then
+        local pkg_cmd="opkg update && opkg install"
+        command -v apk >/dev/null 2>&1 && pkg_cmd="apk update && apk add"
+        printf '{"success":false,"accessible":false,"all_ok":false,"overall_status":"error","error":"Отсутствует Lua-рантайм (lua, luci-lib-jsonc, luci-lib-nixio, libuci-lua). Выполните: %s lua luci-lib-jsonc luci-lib-nixio libuci-lua"}\n' "$pkg_cmd"
+        return 1
+    fi
 
     lua - "$target_or_url" "$custom_url" "$PRESETS_FILE" << 'EOF'
 local json = require("luci.jsonc")
@@ -5741,14 +5747,19 @@ DOCTORJSON
     fi
 
     if command -v nft >/dev/null 2>&1; then add_check "nftables" 1 "$(command -v nft)" ""; else add_check "nftables" 0 "nft не найден" "Установите nftables (пакет nftables)"; fi
+    local kmod_add="opkg install"
+    command -v apk >/dev/null 2>&1 && kmod_add="apk add"
+    if command -v lua >/dev/null 2>&1 && lua -e 'require("luci.jsonc"); require("nixio"); require("uci")' >/dev/null 2>&1; then
+        add_check "Lua-рантайм" 1 "$(command -v lua) (luci.jsonc, nixio, uci)" ""
+    else
+        add_check "Lua-рантайм" 0 "отсутствует lua или модули luci.jsonc/nixio/uci" "$kmod_add lua luci-lib-jsonc luci-lib-nixio libuci-lua"
+    fi
 
     # Без nfnetlink_queue nfqws2 падает с "nfq_unbind_pf(AF_INET): Invalid argument",
     # а без nft_queue нельзя добавить правило queue. На чистых роутерах этих
     # kmod-пакетов часто нет — проверяем и подсказываем, что доустановить.
     modprobe nfnetlink_queue >/dev/null 2>&1 || true
     modprobe nft_queue >/dev/null 2>&1 || true
-    local kmod_add="opkg install"
-    command -v apk >/dev/null 2>&1 && kmod_add="apk add"
     if [ -e /proc/net/netfilter/nfnetlink_queue ]; then
         add_check "модуль nfnetlink_queue" 1 "загружен" ""
     else
@@ -6123,6 +6134,11 @@ cmd_selftest() {
     echo "движки nfqws2:     $engines"
     echo "nft-таблица:       $(nft list tables 2>/dev/null | grep -c 'inet zapret2wizard')"
     echo "стратегий:         $(uci show zapret2wizard 2>/dev/null | grep -c '=strategy')"
+    local lua_rt_state="ОТСУТСТВУЕТ (нужны: lua luci-lib-jsonc luci-lib-nixio libuci-lua)"
+    if command -v lua >/dev/null 2>&1 && lua -e 'require("luci.jsonc"); require("nixio"); require("uci")' >/dev/null 2>&1; then
+        lua_rt_state="ok"
+    fi
+    echo "lua-рантайм:       $lua_rt_state"
     echo "lua-модулей:       $(ls /usr/share/zapret2wizard/lua/*.lua 2>/dev/null | wc -l)"
     echo "fake-блобов:       $(ls /usr/share/zapret2wizard/fake/*.bin 2>/dev/null | wc -l)"
     echo "доменов в списках: $(cat /etc/zapret2wizard/ipset/zapret_hosts_*.txt 2>/dev/null | grep -vc '^#')"
