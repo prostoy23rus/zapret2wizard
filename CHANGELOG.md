@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.48.10] (2026-12-08)
+
+### fix(install): обход 4 КБ ограничения заголовков uclient-fetch на OpenWrt
+
+- В `install.sh` на чистом роутере (`[ -z "$ROOT" ]`) кроме `openssl-util` автоматически доустанавливаются `curl ca-bundle`, чтобы загрузки `RELEASE-MANIFEST` и `.apk`/`.ipk` не упирались в буфер заголовков 4096 байт встроенного `uclient-fetch` из-за длинного `Content-Security-Policy` ответа `github.com`.
+- В `README.md` и Usage-шапке `install.sh` однокомандная установка переведена на `https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/install.sh`.
+
+
 ## [0.48.9] (2026-12-08)
 
 ### fix(ci,e2e): исправление прогона CI и публикации APK/IPK feed

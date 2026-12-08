@@ -3,7 +3,7 @@
 #
 # Usage:
 #   wget -O /tmp/zapret2wizard-install.sh \
-#     https://github.com/prostoy23rus/zapret2wizard/releases/latest/download/install.sh
+#     https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/install.sh
 #   sh /tmp/zapret2wizard-install.sh
 #
 # Скрипт сам: определяет архитектуру и менеджер пакетов, скачивает
@@ -109,23 +109,31 @@ fetch() {
 }
 
 install_verifier_dependency() {
+    local need_openssl=0 need_curl=0
     if [ -n "$ROOT" ]; then
-        [ -x "$ROOT/usr/bin/openssl" ] && return 0
+        [ -x "$ROOT/usr/bin/openssl" ] || need_openssl=1
     else
-        command -v openssl >/dev/null 2>&1 && return 0
+        command -v openssl >/dev/null 2>&1 || need_openssl=1
+        command -v curl >/dev/null 2>&1 || need_curl=1
     fi
-    info "Устанавливаю openssl-util (нужен для проверки подписи)..."
+    [ "$need_openssl" = 0 ] && [ "$need_curl" = 0 ] && return 0
+
+    local pkgs=""
+    [ "$need_openssl" = 1 ] && pkgs="$pkgs openssl-util"
+    [ "$need_curl" = 1 ] && pkgs="$pkgs curl ca-bundle"
+    info "Устанавливаю зависимости установщика:$pkgs..."
     if [ "$MG" = apk ]; then
         apk_run update >/dev/null 2>&1 || true
-        apk_run add openssl-util >/dev/null 2>&1 || true
+        apk_run add $pkgs >/dev/null 2>&1 || true
     else
         opkg_run update >/dev/null 2>&1 || true
-        opkg_run install openssl-util >/dev/null 2>&1 || true
+        opkg_run install $pkgs >/dev/null 2>&1 || true
     fi
     if [ -n "$ROOT" ]; then
         [ -x "$ROOT/usr/bin/openssl" ] || die "не удалось установить openssl-util из официального репозитория"
     else
         command -v openssl >/dev/null 2>&1 || die "не удалось установить openssl-util из официального репозитория"
+        command -v curl >/dev/null 2>&1 || warn "не удалось установить curl; встроенный uclient-fetch (wget) может падать по таймауту из-за длинного заголовка CSP на github.com (>4 КБ)"
     fi
 }
 

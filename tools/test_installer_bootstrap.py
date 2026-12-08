@@ -32,6 +32,9 @@ class InstallerBootstrap(unittest.TestCase):
         self.assertNotIn("wget -q --tries=3", self.src)
         self.assertIn("wget -q -T 30", self.src)
         self.assertIn("apk_run update", self.src)
+        self.assertIn("command -v curl", self.src)
+        self.assertIn("curl ca-bundle", self.src)
+        self.assertIn("https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/install.sh", self.src)
 
     def test_release_ships_installer(self):
         wf = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")

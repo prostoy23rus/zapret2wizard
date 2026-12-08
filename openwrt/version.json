@@ -1,9 +1,9 @@
 {
-  "version": "0.48.9",
+  "version": "0.48.10",
   "release_date": "2026-12-08",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(ci,e2e): изолирован путь lock в scan_force_reset и строгая E2E-проверка только для новой версии"
+    "fix(install): обход 4 КБ буфера uclient-fetch на github.com (raw URL + автоустановка curl)"
   ]
 }
