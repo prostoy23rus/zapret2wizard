@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.48.4] (2026-12-08)
+
+### fix(install): строгий TLS для --root opkg
+
+- Убран оставшийся `--no-check-certificate` во втором opkg-пути
+  (`--root` без musl-загрузчика); release integrity test зелёный.
+
+
+
 ## [0.48.3] (2026-12-08)
 
 ### fix(install): строгий TLS в opkg-пути

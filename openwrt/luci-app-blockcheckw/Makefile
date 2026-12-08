@@ -5,7 +5,7 @@ LUCI_DEPENDS:=+luci-base +luci-compat +curl +coreutils-timeout +openssl-util +nf
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-blockcheckw
-PKG_VERSION:=0.48.3
+PKG_VERSION:=0.48.4
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 

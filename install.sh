@@ -53,7 +53,7 @@ opkg_run() {
     if [ -n "$MUSL" ]; then
         "$MUSL" --library-path "$LIBPATH" "$ROOT/bin/opkg" --offline-root "$ROOT" "$@"
     else
-        "$ROOT/bin/opkg" --offline-root "$ROOT" --no-check-certificate "$@"
+        "$ROOT/bin/opkg" --offline-root "$ROOT" "$@"
     fi
 }
 OW_RELEASE="${ROOT}/etc/openwrt_release"

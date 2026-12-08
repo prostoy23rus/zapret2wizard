@@ -1,9 +1,9 @@
 {
-  "version": "0.48.3",
+  "version": "0.48.4",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(install): убран --no-check-certificate в opkg пути"
+    "fix(install): убран оставшийся --no-check-certificate"
   ]
 }
