@@ -158,7 +158,8 @@ printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n' "$rc" "$out" "$sec" "$sec2" "$key" "$dom
         # cannot bypass the manifest trust boundary.
         install_src = INSTALL.read_text(encoding="utf-8")
         self.assertIn("RELEASE-MANIFEST", install_src)
-        self.assertIn("release-verify.sh", install_src)
+        self.assertIn("openssl dgst -sha256 -verify", install_src)
+        self.assertIn("format=zapret2wizard-release-manifest-v1", install_src)
         self.assertNotIn("BCW_SCANNER_TARBALL", install_src)
         self.assertNotIn("curl -k", install_src)
 
