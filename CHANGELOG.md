@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.48.0] (2026-12-08)
+
+### feat(install): автоматическая установка одной командой
+
+- `install.sh` стал self-contained: определяет arch/apk/opkg, ставит
+  `openssl-util`, качает `RELEASE-MANIFEST`+`.sig`, проверяет встроенным
+  pinned-ключом, выбирает пакет, проверяет SHA-256 и ставит его.
+- Скрипт публикуется в GitHub Release (`install.sh`), включён в SHA256SUMS
+  и release manifest, покрыт CI-контрактом.
+- README: простая установка одной командой.
+
+
+
 ## [0.47.5] (2026-12-08)
 
 ### fix(hostlist): чтение staging

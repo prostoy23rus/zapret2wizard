@@ -2,7 +2,7 @@
 
 **Контроль обхода DPI/ТСПУ на OpenWrt:** движок `zapret2 (nfqws2)`, Rust-сканер стратегий и веб-интерфейс LuCI в одном комплекте. Подбирайте кандидатов под свою сеть, управляйте доменами и проверяйте результат — без установки приложений на каждом устройстве. Системные зависимости устанавливаются отдельно пакетным менеджером; после установки обычная обработка трафика не требует доступа к GitHub.
 
-[![Version](https://img.shields.io/badge/version-0.47.5-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.48.0-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -29,20 +29,17 @@
 > **Автообновление:** кнопка «Обновить» в LuCI и ежедневный cron (`pkg_update --auto`, 04:40) устанавливают подписанный пакет через `apk`/`opkg` — signed feed либо versioned release asset, проверенный `RELEASE-MANIFEST`. Отключение: `uci set zapret2wizard.main.auto_update=0 && uci commit zapret2wizard`.
 
 
-### Проверенная установка
-
-**Не запускайте `curl … | sh`.** Первый скачанный shell-скрипт не является доверенной границей: при MITM он может подменить и код проверки.
-
-Штатный безопасный путь — подписанный APK feed (OpenWrt 25.x) или versioned release bundle вместе с исходным checkout/release verifier, чей публичный ключ вы сверили заранее. У каждого нового release есть `RELEASE-MANIFEST` и `RELEASE-MANIFEST.sig`: они подписывают имя, размер и SHA-256 каждого asset.
-
-Для автономного бандла скачайте из **одного versioned GitHub Release** bundle, `RELEASE-MANIFEST` и `RELEASE-MANIFEST.sig`; получите trusted source checkout тем способом, которому уже доверяете, затем выполните:
+### Одна команда (рекомендуется)
 
 ```sh
-# <source-checkout> содержит release-keys/ и packaging/release-verify.sh
-sh <source-checkout>/install.sh --release-dir /tmp/zapret2wizard-release --tag vX.Y.Z
+wget -O /tmp/zapret2wizard-install.sh \
+  https://github.com/prostoy23rus/zapret2wizard/releases/latest/download/install.sh
+sh /tmp/zapret2wizard-install.sh
 ```
 
-Установщик сначала проверит отсоединённую подпись и hash бандла, и только затем распакует/запустит его. При отсутствии подписи, неверном hash, просроченном manifest или неверном теге он завершится до изменения системы.
+Скрипт сам определит архитектуру и `apk`/`opkg`, установит `openssl-util`, скачает `RELEASE-MANIFEST` с подписью, проверит их встроенным pinned-ключом, выберет пакет для вашей архитектуры, проверит SHA-256 и поставит его. Другие скачанные скрипты не исполняются.
+
+Для параноидальной проверки сверьте SHA-256 скрипта с `SHA256SUMS` из того же релиза перед запуском.
 
 ### Пакетами и бандлом
 

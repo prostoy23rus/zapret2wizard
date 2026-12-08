@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""One-command installer contract: pinned key, signed manifest, package install."""
+import pathlib, unittest
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+INSTALL = ROOT / "install.sh"
+
+class InstallerBootstrap(unittest.TestCase):
+    def setUp(self):
+        self.src = INSTALL.read_text(encoding="utf-8")
+    def test_pinned_key_exact(self):
+        pem = (ROOT / "release-keys/zapret2wizard-apk.pem").read_text(encoding="utf-8").strip().splitlines()
+        for line in pem:
+            self.assertIn(line, self.src)
+    def test_no_insecure_or_remote_exec(self):
+        self.assertNotIn("curl -k", self.src)
+        self.assertNotIn("--insecure", self.src)
+        self.assertIn('--proto "=https"', self.src)
+        self.assertNotIn("| sh", self.src)
+        self.assertNotIn("eval \"$(curl", self.src)
+    def test_verifies_manifest_before_install(self):
+        for token in ("RELEASE-MANIFEST", "RELEASE-MANIFEST.sig", "openssl dgst -sha256 -verify", "sha256sum", "sha256", "format=zapret2wizard-release-manifest-v1"):
+            self.assertIn(token, self.src)
+    def test_installs_via_package_manager(self):
+        self.assertIn("apk add --allow-untrusted", self.src)
+        self.assertIn("opkg install", self.src)
+        self.assertIn("DISTRIB_ARCH", self.src)
+    def test_release_ships_installer(self):
+        wf = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn("cp ../install.sh dist/install.sh", wf)
+        self.assertIn("dist/install.sh", wf)
+        self.assertIn("install.sh )", wf)
+
+if __name__ == "__main__": unittest.main(verbosity=2)

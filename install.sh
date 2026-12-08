@@ -1,77 +1,152 @@
 #!/bin/sh
-# Zapret2Wizard verified release installer.
-# This file is intentionally NOT a curl|sh bootstrap: trust it from a checked-out
-# source tree or verify its release asset out of band before execution.
+# Zapret2Wizard — one-command installer for OpenWrt (apk & opkg).
+#
+# Usage:
+#   wget -O /tmp/zapret2wizard-install.sh \
+#     https://github.com/prostoy23rus/zapret2wizard/releases/latest/download/install.sh
+#   sh /tmp/zapret2wizard-install.sh
+#
+# Скрипт сам: определяет архитектуру и менеджер пакетов, скачивает
+# RELEASE-MANIFEST + подпись, проверяет их встроенным pinned ключом,
+# выбирает пакет для своей архитектуры, проверяет SHA-256 и ставит его.
+# Никакие другие скачанные скрипты не исполняются.
 set -eu
 
-REPO_OWNER="prostoy23rus"
-REPO_NAME="zapret2wizard"
-BASE_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-VERIFIER="$BASE_DIR/packaging/release-verify.sh"
-PUBKEY="$BASE_DIR/release-keys/zapret2wizard-apk.pem"
+REPO="prostoy23rus/zapret2wizard"
+API="https://api.github.com/repos/$REPO/releases/latest"
+REL="https://github.com/$REPO/releases/latest/download"
 
-die() { printf "ERROR: %s\n" "$*" >&2; exit 1; }
-usage() {
-    cat <<EOF
-Usage:
-  sh install.sh --release-dir DIR --tag vX.Y.Z [--bundle FILE]
+# Pinned public key: тот же, что release-keys/zapret2wizard-apk.pem.
+# Меняется только вместе с новым релизным ключом и новой версией скрипта.
+PUBKEY_PEM='-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJj2nJLTI2exsOh08+ip4Q2YZG0nD
+YiHnp+xxYQyLW6JQXt4yQDtvro7h+l9lxREr0lLy3QZ+Ze1L29QKjNIvAw==
+-----END PUBLIC KEY-----'
 
-Install only from a local directory containing a GitHub Release asset,
-RELEASE-MANIFEST and RELEASE-MANIFEST.sig. The manifest is verified with
-the pinned public key in this trusted source checkout before any archive
-is extracted or executed.
+RED="" GREEN="" YELLOW="" NC=""
+if [ -t 1 ]; then RED="$(printf "\033[31m")"; GREEN="$(printf "\033[32m")"; YELLOW="$(printf "\033[33m")"; NC="$(printf "\033[0m")"; fi
+die() { printf "%s[ERROR]%s %s\n" "$RED" "$NC" "$*" >&2; exit 1; }
+info() { printf "%s[OK]%s %s\n" "$GREEN" "$NC" "$*"; }
+warn() { printf "%s[!]%s %s\n" "$YELLOW" "$NC" "$*"; }
 
-The old `curl ... | sh` bootstrap is deliberately unsupported: a downloaded
-shell verifier is not a trust boundary. Use the signed APK feed or download
-a release and this source checkout through a channel whose key fingerprint
-you have verified independently.
-EOF
+[ "$(id -u)" = "0" ] || die "запустите от root: sh $0"
+
+MG=""
+if command -v apk >/dev/null 2>&1; then MG=apk
+elif command -v opkg >/dev/null 2>&1; then MG=opkg
+else die "не найден apk/opkg — это не OpenWrt?"
+fi
+
+ARCH=$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1)
+[ -n "$ARCH" ] || ARCH=$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" /etc/openwrt_release 2>/dev/null)
+[ -n "$ARCH" ] || die "не удалось определить DISTRIB_ARCH"
+
+case "$ARCH" in
+    *aarch64*) PKG_ARCH=aarch64_cortex-a53 ;;
+    arm_*|armv7*) PKG_ARCH=arm_cortex-a7 ;;
+    x86_64) PKG_ARCH=x86_64 ;;
+    mipsel*) PKG_ARCH=mipsel_24kc ;;
+    *mips*) PKG_ARCH=mips_24kc ;;
+    *) die "архитектура $ARCH не поддерживается автоустановкой" ;;
+esac
+
+fetch() {
+    _url="$1"; _out="$2"
+    rm -f "$_out"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --proto "=https" --tlsv1.2 --connect-timeout 10 -m 180 \
+            -A "zapret2wizard-installer" "$_url" -o "$_out"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -O "$_out" "$_url"
+    else
+        return 1
+    fi
 }
 
-RELEASE_DIR="" TAG="" BUNDLE=""
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --release-dir) [ "$#" -ge 2 ] || die "--release-dir needs a value"; RELEASE_DIR="$2"; shift 2 ;;
-        --tag) [ "$#" -ge 2 ] || die "--tag needs a value"; TAG="$2"; shift 2 ;;
-        --bundle) [ "$#" -ge 2 ] || die "--bundle needs a value"; BUNDLE="$2"; shift 2 ;;
-        -h|--help) usage; exit 0 ;;
-        *) die "unknown argument: $1" ;;
-    esac
-done
-[ "$(id -u)" = 0 ] || die "run as root"
-[ -n "$RELEASE_DIR" ] && [ -n "$TAG" ] || { usage >&2; exit 2; }
-[ -d "$RELEASE_DIR" ] && [ ! -L "$RELEASE_DIR" ] || die "release directory is invalid"
-[ -f "$VERIFIER" ] && [ -f "$PUBKEY" ] || die "trusted verifier/key missing from source checkout"
-# OpenWrt supplies the verifier from its already configured package trust root.
-if ! command -v openssl >/dev/null 2>&1; then
-    if command -v apk >/dev/null 2>&1; then
-        apk add openssl-util || die "openssl-util is required to verify the signed release"
-    elif command -v opkg >/dev/null 2>&1; then
-        opkg update && opkg install openssl-util || die "openssl-util is required to verify the signed release"
+install_verifier_dependency() {
+    command -v openssl >/dev/null 2>&1 && return 0
+    info "Устанавливаю openssl-util (нужен для проверки подписи)..."
+    if [ "$MG" = apk ]; then
+        apk add openssl-util >/dev/null 2>&1 || true
     else
-        die "openssl (openssl-util) is required to verify the signed release"
+        opkg update >/dev/null 2>&1 || true
+        opkg install openssl-util >/dev/null 2>&1 || true
     fi
-fi
-command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required to verify the signed release"
+    command -v openssl >/dev/null 2>&1 || die "не удалось установить openssl-util из официального репозитория"
+}
 
-if [ -z "$BUNDLE" ]; then
-    for _candidate in "$RELEASE_DIR"/"zapret2wizard-${TAG#v}-"*-bundle.tar.gz; do
-        [ -f "$_candidate" ] && [ ! -L "$_candidate" ] || continue
-        BUNDLE=${_candidate##*/}
-        break
-    done
+install_verifier_dependency
+
+TMP=$(mktemp -d /tmp/zapret2wizard-install.XXXXXX) || die "не удалось создать временный каталог"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+info "Определена архитектура: $ARCH (пакет $PKG_ARCH, менеджер $MG)"
+
+TAG=""
+if fetch "$API" "$TMP/release.json" 2>/dev/null; then
+    TAG=$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/release.json" | head -n1)
 fi
-[ -n "$BUNDLE" ] || die "no bundle found; pass --bundle"
-case "$BUNDLE" in */*|.*) die "bundle must be a release asset basename" ;; esac
-ASSET="$RELEASE_DIR/$BUNDLE"
-[ -f "$ASSET" ] && [ ! -L "$ASSET" ] || die "bundle asset missing"
-RECORD=$(sh "$VERIFIER" "$RELEASE_DIR/RELEASE-MANIFEST" "$RELEASE_DIR/RELEASE-MANIFEST.sig" "$PUBKEY" "$TAG" "$BUNDLE" "$ASSET") || exit 1
-printf "Verified release asset: %s\n" "$RECORD"
-command -v tar >/dev/null 2>&1 || die "tar is required"
-umask 077
-STAGE=$(mktemp -d /tmp/zapret2wizard-verified.XXXXXX) || die "cannot create private staging directory"
-trap 'rm -rf "$STAGE"' EXIT INT TERM HUP
-tar -xzf "$ASSET" -C "$STAGE"
-INNER=$(find "$STAGE" -mindepth 1 -maxdepth 1 -type d -name "zapret2wizard-*" -print | head -n 1)
-[ -n "$INNER" ] && [ -f "$INNER/install.sh" ] && [ ! -L "$INNER/install.sh" ] || die "verified bundle has invalid layout"
-exec sh "$INNER/install.sh"
+
+fetch "$REL/RELEASE-MANIFEST" "$TMP/RELEASE-MANIFEST" || die "не удалось скачать RELEASE-MANIFEST"
+fetch "$REL/RELEASE-MANIFEST.sig" "$TMP/RELEASE-MANIFEST.sig" || die "не удалось скачать подпись manifest"
+
+[ -n "$TAG" ] || TAG=$(sed -n "2s/^tag=//p" "$TMP/RELEASE-MANIFEST")
+[ -n "$TAG" ] || die "не удалось определить версию релиза"
+VER=${TAG#v}
+
+printf "%s\n" "$PUBKEY_PEM" > "$TMP/release-public.pem"
+openssl dgst -sha256 -verify "$TMP/release-public.pem" \
+    -signature "$TMP/RELEASE-MANIFEST.sig" "$TMP/RELEASE-MANIFEST" >/dev/null 2>&1 \
+    || die "подпись RELEASE-MANIFEST недействительна"
+
+[ "$(sed -n "1p" "$TMP/RELEASE-MANIFEST")" = "format=zapret2wizard-release-manifest-v1" ] \
+    || die "неизвестный формат manifest"
+[ "$(sed -n "2s/^tag=//p" "$TMP/RELEASE-MANIFEST")" = "$TAG" ] || die "tag в manifest не совпадает"
+EXPIRES=$(sed -n "4s/^expires=//p" "$TMP/RELEASE-MANIFEST")
+NOW=$(date +%s 2>/dev/null || true)
+printf "%s" "$NOW" | grep -Eq "^[0-9]+$" || die "неверные системные часы"
+printf "%s" "$EXPIRES" | grep -Eq "^[0-9]+$" || die "неверный expires"
+[ "$NOW" -le "$EXPIRES" ] || die "manifest просрочен"
+info "Подпись релиза проверена: $TAG"
+
+CUR=""; [ -f /usr/share/blockcheckw/version.json ] && CUR=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /usr/share/blockcheckw/version.json | head -n1)
+if [ "$CUR" = "$VER" ]; then
+    info "Уже установлена актуальная версия $VER"
+    exit 0
+fi
+
+if [ "$MG" = apk ]; then
+    ASSET=$(awk -F "\t" -v a="asset" -v suf="_${PKG_ARCH}.apk" '$1==a && $2 ~ /^zapret2wizard_/ && substr($2,length($2)-length(suf)+1)==suf {print $2}' "$TMP/RELEASE-MANIFEST" | head -n1)
+else
+    ASSET=$(awk -F "\t" -v a="asset" -v suf="_${PKG_ARCH}.ipk" '$1==a && $2 ~ /^luci-app-blockcheckw_/ && substr($2,length($2)-length(suf)+1)==suf {print $2}' "$TMP/RELEASE-MANIFEST" | head -n1)
+fi
+[ -n "$ASSET" ] || die "в релизе нет пакета для $PKG_ARCH"
+
+fetch "$REL/$ASSET" "$TMP/$ASSET" || die "не удалось скачать $ASSET"
+REC=$(awk -F "\t" -v a="$ASSET" '$1=="asset" && $2==a {n++; line=$0} END{if(n==1) print line; else exit 1}' "$TMP/RELEASE-MANIFEST") || die "пакет отсутствует/дублируется в manifest"
+SIZE=$(printf "%s\n" "$REC" | awk -F "\t" '{print $3}')
+SHA=$(printf "%s\n" "$REC" | awk -F "\t" '{print $4}')
+ACTUAL_SIZE=$(wc -c < "$TMP/$ASSET" | tr -d " ")
+[ "$ACTUAL_SIZE" = "$SIZE" ] || die "размер $ASSET не совпадает"
+ACTUAL_SHA=$(sha256sum "$TMP/$ASSET" | awk '{print $1}')
+[ "$ACTUAL_SHA" = "$SHA" ] || die "SHA-256 $ASSET не совпадает"
+info "Пакет $ASSET проверен"
+
+info "Устанавливаю Zapret2Wizard $VER..."
+if [ "$MG" = apk ]; then
+    apk add --allow-untrusted --force-non-repository --arch "$PKG_ARCH" "$TMP/$ASSET" \
+        || die "apk не смог установить пакет"
+else
+    opkg update >/dev/null 2>&1 || true
+    opkg install --force-architecture "$TMP/$ASSET" \
+        || die "opkg не смог установить пакет"
+fi
+
+[ -x /usr/bin/blockcheckw-helper ] || die "после установки нет blockcheckw-helper"
+INSTALLED=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /usr/share/blockcheckw/version.json 2>/dev/null | head -n1)
+[ "$INSTALLED" = "$VER" ] || die "установлена версия $INSTALLED вместо $VER"
+
+info "Zapret2Wizard $VER установлен."
+info "LuCI: http://<ip-роутера>/cgi-bin/luci/admin/services/blockcheckw"
+info "Проверка: blockcheckw-helper selftest"
+info "Автообновление включено; отключить: uci set zapret2wizard.main.auto_update=0 && uci commit zapret2wizard"

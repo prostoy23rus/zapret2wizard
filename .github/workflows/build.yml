@@ -491,8 +491,9 @@ jobs:
           printf '%s' "$APK_SIGN_KEY" > "$RUNNER_TEMP/release-manifest.key"
           chmod 600 "$RUNNER_TEMP/release-manifest.key"
           test -s release-keys/zapret2wizard-apk.pem
+          cp ../install.sh dist/install.sh
           cd dist
-          files=( *.apk *.ipk *-bundle.tar.gz blockcheckw-linux-*.tar.gz )
+          files=( *.apk *.ipk *-bundle.tar.gz blockcheckw-linux-*.tar.gz install.sh )
           for file in "${files[@]}"; do test -f "$file"; done
           sha256sum -- "${files[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
@@ -512,6 +513,7 @@ jobs:
             dist/*.ipk
             dist/*-bundle.tar.gz
             dist/blockcheckw-linux-*.tar.gz
+            dist/install.sh
             dist/SHA256SUMS
             dist/RELEASE-MANIFEST
             dist/RELEASE-MANIFEST.sig

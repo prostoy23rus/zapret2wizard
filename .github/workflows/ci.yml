@@ -103,6 +103,7 @@ jobs:
           python3 tools/test_genomes_atomic.py
           python3 tools/test_dependencies.py
           python3 tools/test_pkg_update.py
+          python3 tools/test_installer_bootstrap.py
           python3 tools/test_dead_clusters.py
           python3 tools/test_job_framework.py
           python3 tools/test_audit_fixes.py

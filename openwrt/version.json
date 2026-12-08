@@ -1,9 +1,9 @@
 {
-  "version": "0.47.5",
+  "version": "0.48.0",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(hostlist): ошибки чтения staging снова валят save (регрессия CI)"
+    "feat(install): одна команда установки — self-contained install.sh с проверкой подписи"
   ]
 }
