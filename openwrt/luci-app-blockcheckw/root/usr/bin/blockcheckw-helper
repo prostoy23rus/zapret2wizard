@@ -7987,8 +7987,13 @@ pkg_update_try_release() {
     return 0
 }
 
+pkg_update_latest_tag() {
+    curl -fsSL --proto "=https" --tlsv1.2 --connect-timeout 6 -m 20 -A "zapret2wizard-updater" \
+        "https://api.github.com/repos/prostoy23rus/zapret2wizard/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1
+}
 cmd_pkg_update() {
-    local auto=0 cur new method="" rc=1
+    local auto=0 cur new latest method="" rc=0
     while [ "$#" -gt 0 ]; do
         case "$1" in --auto) auto=1; shift ;; *) shift ;; esac
     done
@@ -7999,19 +8004,33 @@ cmd_pkg_update() {
         esac
     fi
     cur=$(pkg_update_current)
-    method="feed"
-    pkg_update_try_feed || { method="release"; pkg_update_try_release; rc=$?; }
-    if [ "$method" = "feed" ]; then rc=$?; fi
+    latest=$(pkg_update_latest_tag)
+    # Release-путь первым: github assets не кэшируются так, как raw.githubusercontent.
+    if pkg_update_try_release; then
+        method="release"
+    else
+        rc=$?
+        # 2 = release уже актуален; иначе пробуем feed как резерв.
+        if [ "$rc" != 2 ] && pkg_update_try_feed; then method="feed"; fi
+    fi
     new=$(pkg_update_current)
-    if [ "$rc" = 0 ] || { [ "$rc" = 2 ] && [ "$cur" = "$new" ]; }; then
-        printf '{"success":true,"updated":%s,"method":"%s","previous":"%s","version":"%s"}\n' \
-            "$([ "$cur" != "$new" ] && echo true || echo false)" "$method" "$cur" "$new"
+    if [ -n "$new" ] && [ "$new" != "$cur" ]; then
+        printf '{"success":true,"updated":true,"method":"%s","previous":"%s","version":"%s"}\n' "$method" "$cur" "$new"
+        return 0
+    fi
+    if [ -n "$latest" ] && { [ "v$new" = "$latest" ] || [ "$new" = "${latest#v}" ]; }; then
+        printf '{"success":true,"updated":false,"method":"%s","version":"%s"}\n' "${method:-check}" "$new"
+        return 0
+    fi
+    if [ "$method" != "" ]; then
+        printf '{"success":true,"updated":false,"method":"%s","version":"%s"}\n' "$method" "$new"
         return 0
     fi
     printf '{"success":false,"method":"%s","error":"обновление не удалось","log":"%s"}\n' \
-        "$method" "$(tail -n 3 "$PKG_UPDATE_LOG" 2>/dev/null | tr '\n' ' ' | tr -d '"\\')"
+        "${method:-none}" "$(tail -n 3 "$PKG_UPDATE_LOG" 2>/dev/null | tr '\n' ' ' | tr -d '"\\')"
     return 1
 }
+
 cmd_update() (
     # P0: source-branch multi-file update is intentionally retired. A remote
     # response cannot authenticate its own verifier/hashes, so it must not

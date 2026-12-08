@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.47.2] (2026-12-08)
+
+### fix(update): release-путь первичен
+
+- Обновление сначала ставит versioned release asset (github assets не кэшируются,
+  как raw.githubusercontent), feed используется как резерв.
+- Исправлен приоритет shell-операторов при выборе метода.
+
+
+
 ## [0.47.1] (2026-12-08)
 
 ### fix(update): устойчивость feed и cron на upgrade
