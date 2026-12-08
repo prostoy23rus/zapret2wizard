@@ -21,12 +21,18 @@ class InstallerBootstrap(unittest.TestCase):
         for token in ("RELEASE-MANIFEST", "RELEASE-MANIFEST.sig", "openssl dgst -sha256 -verify", "sha256sum", "sha256", "format=zapret2wizard-release-manifest-v1"):
             self.assertIn(token, self.src)
     def test_installs_via_package_manager(self):
-        self.assertIn("apk add --allow-untrusted", self.src)
-        self.assertIn("opkg install", self.src)
+        self.assertIn("apk_run add --allow-untrusted", self.src)
+        self.assertIn("opkg_run install", self.src)
         self.assertIn("DISTRIB_ARCH", self.src)
+    def test_root_mode_and_retries(self):
+        self.assertIn("--root", self.src)
+        self.assertIn("apk --root", self.src)
+        self.assertIn("opkg --offline-root", self.src)
+        self.assertIn("--retry 3", self.src)
+
     def test_release_ships_installer(self):
         wf = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn("cp ../install.sh dist/install.sh", wf)
+        self.assertIn("cp install.sh dist/install.sh", wf)
         self.assertIn("dist/install.sh", wf)
         self.assertIn("install.sh )", wf)
 

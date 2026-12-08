@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.48.2] (2026-12-08)
+
+### fix(install): надёжность автоустановки
+
+- `install.sh --root DIR` для автоматического clean-install теста на
+  официальном OpenWrt rootfs (apk/opkg запускаются из rootfs).
+- Bounded retries (curl/wget) при сетевых сбоях GitHub.
+- Clean-install проверен на чистом OpenWrt 25.12.6 x86_64: подпись,
+  зависимости, пакет и helper установлены.
+
+
+
 ## [0.48.1] (2026-12-08)
 
 ### fix(ci): публикация install.sh

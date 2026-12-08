@@ -29,16 +29,55 @@ die() { printf "%s[ERROR]%s %s\n" "$RED" "$NC" "$*" >&2; exit 1; }
 info() { printf "%s[OK]%s %s\n" "$GREEN" "$NC" "$*"; }
 warn() { printf "%s[!]%s %s\n" "$YELLOW" "$NC" "$*"; }
 
+ROOT=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --root) [ "$#" -ge 2 ] || die "--root требует путь"; ROOT="$2"; shift 2 ;;
+        -h|--help) printf "Usage: sh %s [--root DIR]\n" "$0"; exit 0 ;;
+        *) die "неизвестный аргумент: $1" ;;
+    esac
+done
+[ -n "$ROOT" ] && { [ -d "$ROOT" ] || die "нет каталога $ROOT"; }
 [ "$(id -u)" = "0" ] || die "запустите от root: sh $0"
 
+apk_run() {
+    if [ -z "$ROOT" ]; then apk "$@"; return; fi
+    if [ -n "$MUSL" ]; then
+        "$MUSL" --library-path "$LIBPATH" "$ROOT/usr/bin/apk" --root "$ROOT" "$@"
+    else
+        "$ROOT/usr/bin/apk" --root "$ROOT" "$@"
+    fi
+}
+opkg_run() {
+    if [ -z "$ROOT" ]; then opkg "$@"; return; fi
+    if [ -n "$MUSL" ]; then
+        "$MUSL" --library-path "$LIBPATH" "$ROOT/bin/opkg" --offline-root "$ROOT" --no-check-certificate "$@"
+    else
+        "$ROOT/bin/opkg" --offline-root "$ROOT" --no-check-certificate "$@"
+    fi
+}
+OW_RELEASE="${ROOT}/etc/openwrt_release"
+VERSION_JSON="${ROOT}/usr/share/blockcheckw/version.json"
+HELPER_BIN="${ROOT}/usr/bin/blockcheckw-helper"
+
+MUSL=""; LIBPATH=""
 MG=""
-if command -v apk >/dev/null 2>&1; then MG=apk
-elif command -v opkg >/dev/null 2>&1; then MG=opkg
-else die "не найден apk/opkg — это не OpenWrt?"
+if [ -n "$ROOT" ]; then
+    [ -x "$ROOT/usr/bin/apk" ] && MG=apk
+    [ -z "$MG" ] && [ -x "$ROOT/bin/opkg" ] && MG=opkg
+    [ -n "$MG" ] || die "в $ROOT не найден apk/opkg"
+    if [ -x "$ROOT/lib/ld-musl-x86_64.so.1" ]; then
+        MUSL="$ROOT/lib/ld-musl-x86_64.so.1"; LIBPATH="$ROOT/lib:$ROOT/usr/lib"
+    fi
+else
+    if command -v apk >/dev/null 2>&1; then MG=apk
+    elif command -v opkg >/dev/null 2>&1; then MG=opkg
+    else die "не найден apk/opkg — это не OpenWrt?"
+    fi
 fi
 
-ARCH=$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1)
-[ -n "$ARCH" ] || ARCH=$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" /etc/openwrt_release 2>/dev/null)
+ARCH=$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" "$OW_RELEASE" 2>/dev/null | head -n1)
+[ -n "$ARCH" ] || ARCH=$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" "$OW_RELEASE" 2>/dev/null)
 [ -n "$ARCH" ] || die "не удалось определить DISTRIB_ARCH"
 
 case "$ARCH" in
@@ -55,22 +94,25 @@ fetch() {
     rm -f "$_out"
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL --proto "=https" --tlsv1.2 --connect-timeout 10 -m 180 \
+            --retry 3 --retry-delay 2 --retry-all-errors \
             -A "zapret2wizard-installer" "$_url" -o "$_out"
     elif command -v wget >/dev/null 2>&1; then
-        wget -q -O "$_out" "$_url"
+        wget -q --tries=3 --timeout=30 -O "$_out" "$_url"
     else
         return 1
     fi
 }
 
 install_verifier_dependency() {
-    command -v openssl >/dev/null 2>&1 && return 0
+    [ -n "$ROOT" ] || command -v openssl >/dev/null 2>&1 && [ -z "$ROOT" ] && return 0
+    [ -n "$ROOT" ] && [ -x "$ROOT/usr/bin/openssl" ] && return 0
+    command -v openssl >/dev/null 2>&1 && [ -z "$ROOT" ] && return 0
     info "Устанавливаю openssl-util (нужен для проверки подписи)..."
     if [ "$MG" = apk ]; then
-        apk add openssl-util >/dev/null 2>&1 || true
+        apk_run add openssl-util >/dev/null 2>&1 || true
     else
-        opkg update >/dev/null 2>&1 || true
-        opkg install openssl-util >/dev/null 2>&1 || true
+        opkg_run update >/dev/null 2>&1 || true
+        opkg_run install openssl-util >/dev/null 2>&1 || true
     fi
     command -v openssl >/dev/null 2>&1 || die "не удалось установить openssl-util из официального репозитория"
 }
@@ -109,7 +151,7 @@ printf "%s" "$EXPIRES" | grep -Eq "^[0-9]+$" || die "неверный expires"
 [ "$NOW" -le "$EXPIRES" ] || die "manifest просрочен"
 info "Подпись релиза проверена: $TAG"
 
-CUR=""; [ -f /usr/share/blockcheckw/version.json ] && CUR=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /usr/share/blockcheckw/version.json | head -n1)
+CUR=""; [ -f "$VERSION_JSON" ] && CUR=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$VERSION_JSON" | head -n1)
 if [ "$CUR" = "$VER" ]; then
     info "Уже установлена актуальная версия $VER"
     exit 0
@@ -134,16 +176,16 @@ info "Пакет $ASSET проверен"
 
 info "Устанавливаю Zapret2Wizard $VER..."
 if [ "$MG" = apk ]; then
-    apk add --allow-untrusted --force-non-repository --arch "$PKG_ARCH" "$TMP/$ASSET" \
+    apk_run add --allow-untrusted --force-non-repository --arch "$PKG_ARCH" "$TMP/$ASSET" \
         || die "apk не смог установить пакет"
 else
-    opkg update >/dev/null 2>&1 || true
-    opkg install --force-architecture "$TMP/$ASSET" \
+    opkg_run update >/dev/null 2>&1 || true
+    opkg_run install --force-architecture "$TMP/$ASSET" \
         || die "opkg не смог установить пакет"
 fi
 
-[ -x /usr/bin/blockcheckw-helper ] || die "после установки нет blockcheckw-helper"
-INSTALLED=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /usr/share/blockcheckw/version.json 2>/dev/null | head -n1)
+[ -x "$HELPER_BIN" ] || die "после установки нет blockcheckw-helper"
+INSTALLED=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$VERSION_JSON" 2>/dev/null | head -n1)
 [ "$INSTALLED" = "$VER" ] || die "установлена версия $INSTALLED вместо $VER"
 
 info "Zapret2Wizard $VER установлен."
