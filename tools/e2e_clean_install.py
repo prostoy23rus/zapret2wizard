@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 PKG_NAMES = {"apk": "zapret2wizard", "opkg": "luci-app-blockcheckw"}
@@ -37,8 +38,34 @@ def run(cmd, check=True):
     return p
 
 
+def run_retry(cmd, retries=3, delay=5, check=True, before_retry=None):
+    """Run cmd up to retries times with backoff to ride out transient network glitches."""
+    for attempt in range(1, retries + 1):
+        p = run(cmd, check=False)
+        if p.returncode == 0:
+            return p
+        if attempt < retries:
+            sys.stderr.write(p.stdout or "")
+            sys.stderr.write(p.stderr or "")
+            wait_s = delay * attempt
+            sys.stderr.write("[retry %d/%d] sleeping %ds...\n" % (attempt, retries, wait_s))
+            if before_retry:
+                before_retry()
+            time.sleep(wait_s)
+    if check:
+        sys.stderr.write(p.stdout or "")
+        sys.stderr.write(p.stderr or "")
+        raise SystemExit("command failed (%s): %s" % (p.returncode, " ".join(str(c) for c in cmd)))
+    return p
+
+
 def download(url, dest):
-    run(["curl", "-LfsS", "-m", "180", "-o", str(dest), url])
+    run_retry(
+        ["curl", "-LfsS", "--retry", "3", "--retry-delay", "3", "--connect-timeout", "20", "-m", "180", "-o", str(dest), url],
+        retries=3,
+        delay=5,
+        before_retry=lambda: Path(dest).unlink(missing_ok=True),
+    )
 
 
 def detect_manager(pkg, explicit):
@@ -130,7 +157,10 @@ def main():
         def mgr(*cmd, check=True):
             return run(prefix + list(cmd), check=check)
 
-        mgr("update")
+        def mgr_retry(*cmd, retries=3, delay=5):
+            return run_retry(prefix + list(cmd), retries=retries, delay=delay, check=True)
+
+        mgr_retry("update")
 
         def verify(expected, strict=True):
             version_file = root / "usr/share/blockcheckw/version.json"
@@ -163,9 +193,9 @@ def main():
 
         if args.prev_pkg:
             if manager == "apk":
-                mgr("add", *no_scripts, args.prev_pkg)
+                mgr_retry("add", *no_scripts, args.prev_pkg)
             else:
-                mgr("install", args.prev_pkg)
+                mgr_retry("install", args.prev_pkg)
             if args.prev_version:
                 verify(args.prev_version, strict=False)
 
@@ -178,9 +208,9 @@ def main():
             print("config sentinel written")
 
         if manager == "apk":
-            mgr("add", *no_scripts, args.pkg)
+            mgr_retry("add", *no_scripts, args.pkg)
         else:
-            mgr("install", args.pkg)
+            mgr_retry("install", args.pkg)
         version = verify(args.expect_version)
         print("clean install OK")
 

@@ -348,7 +348,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq zstd
-          curl -LfsS -m 300 -o /tmp/ib.tar.zst "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-imagebuilder-25.12.6-x86-64.Linux-x86_64.tar.zst"
+          curl -LfsS --retry 4 --retry-delay 5 --connect-timeout 20 -m 300 -o /tmp/ib.tar.zst "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-imagebuilder-25.12.6-x86-64.Linux-x86_64.tar.zst"
           echo "a792e29bd2233cda67a0823030bfb53c0b61fbb3836b2063e88adf89730d563b  /tmp/ib.tar.zst" | sha256sum -c -
           mkdir -p /tmp/ib host-apk
           zstd -dc /tmp/ib.tar.zst | tar -xf - -C /tmp/ib --wildcards "*/staging_dir/host/bin/*" "*/staging_dir/host/lib/*"
@@ -406,7 +406,7 @@ jobs:
           PKG=$(find dist -maxdepth 1 -name "zapret2wizard_*_x86_64.apk" | head -1)
           [ -n "$PKG" ] || { echo "no x86_64 apk artifact"; exit 1; }
           VER=$(python3 -c 'import json; print(json.load(open("openwrt/version.json"))["version"])')
-          curl -LfsS -m 300 -o /tmp/prev.apk "https://github.com/prostoy23rus/zapret2wizard/releases/download/v0.46.5/zapret2wizard_0.46.5-r3_x86_64.apk"
+          curl -LfsS --retry 4 --retry-delay 5 --connect-timeout 20 -m 300 -o /tmp/prev.apk "https://github.com/prostoy23rus/zapret2wizard/releases/download/v0.46.5/zapret2wizard_0.46.5-r3_x86_64.apk"
           sudo python3 tools/e2e_clean_install.py \
             --rootfs-url "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-25.12.6-x86-64-rootfs.tar.gz" \
             --prev-pkg /tmp/prev.apk --prev-version 0.46.5 \
@@ -418,7 +418,7 @@ jobs:
           PKG=$(find dist -maxdepth 1 -name "luci-app-blockcheckw_*_x86_64.ipk" | head -1)
           [ -n "$PKG" ] || { echo "no x86_64 ipk artifact"; exit 1; }
           VER=$(python3 -c 'import json; print(json.load(open("openwrt/version.json"))["version"])')
-          curl -LfsS -m 300 -o /tmp/prev.ipk "https://github.com/prostoy23rus/zapret2wizard/releases/download/v0.46.5/luci-app-blockcheckw_0.46.5-1_x86_64.ipk"
+          curl -LfsS --retry 4 --retry-delay 5 --connect-timeout 20 -m 300 -o /tmp/prev.ipk "https://github.com/prostoy23rus/zapret2wizard/releases/download/v0.46.5/luci-app-blockcheckw_0.46.5-1_x86_64.ipk"
           sudo python3 tools/e2e_clean_install.py \
             --rootfs-url "https://downloads.openwrt.org/releases/24.10.5/targets/x86/64/openwrt-24.10.5-x86-64-rootfs.tar.gz" \
             --prev-pkg /tmp/prev.ipk --prev-version 0.46.5 \
