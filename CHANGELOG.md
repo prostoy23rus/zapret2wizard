@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.48.8] (2026-12-08)
+
+### fix(ui): устойчивый polling и fallback при перезапуске rpcd
+
+- Обработка `RPCError -32000: Object not found` и временных сетевых сбоев (`NetworkError`, `Failed to fetch`, `Connection failed`) в `runLongHelper` как транзиентных повторов.
+- Перевод этих ошибок в `.catch()` обновления на проверку фактической установленной версии (`verifyVersion`) вместо ложного окна «Ошибка сети».
+
+
 ## [0.48.7] (2026-12-08)
 
 ### fix(audit): исправление проблем упаковки, установщика, helper, эволюции и LuCI (AUD-01..AUD-16)

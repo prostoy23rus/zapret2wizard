@@ -1,14 +1,9 @@
 {
-  "version": "0.48.7",
+  "version": "0.48.8",
   "release_date": "2026-12-08",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(packaging): владелец root:root в APK и release-verify/public.pem в IPK",
-    "fix(install): совместимость install.sh с BusyBox wget и apk update",
-    "fix(update): маппинг архитектур, очистка /tmp и блокировка параллельного pkg_update",
-    "fix(helper): исправлены JSON фоновых задач, TLS, префлайт, canary и очистка PID",
-    "fix(evolve): трим PID в lock, проверка cron и allowlist импорта аргументов",
-    "fix(presets,ui): Twitch allow_4xx, таймаут long-poll и отображение отката в LuCI"
+    "fix(ui): пережить RPC -32000 (Object not found) при перезапуске rpcd во время обновления"
   ]
 }

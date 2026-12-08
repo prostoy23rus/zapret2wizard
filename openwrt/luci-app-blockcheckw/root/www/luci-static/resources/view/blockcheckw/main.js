@@ -154,7 +154,7 @@ function runLongHelper(args, timeoutSec) {
 				// rpcd/uhttpd штатно перезапускаются post-install'ом обновления:
 				// фоновый job продолжает работу, поэтому временный обрыв RPC не
 				// должен превращать успешное обновление в «ошибку».
-				if (/SessionError|Login session is expired|session.*expired|timed out|timeout/i.test(String(err && err.message)) && ++transientErrors <= 30) {
+				if (/SessionError|Login session is expired|session.*expired|Object not found|-32000|timed out|timeout|NetworkError|Failed to fetch|Connection failed/i.test(String((err && err.message) || err || '')) && ++transientErrors <= 30) {
 					setTimeout(poll, 2000);
 					return;
 				}
@@ -5927,7 +5927,7 @@ var lastScanPercent = 0;
 				}
 			}).catch(function(err) {
 				var emsg = String(err || '');
-				if (/SessionError|Login session is expired|session.*expired/i.test(emsg)) {
+				if (/SessionError|Login session is expired|session.*expired|Object not found|-32000|timed out|timeout|NetworkError|Failed to fetch|Connection failed/i.test(emsg)) {
 					// rpcd штатно перезапускается при установке пакета. Не объявляем
 					// успех вслепую: проверяем фактическую версию через helper.
 					var attempts = 0;

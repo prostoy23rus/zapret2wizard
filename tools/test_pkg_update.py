@@ -67,6 +67,8 @@ class PkgUpdate(unittest.TestCase):
         ui = UI.read_text(encoding="utf-8")
         self.assertIn("transientErrors", ui)
         self.assertIn("Login session is expired", ui)
+        self.assertIn("Object not found", ui)
+        self.assertIn("-32000", ui)
         self.assertIn("verifyVersion", ui)
         self.assertIn("Установлена версия", ui)
         self.assertNotIn("Сессия LuCI истекла после перезапуска rpcd.", ui)
