@@ -1,11 +1,11 @@
 {
-  "version": "0.48.12",
-  "release_date": "2026-12-08",
+  "version": "0.48.13",
+  "release_date": "2026-12-09",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(uninstall): исправлен deadlock pre-deinstall/timeout при удалении через apk и добавлена полная очистка конфигов, списков, /tmp и кэша LuCI",
-    "feat(defaults): пресеты выключены до первого подбора; автоприменение и «Мёртвые кластеры» включены по умолчанию",
-    "feat(provider): автоопределение провайдера сразу после установки и при открытии панели"
+    "fix(evolve,ui): исправлен ReferenceError в refreshEvolution (живой поллинг 4с, кнопки Старт/Стоп, модалка «Спросить перед применением»), добавлен тумблер ночного обучения (cron_evolve) и асинхронный каталог по ASN",
+    "fix(evolve,helper): защита живой эволюции от SIGKILL из health_tick/scan_busy, чистый откат и освобождение lock перед fix_ytapi, пропуск выключенных пресетов в evolve_nightly",
+    "fix(memory,evolve): исправлен порядок аргументов mem filter и атомарная запись strategy_memory.lua; исправлено имя blob, слияние истории/экспорта по родственным ключам провайдера и fallback shortlist в evolve.lua"
   ]
 }

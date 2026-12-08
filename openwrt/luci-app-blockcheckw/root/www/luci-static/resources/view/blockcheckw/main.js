@@ -69,7 +69,10 @@ function longJobTitle(args) {
 		youtube_audit: 'проверку YouTube',
 		strategy_compare: 'сравнение стратегий',
 		fix_ytapi: 'починку API YouTube',
-		install_engine: 'установку движка'
+		install_engine: 'установку движка',
+		genome_apply: 'применение генома',
+		catalog_fetch: 'загрузку каталога',
+		evolve_import: 'импорт геномов'
 	};
 	return map[args[0]] || 'проверку';
 }
@@ -3020,6 +3023,8 @@ return view.extend({
 		var lastEvoRunning = false;
 		var evoConfirm = false;
 		var evoSuggestionShown = false;
+		var evoStartBtn = null;
+		var evoStopBtn = null;
 
 		var mainTabDefs = [
 			{ id: 'scan', label: '🔍 Сканер', nodes: [targetSectionCard, unifiedScanCard] },
@@ -3253,7 +3258,6 @@ return view.extend({
 					ui.addNotification(null, E('p', {}, 'Не удалось очистить память'), 'danger');
 				}).then(function() { clearBtn.disabled = false; });
 			});
-			load();
 			memoryPanelRefresh = load;
 			root.appendChild(E('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;' }, [title, E('div', { style: 'display:flex;gap:8px;' }, [refreshBtn, clearBtn])]));
 			root.appendChild(stats);
@@ -3278,6 +3282,8 @@ return view.extend({
 			]);
 			var startBtn = E('button', { class: 'bcw-btn-launch', style: 'height: 34px;' }, '🧬 Запустить эволюцию');
 			var stopBtn = E('button', { class: 'bcw-btn-sm cbi-button cbi-button-negative', style: 'height: 34px;', disabled: 'disabled' }, '⏹ Отменить эволюцию');
+			evoStartBtn = startBtn;
+			evoStopBtn = stopBtn;
 			var nightBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🕓 Ночное обучение');
 			var exportBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬇ Экспорт геномов');
 			var importBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬆ Импорт');
@@ -3287,8 +3293,8 @@ return view.extend({
 			ytapiBtn.addEventListener('click', function() {
 				ytapiBtn.disabled = true;
 				var prev = summary.textContent;
-				summary.textContent = '⏳ Проверяю API YouTube (youtubei)… это может занять 2–3 минуты';
-				runLongHelper(['fix_ytapi', '--deep'], 240).then(function(res) {
+				summary.textContent = '⏳ Проверяю API YouTube (youtubei)… это может занять до 10 минут';
+				runLongHelper(['fix_ytapi', '--deep'], 600).then(function(res) {
 					if (res.cancelled) { summary.textContent = prev; ytapiBtn.disabled = false; return; }
 					var out = null;
 					try { out = JSON.parse(String((res && res.stdout) || '').trim()); } catch (e) {}
@@ -3301,6 +3307,7 @@ return view.extend({
 					ytapiBtn.disabled = false;
 					refreshEvolution();
 				}).catch(function() {
+					summary.textContent = prev;
 					ui.addNotification(null, E('p', {}, 'Не удалось вызвать helper для ремонта API'), 'danger');
 					ytapiBtn.disabled = false;
 				});
@@ -3308,23 +3315,28 @@ return view.extend({
 
 			catalogBtn.addEventListener('click', function() {
 				catalogBtn.disabled = true;
-				fs.exec(HELPER_BIN, ['catalog_fetch']).then(function(res) {
+				runLongHelper(['catalog_fetch'], 90).then(function(res) {
+					catalogBtn.disabled = false;
+					if (res && res.cancelled) return;
 					var out = null;
 					try { out = JSON.parse(res.stdout); } catch (e) {}
-					catalogBtn.disabled = false;
 					if (out && out.ok) {
 						ui.addNotification(null, E('p', {}, 'Из каталога добавлено: ' + out.imported + ', всего: ' + out.total), 'info');
 						refreshEvolution();
 					} else {
 						// ASN не определился — спросим вручную
 						var asnInput = E('input', { type: 'text', class: 'cbi-input-text', placeholder: 'AS25490', style: 'width:100%;' });
-						var st = E('div', { style: 'font-size:12px;color:#abb2bf;margin-top:8px;' }, (out && out.error) || '');
+						var availText = (out && out.available) ? (' Доступны в каталоге: ' + out.available) : '';
+						var st = E('div', { style: 'font-size:12px;color:#abb2bf;margin-top:8px;' }, ((out && out.error) || '') + availText);
 						var okBtn = E('button', { class: 'cbi-button cbi-button-action' }, 'Загрузить');
 						okBtn.addEventListener('click', function() {
 							var v = (asnInput.value || '').trim();
 							if (!v) return;
+							okBtn.disabled = true;
 							st.textContent = '⏳ Загружаю...';
-							fs.exec(HELPER_BIN, ['catalog_fetch', v]).then(function(r2) {
+							runLongHelper(['catalog_fetch', v], 90).then(function(r2) {
+								okBtn.disabled = false;
+								if (r2 && r2.cancelled) { st.textContent = 'Отменено'; return; }
 								var o2 = null;
 								try { o2 = JSON.parse(r2.stdout); } catch (e) {}
 								if (o2 && o2.ok) {
@@ -3332,9 +3344,10 @@ return view.extend({
 									ui.addNotification(null, E('p', {}, 'Из каталога добавлено: ' + o2.imported + ', всего: ' + o2.total), 'info');
 									refreshEvolution();
 								} else {
-									st.textContent = '✗ ' + ((o2 && o2.error) || 'не найдено');
+									var av2 = (o2 && o2.available) ? (' Доступны: ' + o2.available) : '';
+									st.textContent = '✗ ' + ((o2 && o2.error) || 'не найдено') + av2;
 								}
-							}).catch(function() { st.textContent = '✗ ошибка'; });
+							}).catch(function() { okBtn.disabled = false; st.textContent = '✗ ошибка'; });
 						});
 						bcwShowModal('🌐 Каталог геномов', [
 							E('p', { style: 'font-size:12px;color:#abb2bf;' }, 'Укажите ASN вашего провайдера (например, AS25490). Геномы скачиваются из общего каталога проекта.'),
@@ -3425,11 +3438,12 @@ return view.extend({
 					status.textContent = '⏳ Импортирую...';
 					var src = urlInput.value.trim();
 					if (src) {
-						fs.exec(HELPER_BIN, ['evolve_import', src]).then(function(res) {
+						runLongHelper(['evolve_import', src], 60).then(function(res) {
+							if (res && res.cancelled) { status.textContent = 'Отменено'; return; }
 							var out = null;
 							try { out = JSON.parse(res.stdout); } catch (e) {}
 							status.textContent = out && out.ok
-								? '✓ Импортировано: ' + out.imported + ', обновлено: ' + out.updated + ', всего: ' + out.total
+								? '✓ Импортировано: ' + out.imported + ', обновлено: ' + out.updated + ', всего: ' + out.total + (out.rejected ? (', отклонено: ' + out.rejected) : '')
 								: '✗ ' + ((out && out.error) || 'ошибка импорта');
 							if (out && out.ok) { refreshEvolution(); setTimeout(function() { ui.hideModal(); }, 1200); }
 						}).catch(function() { status.textContent = '✗ ошибка вызова helper'; });
@@ -3443,7 +3457,7 @@ return view.extend({
 						var out = null;
 						try { out = JSON.parse(res.stdout); } catch (e) {}
 						status.textContent = out && out.ok
-							? '✓ Импортировано: ' + out.imported + ', обновлено: ' + out.updated + ', всего: ' + out.total
+							? '✓ Импортировано: ' + out.imported + ', обновлено: ' + out.updated + ', всего: ' + out.total + (out.rejected ? (', отклонено: ' + out.rejected) : '')
 							: '✗ ' + ((out && out.error) || 'ошибка импорта');
 						if (out && out.ok) { refreshEvolution(); setTimeout(function() { ui.hideModal(); }, 1200); }
 					}).catch(function() { status.textContent = '✗ не удалось записать файл'; });
@@ -3472,8 +3486,8 @@ return view.extend({
 						setTimeout(refreshEvolution, 1500);
 					} else {
 						summary.textContent = '✗ ' + ((out && out.error) || 'не удалось запустить');
+						startBtn.disabled = false;
 					}
-					startBtn.disabled = false;
 				}).catch(function() {
 					summary.textContent = '✗ ошибка вызова helper';
 					startBtn.disabled = false;
@@ -3496,6 +3510,7 @@ return view.extend({
 				fs.exec(HELPER_BIN, ['evolve_night_get']).then(function(res) {
 					var d = null; try { d = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
 					if (!d) d = { hour: 6, minute: 10, targets: 'preset_youtube preset_discord' };
+					var enabledCb = E('input', { type: 'checkbox', checked: (d.enabled !== false) ? 'checked' : null });
 					var timeEl = E('input', { type: 'time', class: 'cbi-input-text', value: (String(d.hour || 6).padStart(2,'0') + ':' + String(d.minute || 10).padStart(2,'0')), style: 'height:36px;width:130px;' });
 					var selected = String(d.targets || 'preset_youtube preset_discord').trim().split(/\s+/);
 					var options = [
@@ -3509,9 +3524,10 @@ return view.extend({
 						boxes.push({ el: cb, value: o[0] });
 						grid.appendChild(E('label', { style: 'display:flex;align-items:center;gap:8px;font-size:13px;color:#e5e9f0;cursor:pointer;' }, [cb, ' ' + o[1]]));
 					});
-					var st = E('div', { style: 'font-size:12px;color:#abb2bf;margin-top:8px;' }, 'Ночью по очереди проверяется один из выбранных пресетов. Без выбора — YouTube и Discord.');
+					var st = E('div', { style: 'font-size:12px;color:#abb2bf;margin-top:8px;' }, 'Ночью по очереди проверяется один из включённых выбранных пресетов. Без выбора — YouTube и Discord.');
 					ui.hideModal();
 					bcwShowModal('🕓 Ночное обучение', [
+						E('label', { style: 'display:flex;align-items:center;gap:8px;font-size:13px;color:#e5e9f0;cursor:pointer;margin-bottom:12px;' }, [enabledCb, ' Включить ночное обучение (cron)']),
 						E('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' }, [E('strong', {}, 'Время:'), timeEl]),
 						E('strong', { style: 'display:block;margin-top:12px;' }, 'Пресеты:'),
 						grid, st
@@ -3522,9 +3538,9 @@ return view.extend({
 							if (isNaN(hh) || isNaN(mm)) { ui.addNotification(null, E('p', {}, 'Некорректное время'), 'warning'); return; }
 							var tgt = boxes.filter(function(b) { return b.el.checked; }).map(function(b) { return b.value; });
 							if (!tgt.length) tgt = ['preset_youtube','preset_discord'];
-							fs.exec(HELPER_BIN, ['evolve_night_set', String(hh), String(mm)].concat(tgt)).then(function(r2) {
+							fs.exec(HELPER_BIN, ['evolve_night_set', '--enabled', enabledCb.checked ? '1' : '0', String(hh), String(mm)].concat(tgt)).then(function(r2) {
 								var out = null; try { out = JSON.parse(String((r2 && r2.stdout) || '')); } catch (e) {}
-								if (out && out.success) { ui.hideModal(); ui.addNotification(null, E('p', {}, '✓ Ночное обучение сохранено'), 'info'); }
+								if (out && out.success) { ui.hideModal(); ui.addNotification(null, E('p', {}, '✓ Ночное обучение сохранено'), 'info'); refreshEvolution(); }
 								else ui.addNotification(null, E('p', {}, '✗ Не удалось сохранить'), 'warning');
 							}).catch(function() { ui.addNotification(null, E('p', {}, '✗ Ошибка сохранения'), 'danger'); });
 						} }, 'Сохранить'),
@@ -3555,7 +3571,7 @@ return view.extend({
 				'Перебирает новые комбинации уже проверенных техник и запоминает, что держится у вашего провайдера. ' +
 				'Запускайте после обычного «Запустить поиск»: эволюция подсевает найденные стратегии и добавляет кроссоверы с мутациями. ' +
 				'Подбор останавливает обход на 1–3 минуты, затем служба поднимается сама и применяется лучший стабильный кандидат. ' +
-				'Ночное обучение — 06:10, один прогон в сутки; «Каталог по ASN» подтягивает геномы других пользователей.'));
+				'Ночное обучение — по расписанию (по умолчанию 06:10), один прогон в сутки; «Каталог по ASN» подтягивает геномы других пользователей.'));
 			root.appendChild(E('div', { style: 'font-size:11.5px;color:#e5c07b;line-height:1.5;margin-top:6px;' },
 				'⏱ Прогон идёт в фоне: в журнале ниже видны этапы, счётчик «кандидат N/M» и heartbeat каждые ~20 с — ' +
 				'если строки обновляются, процесс жив. Обычно 2–4 мин на кандидата (зависит от числа тестов); если кандидат «висит» дольше 5 мин, ' +
@@ -3733,6 +3749,7 @@ return view.extend({
 						' · геномов: ' + (st.total_genomes || 0) +
 						' · последний прогон: ' + fmtStamp(st.last_run) +
 						' · ночной: ' + fmtStamp(st.next_run) +
+						(st.corrupt ? ' · ⚠ повреждённый genomes.json перенесён в резерв' : '') +
 						runState;
 				}
 
@@ -3803,8 +3820,8 @@ return view.extend({
 				// панель сразу, как только прогон завершился.
 				if (!st.running && lastEvoRunning && typeof memoryPanelRefresh === 'function') memoryPanelRefresh();
 				lastEvoRunning = !!st.running;
-				if (stopBtn) { stopBtn.style.display = ''; stopBtn.disabled = !(st.running || live); }
-				if (startBtn) startBtn.disabled = !!(st.running || live);
+				if (evoStopBtn) { evoStopBtn.style.display = ''; evoStopBtn.disabled = !(st.running || live); }
+				if (evoStartBtn) evoStartBtn.disabled = !!(st.running || live);
 				// issue #12: эволюция в режиме «спросить» оставляет предложение.
 				if (!live && !evoSuggestionShown) {
 					fs.exec(HELPER_BIN, ['evolve_suggestion']).then(function(r2) {

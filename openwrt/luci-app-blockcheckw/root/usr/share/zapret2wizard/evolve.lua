@@ -68,17 +68,22 @@ local function writer_guard_genomes(path)
         os.exit(2)
     end
 end
-local function read_json(path)
+local function read_json(path, no_quarantine)
     local f = io.open(path, "r")
     if not f then return nil end
     local data = f:read("*a")
     f:close()
     local ok, parsed = pcall(json.parse, data)
-    if ok and parsed ~= nil then READ_CORRUPT = false; READ_CORRUPT_PATH = ""; return parsed end
-    -- Битая база: сохраняем evidence и запрещаем писателям тихий reset.
-    READ_CORRUPT = true
-    READ_CORRUPT_PATH = path .. ".corrupt." .. tostring(os.time())
-    os.rename(path, READ_CORRUPT_PATH)
+    if ok and parsed ~= nil then
+        if not no_quarantine then READ_CORRUPT = false; READ_CORRUPT_PATH = "" end
+        return parsed
+    end
+    if not no_quarantine then
+        -- Битая база: сохраняем evidence и запрещаем писателям тихий reset.
+        READ_CORRUPT = true
+        READ_CORRUPT_PATH = path .. ".corrupt." .. tostring(os.time())
+        os.rename(path, READ_CORRUPT_PATH)
+    end
     return nil
 end
 
@@ -178,7 +183,7 @@ local FAKE_STYLES = {
     "fake:blob=0x00000000:badsum:repeats=%d",
     "fake:blob=fake_default_tls:tcp_md5:repeats=%d",
     "fake:blob=fake_default_tls:tcp_seq=-10000:tcp_ack=-66000:repeats=%d",
-    "fake:blob=tls_clienthello_www_google_com:tcp_md5:repeats=%d",
+    "fake:blob=blob_tls_clienthello_www_google_com:tcp_md5:repeats=%d",
     "fake:blob=0x00000000:ip_autottl=-2,3-20:repeats=%d",
     "fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:repeats=%d",
 }
@@ -398,6 +403,7 @@ local function mode_gen()
     math.randomseed(now_ts() + (os.time() % 1000))
 
     local db = read_json(genomes_path) or { providers = {} }
+    local corrupt = READ_CORRUPT
     db.providers = db.providers or {}
     local prov = db.providers[provider] or { genomes = {} }
     db.providers[provider] = prov
@@ -486,8 +492,8 @@ local function mode_update()
     -- «теряется» при смене ключа (ISP/block_type)
     adopt_merged(db, provider)
 
-    local candidates = read_json(candidates_path) or {}
-    local scan = read_json(scan_path) or {}
+    local candidates = read_json(candidates_path, true) or {}
+    local scan = read_json(scan_path, true) or {}
     -- verified_path: текстовый файл, по строке "id|ok|bytes"
     local verified_map = {}
     do
@@ -575,7 +581,7 @@ end
 
 local function mode_provider()
     local status_path = arg[2] or "/tmp/blockcheckw_status.json"
-    local st = read_json(status_path) or {}
+    local st = read_json(status_path, true) or {}
     local isp = tostring(st.isp or st.provider or "")
     local bt = tostring(st.block_type or "unknown")
     if isp == "" or isp == "nil" or isp == "unknown" then
@@ -592,11 +598,11 @@ local function mode_shortlist()
     local scan_path = arg[3]
     local limit = tonumber(arg[4] or "3") or 3
 
-    local candidates = read_json(candidates_path) or {}
+    local candidates = read_json(candidates_path, true) or {}
 
     -- scan пишет либо JSON-отчёт, либо текстовый список рабочих args
     local ok = {}
-    local scan = read_json(scan_path)
+    local scan = read_json(scan_path, true)
     if scan and scan.strategies then
         for _, s in ipairs(scan.strategies) do
             local a = (type(s) == "table" and s.args) or s
@@ -606,7 +612,7 @@ local function mode_shortlist()
         local f = io.open(scan_path, "r")
         if f then
             for line in f:lines() do
-                local a = line:match("^(%-%-payload.*)$")
+                local a = line:match("^(%-%-.-)%s*$")
                 if a then ok[a] = true end
             end
             f:close()
@@ -691,6 +697,7 @@ local function mode_status()
     local provider = arg[3] or "default"
 
     local db = read_json(genomes_path) or { providers = {} }
+    local corrupt = READ_CORRUPT
     db.providers = db.providers or {}
     local prov = db.providers[provider] or { genomes = {}, history = {} }
     db.providers[provider] = prov
@@ -746,13 +753,29 @@ local function mode_status()
         top_n[i] = top[i]
     end
 
-    local hist = prov.history or {}
+    local hist_map = {}
+    local hist = {}
+    for _, skey in ipairs(sibling_providers(db, provider)) do
+        local sp = db.providers[skey]
+        if sp and type(sp.history) == "table" then
+            for _, h in ipairs(sp.history) do
+                if type(h) == "table" then
+                    local hk = tostring(h.ts or 0) .. "|" .. tostring(h.generated or 0) .. "|" .. tostring(h.applied or "")
+                    if not hist_map[hk] then
+                        hist_map[hk] = true
+                        hist[#hist + 1] = h
+                    end
+                end
+            end
+        end
+    end
+    table.sort(hist, function(a, b) return (tonumber(a.ts) or 0) < (tonumber(b.ts) or 0) end)
     local hist_n = {}
     local start = math.max(1, #hist - 14)
     for i = start, #hist do hist_n[#hist_n + 1] = hist[i] end
 
     local last_run = 0
-    if #hist > 0 then last_run = hist[#hist].ts end
+    if #hist > 0 then last_run = hist[#hist].ts or 0 end
 
     -- Время читаем из реальной cron-записи bcw-evolve; fallback 06:10.
     local nightly_enabled = true
@@ -795,6 +818,7 @@ local function mode_status()
         next_run = next_run,
         nightly_enabled = nightly_enabled and has_cron,
         total_genomes = #top,
+        corrupt = corrupt or nil,
         history = hist_n,
         top = top_n,
     }))
@@ -808,10 +832,11 @@ local function mode_export()
     local min_ok = tonumber(arg[4] or "1") or 1
 
     local db = read_json(genomes_path) or { providers = {} }
-    local prov = (db.providers or {})[provider] or { genomes = {} }
+    db.providers = db.providers or {}
+    local merged = merged_genomes(db, provider)
 
     local list = {}
-    for _, g in pairs(prov.genomes or {}) do
+    for _, g in pairs(merged) do
         if g.args and (g.ok or 0) >= min_ok then
             list[#list + 1] = {
                 args = g.args,
@@ -867,7 +892,7 @@ local function mode_import()
     local provider = arg[3] or "default"
     local src = arg[4]
 
-    local incoming = read_json(src)
+    local incoming = read_json(src, true)
     if not incoming then
         print(json.stringify({ ok = false, error = "не удалось прочитать файл" }))
         return
@@ -926,7 +951,7 @@ end
 -- ASN из строки провайдера ("AS25490 OJSC ..." -> "AS25490")
 local function mode_asn()
     local status_path = arg[2] or "/tmp/blockcheckw_status.json"
-    local st = read_json(status_path) or {}
+    local st = read_json(status_path, true) or {}
     local isp = tostring(st.isp or "")
     local asn = isp:match("(AS%d+)")
     if not asn then

@@ -99,6 +99,10 @@ ensure_dpi_service() {
     fi
     _svc_start_bg
     rm -f /tmp/bcw_scan_paused
+    if [ "$evo_owns_scan_lock" = "1" ]; then
+        rm -rf /var/run/bcw_scan.lock
+        evo_owns_scan_lock=0
+    fi
     logger -t zapret2wizard "служба была остановлена подбором и поднята автоматически"
 }
 
@@ -1684,7 +1688,7 @@ cmd_start() {
               cat "$probe_corpus"; } > "$seed_tmp" && mv -f "$seed_tmp" "$probe_corpus"
             echo "[blockcheckw-helper] Memory seed ($seed_src): $seed_recipe" >> "$LOG_FILE"
         fi
-        local mem_removed=$(mem filter "$domain" "$probe_corpus" | sed -n 's/.*"removed":\([0-9]*\).*/\1/p')
+        local mem_removed=$(mem filter "$probe_corpus" "$domain" | sed -n 's/.*"removed":\([0-9]*\).*/\1/p')
         [ -n "$mem_removed" ] && [ "$mem_removed" -gt 0 ] && echo "[blockcheckw-helper] Memory ban: убрано $mem_removed кандидатов" >> "$LOG_FILE"
         # L3: кандидаты с лучшим success-rate из памяти идут раньше.
         local mem_ranked=$(mem rank "$probe_corpus" | sed -n 's/.*"ranked":\([0-9]*\).*/\1/p')
@@ -1840,7 +1844,7 @@ EOF
             rm -f "$adaptive_corpus" "$adaptive_output"
 
             generate_adaptive_corpus "$target" "$domain" "$protocols" "$probe_output" "$adaptive_corpus"
-            mem filter "$domain" "$adaptive_corpus" >/dev/null 2>&1 || true
+            mem filter "$adaptive_corpus" "$domain" >/dev/null 2>&1 || true
             mem rank "$adaptive_corpus" >/dev/null 2>&1 || true
             mem ewma_filter "$adaptive_corpus" 3000 >/dev/null 2>&1 || true
 
@@ -3592,7 +3596,7 @@ cmd_apply_impl() {
         script_text=$(cat "$script_file")
     fi
 
-    cmd_save_good >/dev/null 2>&1 || true
+    [ "${BCW_EVOLVE_TRIAL:-0}" = "1" ] || cmd_save_good >/dev/null 2>&1 || true
     # Иногда в файл попадает целая строка лога blockcheck2 вида
     # "curl_test_https_tls12 ipv4 discord.com : nfqws2 --payload=...". Оставляем только аргументы.
     case "$script_text" in
@@ -3618,7 +3622,7 @@ cmd_apply_impl() {
     # Backup zapret2 config
     local ts=$(date +%Y%m%d_%H%M%S)
     local _bpkg=$(_strategy_pkg)
-    cp -f "/etc/config/$_bpkg" "/etc/config/$_bpkg.bak.$ts" 2>/dev/null || true
+    [ "${BCW_EVOLVE_TRIAL:-0}" = "1" ] || cp -f "/etc/config/$_bpkg" "/etc/config/$_bpkg.bak.$ts" 2>/dev/null || true
 
     # Снимок конфигов для авто-отката: apply меняет обе возможные секции.
     local rb_dir="/tmp/bcw_apply_rollback"
@@ -6438,10 +6442,28 @@ cmd_catalog_fetch() {
     local genomes="/etc/zapret2wizard/genomes.json"
 
     [ -n "$asn" ] || asn=$(cmd_asn)
+    if [ -n "$asn" ]; then
+        asn=$(printf '%s' "$asn" | tr -d '[:space:]' | tr 'a-z' 'A-Z')
+        case "$asn" in
+            [0-9]*)
+                case "$asn" in *[!0-9]*) ;; *) asn="AS$asn" ;; esac
+                ;;
+        esac
+    fi
     if [ -z "$asn" ] || [ "$asn" = "AS0" ]; then
         echo '{"ok":false,"error":"не удалось определить ASN провайдера"}'
         return 1
     fi
+    case "$asn" in
+        AS[0-9]*)
+            local asn_num="${asn#AS}"
+            case "$asn_num" in ''|*[!0-9]*) echo '{"ok":false,"error":"некорректный ASN (укажите, например, AS25490)"}'; return 1 ;; esac
+            ;;
+        *)
+            echo '{"ok":false,"error":"некорректный ASN (укажите, например, AS25490)"}'
+            return 1
+            ;;
+    esac
 
     local url="https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main/genomes/${asn}.json"
     local tmp="/tmp/bcw_catalog.json"
@@ -6512,7 +6534,7 @@ local asn = arg[2]
 local provider = arg[3]
 local sha = arg[4]
 local target = "genomes/" .. asn .. ".json"
-local idx = { file = target, provider = provider, count = d.count or 0, exported_at = d.exported_at or os.time() }
+local idx = { file = asn .. ".json", provider = provider, count = d.count or 0, exported_at = d.exported_at or os.time() }
 print(j.stringify({ ok = true, asn = asn, count = d.count or 0, target = target,
     sha256 = sha, index_entry = idx, content = content, provider = provider }))
 LUA
@@ -6626,7 +6648,7 @@ cmd_evolve_import() {
             return 1
             ;;
         *)
-            cp -f "$src" "$tmp" 2>/dev/null || true
+            [ "$src" = "$tmp" ] || cp -f "$src" "$tmp" 2>/dev/null || true
             ;;
     esac
 
@@ -6762,6 +6784,10 @@ cmd_genome_args() {
 cmd_genome_apply() {
     local id="$1"
     local target="${2:-preset_youtube}"
+    if scan_busy; then
+        echo '{"ok":false,"error":"дождитесь завершения подбора или эволюции"}'
+        return 1
+    fi
     local evo="/usr/share/zapret2wizard/evolve.lua"
     local genomes="/etc/zapret2wizard/genomes.json"
     local provider=$(evolve_provider)
@@ -6853,7 +6879,14 @@ cmd_evolve_stop() {
         sleep 1
         job_signal_tree "$p" KILL 2>/dev/null || true
     fi
-    rm -f /tmp/bcw_evolve.running /tmp/bcw_evolve.progress /tmp/bcw_evolve.hb.* /tmp/bcw_evolve_cfg.* 2>/dev/null || true
+    rm -f /tmp/bcw_evolve.running /tmp/bcw_evolve.progress /tmp/bcw_evolve.hb.* /tmp/bcw_evolve_cfg.* /tmp/bcw_scan_paused 2>/dev/null || true
+    if [ -d /var/run/bcw_scan.lock ]; then
+        local _lp
+        _lp=$(cat /var/run/bcw_scan.lock/pid 2>/dev/null || true)
+        if [ -z "$_lp" ] || [ "$_lp" = "$p" ] || ! kill -0 "$_lp" 2>/dev/null; then
+            rm -rf /var/run/bcw_scan.lock 2>/dev/null || true
+        fi
+    fi
     _svc_running || _svc_start_bg
     printf '{"stopped":true,"id":"%s"}\n' "$p"
 }
@@ -6892,7 +6925,15 @@ cmd_evolve_start() {
         fi
         rm -f /tmp/bcw_evolve.running
     fi
-    ( /usr/bin/blockcheckw-helper evolve --target "$target" --count 12 --verify 0 --tests 3 --sleep 2 --confirm "$confirm" >/tmp/bcw_evolve.log 2>&1 & ) || true
+    if scan_busy; then
+        printf '{"success":false,"busy":true,"target":"%s","error":"Уже идёт подбор или эволюция"}\n' "$target"
+        return 1
+    fi
+    if command -v setsid >/dev/null 2>&1; then
+        ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec setsid /usr/bin/blockcheckw-helper evolve --target "$target" --count 12 --verify 0 --tests 3 --sleep 2 --confirm "$confirm" </dev/null >/tmp/bcw_evolve.log 2>&1 ) &
+    else
+        ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec /usr/bin/blockcheckw-helper evolve --target "$target" --count 12 --verify 0 --tests 3 --sleep 2 --confirm "$confirm" </dev/null >/tmp/bcw_evolve.log 2>&1 ) &
+    fi
     local evo_id="" _i=0
     while [ "$_i" -lt 5 ]; do
         evo_id=$(cat /tmp/bcw_evolve.running 2>/dev/null || true)
@@ -6933,6 +6974,13 @@ cmd_evolve_suggestion_apply() {
 # Подбор/эволюция/health-тест не должны пересекаться: каждый из них
 # останавливает службу и запускает свой сканер.
 _scan_status_stale() {
+    if [ -f /tmp/bcw_evolve.running ]; then
+        local _ep
+        _ep=$(cat /tmp/bcw_evolve.running 2>/dev/null || true)
+        if [ -n "$_ep" ] && kill -0 "$_ep" 2>/dev/null; then
+            return 1
+        fi
+    fi
     local f="/tmp/blockcheckw_status.json" age=999999
     if [ -f "$f" ]; then
         age=$(( $(date +%s) - $(date -r "$f" +%s 2>/dev/null || echo 0) ))
@@ -7020,16 +7068,28 @@ cmd_evolve_nightly() {
     local provider=$(evolve_provider)
     [ -n "$provider" ] || provider="default"
 
-    # Ротация по заданному пользователем списку пресетов (UCI main.evolve_targets).
+    # Ротация по заданному пользователем списку пресетов (UCI main.evolve_targets),
+    # но только среди реально включённых и настроенных пресетов.
     local doy=$(date +%j | sed 's/^0*//')
-    local targets n idx target
+    local targets enabled_targets="" t sec n idx target
     targets=$(uci -q get zapret2wizard.main.evolve_targets 2>/dev/null || true)
     [ -n "$targets" ] || targets="preset_youtube preset_discord"
-    n=$(echo "$targets" | wc -w)
+    for t in $targets; do
+        sec=$(_strategy_section "$t")
+        [ -n "$sec" ] || continue
+        [ "$(uci -q get "zapret2wizard.$sec.enabled" 2>/dev/null)" = "1" ] || continue
+        [ -n "$(uci -q get "zapret2wizard.$sec.script" 2>/dev/null)" ] || continue
+        enabled_targets="${enabled_targets:+$enabled_targets }$t"
+    done
+    if [ -z "$enabled_targets" ]; then
+        echo '{"skipped":true,"reason":"no enabled targets"}'
+        return 0
+    fi
+    n=$(echo "$enabled_targets" | wc -w)
     case "$n" in ""|0) n=1 ;; esac
     idx=$(( (doy % n) + 1 ))
-    target=$(echo "$targets" | awk -v k="$idx" '{print $k}')
-    [ -n "$target" ] || target="preset_youtube"
+    target=$(echo "$enabled_targets" | awk -v k="$idx" '{print $k}')
+    [ -n "$target" ] || target=$(echo "$enabled_targets" | awk '{print $1}')
 
     if scan_busy || [ -f /tmp/bcw_scan_paused ]; then
         echo '{"skipped":true,"reason":"busy"}'
@@ -7056,21 +7116,32 @@ cmd_evolve_nightly() {
 
 # Установка cron-задачи ночного самообучения.
 cmd_evolve_night_get() {
-    local eh em targets
+    local eh em targets ce enabled_json=true
     eh=$(uci -q get zapret2wizard.main.evolve_hour 2>/dev/null || echo 6)
     em=$(uci -q get zapret2wizard.main.evolve_minute 2>/dev/null || echo 10)
     targets=$(uci -q get zapret2wizard.main.evolve_targets 2>/dev/null || echo "preset_youtube preset_discord")
-    echo "{\"hour\":\"$eh\",\"minute\":\"$em\",\"targets\":\"$targets\"}"
+    ce=$(uci -q get zapret2wizard.main.cron_evolve 2>/dev/null || echo 1)
+    [ "$ce" = "0" ] && enabled_json=false
+    echo "{\"enabled\":$enabled_json,\"hour\":\"$eh\",\"minute\":\"$em\",\"targets\":\"$targets\"}"
 }
 
 cmd_evolve_night_set() {
-    local h="$1" m="$2"; shift 2
-    local targets="$*"
+    local set_en="" h m targets
+    if [ "${1:-}" = "--enabled" ]; then
+        set_en="${2:-1}"
+        shift 2
+    fi
+    h="$1"; m="$2"; shift 2
+    targets="$*"
     case "$h" in ""|*[!0-9]*) h=6 ;; esac
     case "$m" in ""|*[!0-9]*) m=10 ;; esac
     [ "$h" -ge 0 ] && [ "$h" -le 23 ] || { echo '{"success":false,"error":"час вне диапазона"}'; return 1; }
     [ "$m" -ge 0 ] && [ "$m" -le 59 ] || { echo '{"success":false,"error":"минута вне диапазона"}'; return 1; }
     [ -n "$targets" ] || targets="preset_youtube preset_discord"
+    if [ -n "$set_en" ]; then
+        case "$set_en" in 0) set_en=0 ;; *) set_en=1 ;; esac
+        uci -q set zapret2wizard.main.cron_evolve="$set_en"
+    fi
     uci -q set zapret2wizard.main.evolve_hour="$h"
     uci -q set zapret2wizard.main.evolve_minute="$m"
     uci -q set zapret2wizard.main.evolve_targets="$targets"
@@ -7264,13 +7335,14 @@ cmd_evolve() (
         echo '{"success":false,"error":"уже идёт подбор или эволюция"}'
         return 1
     fi
+    local evo_owns_scan_lock=1
     report_run=$(bcw_report_run_create) || { rmdir /var/run/bcw_scan.lock; return 1; }
     corpus="$report_run/corpus.txt"
     scan="$report_run/scan.json"
     verified="$report_run/verified.txt"
     echo $$ > /var/run/bcw_scan.lock/pid 2>/dev/null || true
     echo $$ > /tmp/bcw_evolve.running 2>/dev/null || true
-    trap 'rm -f /tmp/bcw_evolve.running /tmp/bcw_evolve.progress /tmp/bcw_evolve.hb.* /tmp/bcw_evolve_cfg.* 2>/dev/null; rm -rf "$report_run" /var/run/bcw_scan.lock; _svc_running || _svc_start_bg' EXIT
+    trap 'rm -f /tmp/bcw_evolve.running /tmp/bcw_evolve.progress /tmp/bcw_evolve.hb.* /tmp/bcw_evolve_cfg.* 2>/dev/null; rm -rf "$report_run"; [ "${evo_owns_scan_lock:-0}" = "1" ] && rm -rf /var/run/bcw_scan.lock; _svc_running || _svc_start_bg' EXIT
     trap 'exit 1' INT TERM
 
     # Прогресс для UI и читаемый журнал: [HH:MM:SS] этапы, счётчик кандидатов,
@@ -7452,7 +7524,7 @@ EVOSEED
         ( while [ -f /tmp/bcw_evolve.hb.$evo_tag.$tried_done ]; do sleep 20; [ -f /tmp/bcw_evolve.hb.$evo_tag.$tried_done ] && echo "[$(_evo_ts)] … кандидат $tried_done/$tried_total ещё проверяется ($(( $(date +%s) - cand_t0 ))с)"; done ) &
         local hb_pid=$!
         local res okruns=0 minbytes=0 t=0 apply_rc
-        res=$(_timed_apply "$apply_timeout" --target "$target" --file "$report_run/try.txt")
+        res=$(BCW_EVOLVE_TRIAL=1 _timed_apply "$apply_timeout" --target "$target" --file "$report_run/try.txt")
         apply_rc=$?
         rm -f /tmp/bcw_evolve.hb.$evo_tag.$tried_done
         kill "$hb_pid" 2>/dev/null
@@ -7565,11 +7637,16 @@ LUA
                 rm -f /tmp/bcw_scan_paused
                 return 1
             fi
+            mem put "$domain" "$(domain_ip "$domain")" "$best_args" 1 0 >/dev/null 2>&1 || true
         fi
     elif [ -n "${evo_cfg_snap:-}" ] && [ -s "${evo_cfg_snap:-}" ]; then
         cp -f "$evo_cfg_snap" "/etc/config/$(_strategy_pkg)" 2>/dev/null || true
         uci -q commit "$(_strategy_pkg)" 2>/dev/null || true
         /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
+        if [ "${tried_done:-0}" -gt 0 ]; then
+            ( /etc/init.d/zapret2wizard restart >/dev/null 2>&1 & )
+            wait_dpi_ready 20
+        fi
     fi
 
     local stats
@@ -7589,6 +7666,10 @@ LUA
 
     _svc_start_bg
     rm -f /tmp/bcw_scan_paused
+    if [ "$evo_owns_scan_lock" = "1" ]; then
+        rm -rf /var/run/bcw_scan.lock
+        evo_owns_scan_lock=0
+    fi
 
     # API приложения YouTube (youtubei) — отдельный SNI и отдельный профиль:
     # после прогона один раз проверяем/чиним, чтобы «на ПК работает,

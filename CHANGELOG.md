@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.48.13] (2026-12-09)
+- **fix(evolve,ui):** исправлен `ReferenceError` в `refreshEvolution()` — восстановлены автоопрос каждые 4 с, состояние кнопок Старт/Стоп и модалка подтверждения «Спросить перед применением»; добавлен тумблер включения ночного обучения (`cron_evolve`), асинхронный `runLongHelper` для `catalog_fetch` и URL-импорта, таймаут `fix_ytapi --deep` увеличен до 600 с, убран лишний стартовый вызов `memory_dump`.
+- **fix(evolve,helper):** `_scan_status_stale()` больше не считает живую эволюцию (`/tmp/bcw_evolve.running`) зависшим сканом и защищает её от `SIGKILL` из `health_tick`/`scan_busy`; в `cmd_evolve_start` добавлены проверка `scan_busy` и `setsid`-отвязка от `rpcd`; пробные применения больше не перезаписывают `.last_good_config` и не плодят `.bak.*`; при `applied=0` служба перезапускается на восстановленном конфиге, перед `fix_ytapi --deep` чисто освобождается `bcw_scan.lock`; `cmd_evolve_nightly` пропускает выключенные пресеты.
+- **fix(memory,evolve):** исправлен порядок аргументов `mem filter` в `blockcheckw-helper`, счётчик `ban` и добавлена атомарная запись в `strategy_memory.lua`; в `evolve.lua` исправлено имя blob (`blob_tls_clienthello_www_google_com`), флаг `no_quarantine` для не-JSON файлов в `read_json()`, текстовый fallback `shortlist` для `--out-range=...` и слияние `history`/экспорта по родственным ключам провайдера.
+
 ## [0.48.12] (2026-12-08)
 - **fix(uninstall):** исправлен deadlock `pre-deinstall`/`timeout` при удалении через `apk` (`bcw_lifecycle_remove` больше не захватывает повторно `bcw_policy.lock`, добавлена BusyBox-совместимая обёртка `bcw_lifecycle_run_bounded`), а также добавлена полная очистка конфигов, стратегий, списков доменов, `/tmp` и кэша LuCI при удалении службы (внешние бинарники в `/opt/zapret2` сохраняются).
 - **feat(defaults):** пресеты по умолчанию выключены и не содержат старых стратегий до первого подбора (включаются автоматически после нахождения рабочей стратегии); автоприменение найденной стратегии и защита «Мёртвые кластеры googlevideo» включены по умолчанию.

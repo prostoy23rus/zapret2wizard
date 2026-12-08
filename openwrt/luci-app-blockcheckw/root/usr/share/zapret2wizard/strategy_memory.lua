@@ -1,6 +1,6 @@
 -- Память стратегий: L1 домен, L2 /24, L3 статистика рецептов, бан-маска.
 local json = require("luci.jsonc")
-local FILE = "/etc/zapret2wizard/strategy_memory.json"
+local FILE = os.getenv("BCW_STRATEGY_MEMORY_FILE") or "/etc/zapret2wizard/strategy_memory.json"
 local TTL = 7 * 24 * 3600
 local BAN_TTL = 7 * 24 * 3600
 local a = { ... }
@@ -23,10 +23,23 @@ local function load()
 end
 
 local function save(d)
-    local f = io.open(FILE, "w")
+    local pid = ""
+    local pf = io.open("/proc/self/stat", "r")
+    if pf then
+        local line = pf:read("*l")
+        pf:close()
+        pid = (line and line:match("^(%d+)")) or ""
+    end
+    local tmp = FILE .. ".tmp." .. tostring(os.time()) .. (pid ~= "" and ("." .. pid) or "")
+    local f = io.open(tmp, "w")
     if not f then return false end
     f:write(json.stringify(d))
+    f:flush()
     f:close()
+    if not os.rename(tmp, FILE) then
+        os.remove(tmp)
+        return false
+    end
     return true
 end
 
@@ -127,7 +140,7 @@ elseif cmd == "ban" then
     r.fail = (r.fail or 0) + 1
     r.ts = now()
     d.recipes[key] = r
-    out({ ok = save(d), banned = #list })
+    out({ ok = save(d), banned = #kept })
 elseif cmd == "fail" then
     local dom = a[2] or ""
     local d = load()
@@ -146,6 +159,18 @@ elseif cmd == "fail" then
     out({ stale = stale, tracked = true, fails = e.fails })
 elseif cmd == "filter" then
     local file, dom = a[2] or "", a[3] or ""
+    if file ~= "" and dom ~= "" then
+        local ft = io.open(file, "r")
+        if ft then
+            ft:close()
+        else
+            local dt = io.open(dom, "r")
+            if dt then
+                dt:close()
+                file, dom = dom, file
+            end
+        end
+    end
     local d = load()
     local banned = {}
     for _, item in ipairs(d.banned[dom] or {}) do

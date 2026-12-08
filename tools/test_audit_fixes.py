@@ -298,6 +298,176 @@ printf '%s\\n%s\\n' "$out_present" "$out_missing"
         rg_end = helper_src.index("\n}", rg_start)
         self.assertIn("uci2config", helper_src[rg_start:rg_end])
 
+    def test_mainjs_evolution_scope_and_controls(self):
+        js = MAINJS.read_text(encoding="utf-8")
+        self.assertIn("var evoStartBtn = null;", js)
+        self.assertIn("var evoStopBtn = null;", js)
+
+        ref_start = js.index("function refreshEvolution()")
+        ref_end = js.index("function buildDeadClustersCard()", ref_start)
+        ref_src = js[ref_start:ref_end]
+        self.assertIn("if (evoStopBtn)", ref_src)
+        self.assertIn("if (evoStartBtn)", ref_src)
+        self.assertNotIn("if (stopBtn)", ref_src)
+        self.assertNotIn("if (startBtn)", ref_src)
+
+        sb_start = js.index("startBtn.addEventListener('click'")
+        sb_end = js.index("stopBtn.addEventListener('click'", sb_start)
+        sb_src = js[sb_start:sb_end]
+        self.assertNotIn("\n\t\t\t\t\tstartBtn.disabled = false;\n\t\t\t\t}).catch", sb_src)
+
+        self.assertIn("runLongHelper(['fix_ytapi', '--deep'], 600)", js)
+        self.assertIn("runLongHelper(['catalog_fetch'], 90)", js)
+        self.assertIn("runLongHelper(['catalog_fetch', v], 90)", js)
+
+        ns_start = js.index("function showNightSettings()")
+        ns_end = js.index("nightBtn.addEventListener('click'", ns_start)
+        ns_src = js[ns_start:ns_end]
+        self.assertIn("'--enabled'", ns_src)
+
+    def test_evolve_blob_name_sibling_export_history_and_shortlist(self):
+        evo_src = EVOLVE.read_text(encoding="utf-8")
+        self.assertIn("blob_tls_clienthello_www_google_com", evo_src)
+        self.assertNotIn("blob=tls_clienthello_www_google_com:", evo_src)
+
+        genomes = self.work / "genomes_sib.json"
+        genomes.write_text(json.dumps({
+            "providers": {
+                "_AS12389_SNI_blocked": {
+                    "genomes": {
+                        "aaaaaaaa": {
+                            "args": "--payload=tls_client_hello --lua-desync=multisplit:pos=1",
+                            "ok": 4, "fail": 0, "best": 500000, "last": 1000,
+                        }
+                    },
+                    "history": [
+                        {"ts": 1000, "generated": 12, "crossed": 2, "exploit": 2, "stable": 1, "applied": "--payload=tls_client_hello --lua-desync=multisplit:pos=1", "total": 1}
+                    ],
+                },
+                "AS12389": {
+                    "genomes": {},
+                    "history": [
+                        {"ts": 2000, "generated": 12, "crossed": 3, "exploit": 1, "stable": 2, "applied": "", "total": 1}
+                    ],
+                },
+            }
+        }), encoding="utf-8")
+
+        pe = subprocess.run([LUA, str(EVOLVE), "export", str(genomes), "AS12389", "1"],
+                            env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(pe.returncode, 0, pe.stderr)
+        exp = json.loads(pe.stdout)
+        self.assertEqual(exp["count"], 1)
+        self.assertEqual(exp["genomes"][0]["args"], "--payload=tls_client_hello --lua-desync=multisplit:pos=1")
+
+        ps = subprocess.run([LUA, str(EVOLVE), "status", str(genomes), "AS12389"],
+                            env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(ps.returncode, 0, ps.stderr)
+        st = json.loads(ps.stdout)
+        self.assertEqual(len(st["history"]), 2)
+        self.assertEqual([h["ts"] for h in st["history"]], [1000, 2000])
+
+        cands = self.work / "cands.json"
+        scan_txt = self.work / "scan.txt"
+        out_range_args = "--out-range=-s34228 --payload=tls_client_hello --lua-desync=multisplit:pos=1"
+        cands.write_text(json.dumps([{"id": "12345678", "args": out_range_args}]), encoding="utf-8")
+        scan_txt.write_text(out_range_args + "\n", encoding="utf-8")
+        psl = subprocess.run([LUA, str(EVOLVE), "shortlist", str(cands), str(scan_txt), "3"],
+                             env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(psl.returncode, 0, psl.stderr)
+        self.assertEqual(psl.stdout.strip(), "12345678|" + out_range_args)
+
+    def test_strategy_memory_filter_order_and_ban_count(self):
+        mem_lua = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/strategy_memory.lua"
+        mem_file = self.work / "strategy_memory.json"
+        env = dict(self.env, BCW_STRATEGY_MEMORY_FILE=str(mem_file))
+        bad_args = "--payload=tls_client_hello --lua-desync=multisplit:pos=1"
+        good_args = "--payload=tls_client_hello --lua-desync=multidisorder:pos=midsld"
+
+        b1 = subprocess.run([LUA, str(mem_lua), "ban", "youtube.com", bad_args, "fail1"],
+                            env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(b1.returncode, 0, b1.stderr)
+        self.assertEqual(json.loads(b1.stdout)["banned"], 1)
+
+        b2 = subprocess.run([LUA, str(mem_lua), "ban", "youtube.com", good_args + ":seqovl=1", "fail2"],
+                            env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(b2.returncode, 0, b2.stderr)
+        self.assertEqual(json.loads(b2.stdout)["banned"], 2)
+
+        corpus1 = self.work / "corpus1.txt"
+        corpus_body = (
+            f"curl_test_https_tls13 ipv4 youtube.com : nfqws2 {bad_args}\n"
+            f"curl_test_https_tls13 ipv4 youtube.com : nfqws2 {good_args}\n"
+        )
+        corpus1.write_text(corpus_body, encoding="utf-8")
+        pf1 = subprocess.run([LUA, str(mem_lua), "filter", str(corpus1), "youtube.com"],
+                             env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(pf1.returncode, 0, pf1.stderr)
+        self.assertEqual(json.loads(pf1.stdout)["removed"], 1)
+        self.assertNotIn(bad_args, corpus1.read_text(encoding="utf-8"))
+        self.assertIn(good_args, corpus1.read_text(encoding="utf-8"))
+
+        corpus2 = self.work / "corpus2.txt"
+        corpus2.write_text(corpus_body, encoding="utf-8")
+        pf2 = subprocess.run([LUA, str(mem_lua), "filter", "youtube.com", str(corpus2)],
+                             env=env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(pf2.returncode, 0, pf2.stderr)
+        self.assertEqual(json.loads(pf2.stdout)["removed"], 1)
+
+        helper_src = HELPER.read_text(encoding="utf-8")
+        self.assertIn('mem filter "$probe_corpus" "$domain"', helper_src)
+        self.assertIn('mem filter "$adaptive_corpus" "$domain"', helper_src)
+
+    def test_evolve_lock_stale_guard_nightly_disabled_and_catalog_asn(self):
+        script = f"""
+BCW_LIB_ONLY=1
+. "{HELPER}"
+evo_run="/tmp/bcw_evolve.running"
+had_evo=0
+[ -f "$evo_run" ] && {{ had_evo=1; cp -f "$evo_run" "{self.work}/evo_run.bak"; }}
+trap '[ "$had_evo" = 1 ] && mv -f "{self.work}/evo_run.bak" "$evo_run" || rm -f "$evo_run"' EXIT
+echo "$$" > "$evo_run"
+_scan_status_stale
+stale_rc=$?
+rm -f "$evo_run"
+had_evo=0
+
+uci_log="{self.work}/uci.log"
+: > "$uci_log"
+uci() {{
+    echo "$*" >> "$uci_log"
+    case "$*" in
+        "-q get zapret2wizard.main.evolve_targets") echo "preset_youtube preset_discord" ;;
+        "-q get zapret2wizard.BlockcheckW_YouTube.enabled") echo "0" ;;
+        "-q get zapret2wizard.BlockcheckW_Discord.enabled") echo "0" ;;
+        *) return 0 ;;
+    esac
+}}
+cmd_cron_install() {{ echo "cron_reinstalled" >> "$uci_log"; return 0; }}
+scan_busy() {{ return 1; }}
+night_out=$(cmd_evolve_nightly)
+set_out=$(cmd_evolve_night_set --enabled 0 5 30 preset_youtube)
+bad_asn=$(cmd_catalog_fetch "../bad")
+bad_rc=$?
+scan_busy() {{ return 0; }}
+start_busy=$(cmd_evolve_start preset_youtube 1)
+start_rc=$?
+printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n' "$stale_rc" "$night_out" "$set_out" "$bad_rc" "$bad_asn" "$start_rc" "$start_busy"
+"""
+        r = subprocess.run([SH, "-c", script], env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = r.stdout.strip().splitlines()
+        self.assertEqual(lines[0], "1", f"expected _scan_status_stale=1 while evolve alive: {lines}")
+        self.assertEqual(json.loads(lines[1])["reason"], "no enabled targets")
+        self.assertTrue(json.loads(lines[2])["success"])
+        self.assertNotEqual(lines[3], "0")
+        self.assertFalse(json.loads(lines[4])["ok"])
+        self.assertNotEqual(lines[5], "0")
+        self.assertTrue(json.loads(lines[6])["busy"])
+        uci_log = (self.work / "uci.log").read_text(encoding="utf-8")
+        self.assertIn("-q set zapret2wizard.main.cron_evolve=0", uci_log)
+        self.assertIn("cron_reinstalled", uci_log)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
