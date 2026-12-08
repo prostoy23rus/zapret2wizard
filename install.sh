@@ -109,7 +109,7 @@ fetch() {
 }
 
 install_verifier_dependency() {
-    local need_openssl=0 need_curl=0
+    need_openssl=0; need_curl=0
     if [ -n "$ROOT" ]; then
         [ -x "$ROOT/usr/bin/openssl" ] || need_openssl=1
     else
@@ -118,16 +118,18 @@ install_verifier_dependency() {
     fi
     [ "$need_openssl" = 0 ] && [ "$need_curl" = 0 ] && return 0
 
-    local pkgs=""
+    pkgs=""
     [ "$need_openssl" = 1 ] && pkgs="$pkgs openssl-util"
     [ "$need_curl" = 1 ] && pkgs="$pkgs curl ca-bundle"
     info "Устанавливаю зависимости установщика:$pkgs..."
     if [ "$MG" = apk ]; then
         apk_run update >/dev/null 2>&1 || true
-        apk_run add $pkgs >/dev/null 2>&1 || true
+        [ "$need_openssl" = 1 ] && { apk_run add openssl-util >/dev/null 2>&1 || true; }
+        [ "$need_curl" = 1 ] && { apk_run add curl ca-bundle >/dev/null 2>&1 || true; }
     else
         opkg_run update >/dev/null 2>&1 || true
-        opkg_run install $pkgs >/dev/null 2>&1 || true
+        [ "$need_openssl" = 1 ] && { opkg_run install openssl-util >/dev/null 2>&1 || true; }
+        [ "$need_curl" = 1 ] && { opkg_run install curl ca-bundle >/dev/null 2>&1 || true; }
     fi
     if [ -n "$ROOT" ]; then
         [ -x "$ROOT/usr/bin/openssl" ] || die "не удалось установить openssl-util из официального репозитория"
