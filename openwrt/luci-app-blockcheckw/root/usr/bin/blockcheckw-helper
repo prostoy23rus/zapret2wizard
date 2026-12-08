@@ -8010,8 +8010,11 @@ cmd_pkg_update() {
         method="release"
     else
         rc=$?
-        # 2 = release уже актуален; иначе пробуем feed как резерв.
-        if [ "$rc" != 2 ] && pkg_update_try_feed; then method="feed"; fi
+        if [ "$rc" = 2 ]; then
+            printf '{"success":true,"updated":false,"method":"release","version":"%s"}\n' "$(pkg_update_current)"
+            return 0
+        fi
+        if pkg_update_try_feed; then method="feed"; fi
     fi
     new=$(pkg_update_current)
     if [ -n "$new" ] && [ "$new" != "$cur" ]; then

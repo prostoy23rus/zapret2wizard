@@ -1,9 +1,9 @@
 {
-  "version": "0.47.3",
+  "version": "0.47.4",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(update): корректный выбор release asset по arch"
+    "fix(update): no-op возвращает success, а не ошибку"
   ]
 }
