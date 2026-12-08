@@ -7976,9 +7976,9 @@ pkg_update_try_release() {
     fi
     [ -f "$RELEASE_VERIFIER" ] && [ -f "$RELEASE_PUB" ] || return 1
     if command -v apk >/dev/null 2>&1; then
-        asset=$(awk -F "\t" -v a="asset" -v suf="_" arch ".apk" '$1==a && $2 ~ /^zapret2wizard_/ && index($2,suf)==length($2)-length(suf)+1 {print $2}' "$tmp/RELEASE-MANIFEST" | head -n1)
+        asset=$(awk -F "\t" -v a="asset" -v suf="_${arch}.apk" '$1==a && $2 ~ /^zapret2wizard_/ && substr($2,length($2)-length(suf)+1)==suf {print $2}' "$tmp/RELEASE-MANIFEST" | head -n1)
     else
-        asset=$(awk -F "\t" -v a="asset" -v suf="_" arch ".ipk" '$1==a && $2 ~ /^luci-app-blockcheckw_/ && index($2,suf)==length($2)-length(suf)+1 {print $2}' "$tmp/RELEASE-MANIFEST" | head -n1)
+        asset=$(awk -F "\t" -v a="asset" -v suf="_${arch}.ipk" '$1==a && $2 ~ /^luci-app-blockcheckw_/ && substr($2,length($2)-length(suf)+1)==suf {print $2}' "$tmp/RELEASE-MANIFEST" | head -n1)
     fi
     [ -n "$asset" ] || { echo "no matching package asset for $arch" >>"$PKG_UPDATE_LOG"; return 1; }
     pkg_update_http "$RELEASE_LATEST/$asset" "$tmp/$asset" || return 1

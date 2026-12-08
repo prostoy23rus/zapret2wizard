@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.47.3] (2026-12-08)
+
+### fix(update): выбор release asset
+
+- Исправлен awk-фильтр asset по архитектуре (`_${arch}.apk/.ipk`),
+  из-за которого release-путь падал и обновление уходило в feed-fallback.
+
+
+
 ## [0.47.2] (2026-12-08)
 
 ### fix(update): release-путь первичен
