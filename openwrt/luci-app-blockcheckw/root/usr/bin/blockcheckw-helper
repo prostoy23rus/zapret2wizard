@@ -9226,7 +9226,7 @@ _hl_mutate() (
 cmd_add_hostlist_domain() { _hl_mutate add "$@"; }
 cmd_remove_hostlist_domain() { _hl_mutate remove "$@"; }
 _hl_collect() {
-    local line token
+    local line token rc
     while IFS= read -r line || [ -n "$line" ]; do
         # Комментарии: строка, начинающаяся с # (после пробелов).
         case "$(printf "%s" "$line" | sed "s/^[[:space:]]*//")" in
@@ -9239,7 +9239,10 @@ _hl_collect() {
             [ -n "$token" ] || continue
             case "$token" in "#"*) continue ;; esac
             if ! _hl_valid "$token"; then skipped=$((skipped + 1)); continue; fi
-            if grep -qxF -e "$token" "$tmp"; then continue; fi
+            rc=0
+            grep -qxF -e "$token" "$tmp" || rc=$?
+            [ "$rc" -le 1 ] || return 1
+            [ "$rc" = 0 ] && continue
             printf '%s\n' "$token" >> "$tmp" || return 1
             written=$((written + 1))
         done

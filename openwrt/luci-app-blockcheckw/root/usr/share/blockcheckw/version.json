@@ -1,9 +1,9 @@
 {
-  "version": "0.47.4",
+  "version": "0.47.5",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(update): no-op возвращает success, а не ошибку"
+    "fix(hostlist): ошибки чтения staging снова валят save (регрессия CI)"
   ]
 }
