@@ -7921,7 +7921,9 @@ pkg_update_gt() {
     }'
 }
 pkg_update_http() {
-    curl -fsSL --proto "=https" --tlsv1.2 --connect-timeout 8 -m 90 -A "zapret2wizard-updater" "$1" -o "$2" 2>>"$PKG_UPDATE_LOG"
+    curl -fsSL --proto "=https" --tlsv1.2 --connect-timeout 8 -m 90 \
+        --retry 3 --retry-delay 2 --retry-all-errors \
+        -A "zapret2wizard-updater" "$1" -o "$2" 2>>"$PKG_UPDATE_LOG"
 }
 
 pkg_update_try_feed() {
@@ -7961,7 +7963,7 @@ pkg_update_try_release() {
     trap 'rm -rf "$tmp"' EXIT INT TERM
     arch=$(pkg_update_arch); [ -n "$arch" ] || return 1
     installed=$(pkg_update_current)
-    api_tag=$(curl -fsSL --proto "=https" --tlsv1.2 -m 20 -A "zapret2wizard-updater" \
+    api_tag=$(curl -fsSL --proto "=https" --tlsv1.2 -m 20 --retry 3 --retry-delay 2 --retry-all-errors -A "zapret2wizard-updater" \
         "https://api.github.com/repos/prostoy23rus/zapret2wizard/releases/latest" 2>/dev/null \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
     pkg_update_http "$RELEASE_LATEST/RELEASE-MANIFEST" "$tmp/RELEASE-MANIFEST" || return 1

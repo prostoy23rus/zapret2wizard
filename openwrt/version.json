@@ -1,9 +1,9 @@
 {
-  "version": "0.48.5",
+  "version": "0.48.6",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(update): LuCI не показывает ложную ошибку при перезапуске rpcd"
+    "fix(update): retry при сетевых сбоях GitHub"
   ]
 }

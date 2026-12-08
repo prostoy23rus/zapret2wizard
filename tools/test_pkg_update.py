@@ -9,6 +9,10 @@ class PkgUpdate(unittest.TestCase):
     def setUp(self):
         self.src = HELPER.read_text(encoding="utf-8")
         self.block = self.src[self.src.index("cmd_pkg_update() {"):]
+    def test_update_downloads_retry(self):
+        region = self.src[self.src.index("PKG_UPDATE_LOG="):self.src.index("cmd_update() (")]
+        self.assertIn("--retry 3", region)
+
     def test_no_insecure_tls_in_update_path(self):
         region = self.src[self.src.index("PKG_UPDATE_LOG="):self.src.index("cmd_update() (")]
         self.assertNotIn("-k ", region)
