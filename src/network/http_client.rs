@@ -240,36 +240,54 @@ pub async fn marked_tcp_connect(addr: SocketAddr, fwmark: u32) -> io::Result<Tcp
 // ── TLS configuration ───────────────────────────────────────────────────────
 
 pub fn make_tls_config(protocol: Protocol) -> Arc<ClientConfig> {
+    make_tls_config_with_hello(protocol, crate::config::browser_tls_hello())
+}
+
+pub fn make_tls_config_with_hello(protocol: Protocol, browser_hello: bool) -> Arc<ClientConfig> {
     let root_store =
         rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
 
-    let mut config = ClientConfig::builder()
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-
-    // Set TLS version constraints
-    match protocol {
+    let mut config = match protocol {
         Protocol::HttpsTls12 => {
-            config.alpn_protocols = vec![b"http/1.1".to_vec()];
-            // Only TLS 1.2
+            // Only TLS 1.2 (1-packet ClientHello; also used by lightweight DoH fetches)
             let versions = &[&rustls::version::TLS12];
-            config = ClientConfig::builder_with_protocol_versions(versions)
-                .with_root_certificates(rustls::RootCertStore::from_iter(
-                    webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
-                ))
-                .with_no_client_auth();
-            config.alpn_protocols = vec![b"http/1.1".to_vec()];
+            ClientConfig::builder_with_protocol_versions(versions)
+                .with_root_certificates(root_store)
+                .with_no_client_auth()
         }
         Protocol::HttpsTls13 => {
+            use rustls::crypto::aws_lc_rs::kx_group;
+            let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+            provider.kx_groups = if browser_hello {
+                // Browser-like post-quantum hybrid X25519MLKEM768 first -> ~1700B 2-packet ClientHello
+                vec![
+                    kx_group::X25519MLKEM768,
+                    kx_group::X25519,
+                    kx_group::SECP256R1,
+                    kx_group::SECP384R1,
+                ]
+            } else {
+                vec![
+                    kx_group::X25519,
+                    kx_group::SECP256R1,
+                    kx_group::SECP384R1,
+                    kx_group::X25519MLKEM768,
+                ]
+            };
             let versions = &[&rustls::version::TLS13];
-            config = ClientConfig::builder_with_protocol_versions(versions)
-                .with_root_certificates(rustls::RootCertStore::from_iter(
-                    webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
-                ))
-                .with_no_client_auth();
-            config.alpn_protocols = vec![b"http/1.1".to_vec()];
+            ClientConfig::builder_with_provider(Arc::new(provider))
+                .with_protocol_versions(versions)
+                .expect("TLS 1.3 supported by aws-lc-rs provider")
+                .with_root_certificates(root_store)
+                .with_no_client_auth()
         }
-        Protocol::Http => {} // no TLS
+        Protocol::Http => ClientConfig::builder()
+            .with_root_certificates(root_store)
+            .with_no_client_auth(),
+    };
+
+    if matches!(protocol, Protocol::HttpsTls12 | Protocol::HttpsTls13) {
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
     }
 
     Arc::new(config)
@@ -1401,6 +1419,49 @@ mod tests {
             Some("host".to_string())
         );
         assert_eq!(extract_host_from_url("/relative/path"), None);
+    }
+
+    fn capture_client_hello_wire(protocol: Protocol, browser_hello: bool) -> Vec<u8> {
+        let cfg = make_tls_config_with_hello(protocol, browser_hello);
+        let server_name = rustls::pki_types::ServerName::try_from("www.youtube.com").unwrap();
+        let mut conn = rustls::ClientConnection::new(cfg, server_name).unwrap();
+        let mut wire = Vec::new();
+        conn.write_tls(&mut wire).unwrap();
+        wire
+    }
+
+    #[test]
+    fn browser_tls13_client_hello_spans_two_packets() {
+        let wire = capture_client_hello_wire(Protocol::HttpsTls13, true);
+        assert!(
+            wire.len() > 1400,
+            "expected 2-packet (>1400 B) PQ ClientHello, got {} B",
+            wire.len()
+        );
+        assert!(
+            wire.windows(2).any(|w| w == [0x11, 0xec]),
+            "expected X25519MLKEM768 named group (0x11ec) in ClientHello"
+        );
+    }
+
+    #[test]
+    fn compact_tls13_client_hello_fits_single_packet() {
+        let wire = capture_client_hello_wire(Protocol::HttpsTls13, false);
+        assert!(
+            wire.len() > 100 && wire.len() < 600,
+            "expected compact single-packet TLS 1.3 ClientHello (100..600 B), got {} B",
+            wire.len()
+        );
+    }
+
+    #[test]
+    fn tls12_client_hello_stays_compact() {
+        let wire = capture_client_hello_wire(Protocol::HttpsTls12, true);
+        assert!(
+            wire.len() > 100 && wire.len() < 600,
+            "expected compact TLS 1.2 ClientHello (100..600 B), got {} B",
+            wire.len()
+        );
     }
 }
 

@@ -275,6 +275,8 @@ function makeHarness(handlers) {
       }
       if (cmd === 'evolve_status') {
         const next = statusQueue.length ? statusQueue.shift() : { provider: 'AS25490', running: false, total_genomes: 0, history: [], top: [], log_age_sec: 999 };
+        if (next instanceof Error) return Promise.reject(next);
+        if (typeof next === 'string') return Promise.resolve({ stdout: next });
         return Promise.resolve({ stdout: JSON.stringify(next) });
       }
       if (cmd === 'evolve_suggestion') {
@@ -473,6 +475,27 @@ function makeHarness(handlers) {
   assert.equal(h.context.longJobTitle(['catalog_fetch']), 'загрузку каталога');
   assert.equal(h.context.longJobTitle(['evolve_import']), 'импорт геномов');
   console.log('PASS: fix_ytapi uses 600s timeout, restores summary on error, and longJobTitle maps actions');
+
+  // 8. Polling resilience on transient RPC reject and empty stdout
+  h.timers.forEach(t => { t.cleared = true; });
+  h.context.lastEvoRunning = true;
+  h.context.evoPollRetry = 0;
+  statusQueue.push(
+    new Error('rpc timeout'),
+    '',
+    { provider: 'AS25490', running: true, phase: 'тест стабильности 2/3', progress_done: 3, progress_total: 12, log_age_sec: 1, history: [], top: [], total_genomes: 1 }
+  );
+  h.context.refreshEvolution();
+  await flushMicrotasks();
+  assert.equal(h.context.evoPollRetry, 1);
+  assert(h.timers.some(t => !t.cleared && t.ms === 5000), '5s retry timer must be scheduled after RPC error');
+  await h.runTimers(5000);
+  assert.equal(h.context.evoPollRetry, 2);
+  assert(h.timers.some(t => !t.cleared && t.ms === 4000), '4s retry timer must be scheduled after empty stdout');
+  await h.runTimers(4000);
+  assert.equal(h.context.evoPollRetry, 0, 'evoPollRetry must reset after valid status');
+  assert(summaryEl.textContent.includes('тест стабильности 2/3 (3/12)'), 'recovered phase missing: ' + summaryEl.textContent);
+  console.log('PASS: refreshEvolution recovers from transient RPC errors and empty responses');
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;

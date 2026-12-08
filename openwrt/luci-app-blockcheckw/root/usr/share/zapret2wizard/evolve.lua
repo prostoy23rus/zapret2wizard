@@ -202,6 +202,10 @@ local function parse_genome(args)
     for tok in s:gmatch("%-%-lua%-desync=(%S+)") do
         if tok:find("^wssize") then
             g.prefix = tok
+        elseif tok:find("^tls_client_hello_clone:") then
+            g.clone = tok
+        elseif tok:find("^multisplit:.*:badsum:") or tok:find("^multidisorder:.*:badsum:") then
+            g.badsum_pair = tok
         elseif tok:find("^fake:") then
             g.fake = tok
         elseif tok:find("^fakeddisorder") or tok:find("^multisplit") or tok:find("^multidisorder") then
@@ -221,7 +225,9 @@ local function compose_genome(g)
     parts[#parts + 1] = "--payload=" .. (g.payload or "tls_client_hello")
     if g.in_range then parts[#parts + 1] = "--in-range=" .. g.in_range end
     if g.prefix then parts[#parts + 1] = "--lua-desync=" .. g.prefix end
+    if g.clone then parts[#parts + 1] = "--lua-desync=" .. g.clone end
     if g.fake then parts[#parts + 1] = "--lua-desync=" .. g.fake end
+    if g.badsum_pair then parts[#parts + 1] = "--lua-desync=" .. g.badsum_pair end
     if g.split then parts[#parts + 1] = "--lua-desync=" .. g.split end
     if g.hostfake and not g.split then parts[#parts + 1] = "--lua-desync=" .. g.hostfake end
     if g.extra then parts[#parts + 1] = "--lua-desync=" .. g.extra end
@@ -242,14 +248,22 @@ local function crossover(a, b)
     if ga.circular and gb.circular then return a end
     if ga.circular then ga = gb end
     if gb.circular then gb = ga end
+    local use_a_clone = (math.random(1, 2) == 1)
+    local clone_p = use_a_clone and (ga.clone and ga or gb) or (gb.clone and gb or ga)
     local child = {
         payload = (ga.payload == "all" or gb.payload == "all") and "all" or (ga.payload or gb.payload),
         prefix = (math.random(1, 2) == 1) and (ga.prefix or gb.prefix) or (gb.prefix or ga.prefix),
-        fake = (math.random(1, 2) == 1) and (ga.fake or gb.fake) or (gb.fake or ga.fake),
+        clone = clone_p.clone,
+        fake = clone_p.clone and clone_p.fake or ((math.random(1, 2) == 1) and (ga.fake or gb.fake) or (gb.fake or ga.fake)),
+        badsum_pair = (math.random(1, 2) == 1) and (ga.badsum_pair or gb.badsum_pair) or (gb.badsum_pair or ga.badsum_pair),
         split = (math.random(1, 2) == 1) and (gb.split or ga.split) or (ga.split or gb.split),
         hostfake = ga.hostfake or gb.hostfake,
         extra = (math.random(1, 3) == 1) and (ga.extra or gb.extra) or nil,
     }
+    -- Защита инварианта: fake:blob=hs* валиден только в паре со своим tls_client_hello_clone.
+    if not child.clone and child.fake and child.fake:find("blob=hs") then
+        child.fake = string.format(random_of(FAKE_STYLES), math.random(2, 6))
+    end
     -- мутация: меняем позицию (сохраняя seqovl/pattern/tcp_md5), либо добавляем seqovl=1
     if child.split and math.random(1, 3) == 1 then
         local pos = random_of(POS)
@@ -267,10 +281,26 @@ local function crossover(a, b)
 end
 
 
--- Собрать геном: необязательный wssize-префикс, fake и нарезка в разном порядке.
+-- Собрать геном: необязательный wssize-префикс, TSPU 3.0 ветки (клон-фейк /
+-- send-эхо / data-фаза payload=all), fake и нарезка в разном порядке.
 local function build_genome(rng)
+    if rng < 0.15 then
+        local rep = math.random(3, 6)
+        local extra = (math.random(1, 2) == 1) and (" --lua-desync=multidisorder:pos=" .. random_of(POS)) or ""
+        return string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5:repeats=%d%s", rep, extra)
+    elseif rng < 0.25 then
+        return "--payload=tls_client_hello --lua-desync=send:repeats=2 --lua-desync=multidisorder:pos=" .. random_of(POS)
+    elseif rng < 0.40 then
+        local rep = (math.random(1, 2) == 1) and 2 or 4
+        local mode = (math.random(1, 2) == 1) and "multisplit" or "multidisorder"
+        return string.format(
+            "--payload=all --lua-desync=%s:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=%d --lua-desync=%s:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1",
+            mode, rep, mode
+        )
+    end
+
     local parts = {}
-    if rng < 0.25 then
+    if rng < 0.55 then
         parts[#parts + 1] = "--lua-desync=wssize:wsize=1:scale=6"
     end
 

@@ -16,6 +16,53 @@ local function is_ipv4(s)
     return true
 end
 
+-- Google/YouTube ASN15169 IPv4 prefixes (excludes ISP-local GGC caches).
+local GOOGLE_IP_PREFIXES = {
+    "74.125.", "173.194.", "209.85.", "142.250.", "142.251.",
+    "172.217.", "172.253.", "216.58.", "216.239.", "108.177.",
+    "64.233.", "66.102.", "66.249.", "72.14.", "192.178.",
+}
+
+function M.is_google_ip(ip)
+    if not is_ipv4(ip) then return false end
+    for _, pfx in ipairs(GOOGLE_IP_PREFIXES) do
+        if ip:sub(1, #pfx) == pfx then return true end
+    end
+    return false
+end
+
+function M.cluster_key(host)
+    local h = trim(host):lower()
+    local sn = h:match("(sn%-[%w%-]+)")
+    return sn or h
+end
+
+local function is_valid_gv_host(h)
+    return h:match("^rr%d+%-%-%-sn%-[%w%-]+%.googlevideo%.com$") ~= nil
+        or h:match("^sn%-[%w%-]+%.googlevideo%.com$") ~= nil
+end
+
+-- Filter real Google GGC nodes from (host, ip) pairs, deduplicated by sn-* cluster and IP.
+function M.select_google_nodes(pairs_list, max_nodes)
+    max_nodes = tonumber(max_nodes) or 5
+    if max_nodes < 1 then max_nodes = 1 end
+    local seen_cluster, seen_ip, out = {}, {}, {}
+    for _, item in ipairs(pairs_list or {}) do
+        local h = trim(type(item) == "table" and item.host or ""):lower()
+        local ip = trim(type(item) == "table" and item.ip or "")
+        if h ~= "" and is_valid_gv_host(h) and M.is_google_ip(ip) then
+            local ck = M.cluster_key(h)
+            if not seen_cluster[ck] and not seen_ip[ip] then
+                seen_cluster[ck] = true
+                seen_ip[ip] = true
+                out[#out + 1] = { host = h, ip = ip, cluster = ck }
+                if #out >= max_nodes then break end
+            end
+        end
+    end
+    return out
+end
+
 -- YouTube watch HTML -> unique googlevideo sn hosts (rrN---sn-...).
 function M.parse_hosts(text)
     local seen, out = {}, {}
@@ -94,13 +141,29 @@ function M.build(dead, alive, max_elements)
     }
 end
 
--- CLI: hosts <html-file> | build <dead-file> <alive-file> [max-elements]
+-- CLI: hosts <html-file> | build <dead-file> <alive-file> [max-elements] | google_nodes <pairs-file> [max]
 local mode = arg and arg[1] or ""
 if mode == "hosts" then
     local f = io.open(arg[2] or "", "r")
     local text = f and f:read("*a") or ""
     if f then f:close() end
     for _, h in ipairs(M.parse_hosts(text)) do print(h) end
+elseif mode == "google_nodes" then
+    local pairs_list = {}
+    local f = io.open(arg[2] or "", "r")
+    if f then
+        for line in f:lines() do
+            local h, ip = line:match("^%s*(%S+)%s+(%S+)")
+            if h and ip then
+                pairs_list[#pairs_list + 1] = { host = h, ip = ip }
+            end
+        end
+        f:close()
+    end
+    local nodes = M.select_google_nodes(pairs_list, arg[3] or 5)
+    for _, n in ipairs(nodes) do
+        print(n.host .. " " .. n.ip)
+    end
 elseif mode == "build" then
     local dead = M.read_list(arg[2] or "")
     local alive = M.read_list(arg[3] or "")
@@ -113,6 +176,6 @@ elseif mode == "build" then
     print("capped=" .. tostring(s.capped))
     for _, e in ipairs(elements) do print("element=" .. e) end
 else
-    io.stderr:write("usage: dead_clusters.lua hosts <file> | build <dead> <alive> [max]\n")
+    io.stderr:write("usage: dead_clusters.lua hosts <file> | build <dead> <alive> [max] | google_nodes <pairs> [max]\n")
     os.exit(1)
 end

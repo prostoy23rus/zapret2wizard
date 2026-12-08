@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.48.14] (2026-12-09)
+- **feat(scanner,tls):** в Rust-сканере `blockcheckw` добавлен глобальный флаг `--tls-hello=browser|compact` (по умолчанию `browser`): TLS 1.3 ставит `X25519MLKEM768` первым и отправляет браузерный 2-пакетный ClientHello (>1400 Б).
+- **feat(tspu3,helper,evolve,circular):** внедрены этапы 1 и 2 (`Family 12 TSPU 3.0`: `tls_client_hello_clone:blob=hs1/hs2`, `send:repeats=2`, `--payload=all` `badsum:pos=2:nodrop:repeats=2|4`; раздельная классификация `sni` / `ipdrop` / `freeze` в `transport_check` и `netcheck`; режим `rotor` `fails=1:time=30:retrans=2` и `nld=3`; фильтрация ISP-кэшей по ASN15169 Google-префиксам в `dead_clusters.lua google_nodes`, команда `yt_multinode` в `blockcheckw-helper` и жадный set-cover в `circular-builder.lua`).
+- **fix(evolve,ui):** добавлен retry-механизм `evoPollRetry`/`scheduleEvoPoll` в `refreshEvolution()` при кратковременных ошибках `rpcd`/пустом stdout и построчный прогресс `тест стабильности t/N` в `cmd_evolve`.
+
 ## [0.48.13] (2026-12-09)
 - **fix(evolve,ui):** исправлен `ReferenceError` в `refreshEvolution()` — восстановлены автоопрос каждые 4 с, состояние кнопок Старт/Стоп и модалка подтверждения «Спросить перед применением»; добавлен тумблер включения ночного обучения (`cron_evolve`), асинхронный `runLongHelper` для `catalog_fetch` и URL-импорта, таймаут `fix_ytapi --deep` увеличен до 600 с, убран лишний стартовый вызов `memory_dump`.
 - **fix(evolve,helper):** `_scan_status_stale()` больше не считает живую эволюцию (`/tmp/bcw_evolve.running`) зависшим сканом и защищает её от `SIGKILL` из `health_tick`/`scan_busy`; в `cmd_evolve_start` добавлены проверка `scan_busy` и `setsid`-отвязка от `rpcd`; пробные применения больше не перезаписывают `.last_good_config` и не плодят `.bak.*`; при `applied=0` служба перезапускается на восстановленном конфиге, перед `fix_ytapi --deep` чисто освобождается `bcw_scan.lock`; `cmd_evolve_nightly` пропускает выключенные пресеты.

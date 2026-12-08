@@ -468,6 +468,133 @@ printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n' "$stale_rc" "$night_out" "$set_out"
         self.assertIn("-q set zapret2wizard.main.cron_evolve=0", uci_log)
         self.assertIn("cron_reinstalled", uci_log)
 
+    def test_tspu3_techniques_and_rotor_and_evolve_progress(self):
+        helper_src = HELPER.read_text(encoding="utf-8")
+        self.assertIn("tls_client_hello_clone:blob=hs1", helper_src)
+        self.assertIn("send:repeats=2", helper_src)
+        self.assertIn("badsum:pos=2:nodrop:repeats=4", helper_src)
+        self.assertIn("badsum:pos=2:nodrop:repeats=2", helper_src)
+        self.assertIn("тест стабильности $t/$tests", helper_src)
+
+        # evolve.lua import + crossover invariant check for clone & payload=all badsum
+        genomes = self.work / "genomes_tspu3.json"
+        imp_file = self.work / "import_tspu3.json"
+        clone_s = "--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5:repeats=6 --lua-desync=multidisorder:pos=midsld"
+        send_s = "--payload=tls_client_hello --lua-desync=send:repeats=2 --lua-desync=multidisorder:pos=midsld"
+        bad_s = "--payload=all --lua-desync=multisplit:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=4 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1"
+        imp_file.write_text(json.dumps({
+            "provider": "AS12389",
+            "genomes": [
+                {"args": clone_s, "ok": 4, "best": 800000, "stability": 100},
+                {"args": send_s, "ok": 3, "best": 700000, "stability": 100},
+                {"args": bad_s, "ok": 2, "best": 600000, "stability": 100},
+            ],
+        }), encoding="utf-8")
+        pi = subprocess.run([LUA, str(EVOLVE), "import", str(genomes), "AS12389", str(imp_file)],
+                            env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(pi.returncode, 0, pi.stderr)
+        res_imp = json.loads(pi.stdout)
+        self.assertTrue(res_imp["ok"])
+        self.assertEqual(res_imp["imported"], 3)
+        self.assertEqual(res_imp["rejected"], 0)
+
+        corpus = self.work / "tspu3_corpus.txt"
+        pg = subprocess.run([LUA, str(EVOLVE), "gen", str(genomes), "AS12389", str(corpus), "www.youtube.com", "24"],
+                            env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(pg.returncode, 0, pg.stderr)
+        cands = json.loads((self.work / "tspu3_corpus.txt.candidates").read_text(encoding="utf-8"))
+        for c in cands:
+            a = c["args"]
+            if "blob=hs" in a:
+                self.assertIn("tls_client_hello_clone", a, "dangling clone blob without tls_client_hello_clone: " + a)
+
+        # circular-builder.lua rotor mode + nld=3 + orthogonal families (clone, send_echo, data_badsum)
+        cb = ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/circular-builder.lua"
+        cb_in = self.work / "cb_scan.json"
+        cb_in.write_text(json.dumps({
+            "strategies": [
+                {"args": clone_s},
+                {"args": "--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs2 --lua-desync=fake:blob=hs2:tcp_md5:repeats=4"},
+                {"args": send_s},
+                {"args": bad_s},
+            ]
+        }), encoding="utf-8")
+        pcb = subprocess.run([LUA, str(cb), str(cb_in), "2", "15", "4", "rotor", "tls_client_hello", "preset_youtube", "3"],
+                             env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(pcb.returncode, 0, pcb.stderr)
+        self.assertIn("--lua-desync=circular:fails=1:time=30:retrans=2:nld=3:reset", pcb.stdout)
+        self.assertIn(":strategy=1", pcb.stdout)
+        self.assertIn(":strategy=2", pcb.stdout)
+        self.assertIn(":strategy=3", pcb.stdout)
+        self.assertNotIn("blob=hs2", pcb.stdout, "second clone should be deduplicated by orthogonal clone family")
+
+    def test_stage2_greedy_multinode_circular_and_yt_multinode(self):
+        cb = ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/circular-builder.lua"
+        matrix = self.work / "multinode_matrix.json"
+        n_soft = "rr1---sn-soft-1.googlevideo.com"
+        n_h1 = "rr2---sn-hard-a.googlevideo.com"
+        n_h2 = "rr3---sn-hard-b.googlevideo.com"
+        n_h3 = "rr4---sn-hard-c.googlevideo.com"
+        s_soft_only = "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6"
+        s_cover_ab = "--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5"
+        s_cover_c = "--payload=tls_client_hello --lua-desync=send:repeats=2 --lua-desync=multidisorder:pos=midsld"
+        matrix.write_text(json.dumps({
+            "nodes": [n_soft, n_h1, n_h2, n_h3],
+            "candidates": [
+                {"args": s_soft_only, "results": {n_soft: 100, n_h1: 0, n_h2: 0, n_h3: 0}},
+                {"args": s_cover_ab, "results": {n_soft: 100, n_h1: 100, n_h2: 85, n_h3: 0}},
+                {"args": s_cover_c, "results": {n_soft: 100, n_h1: 0, n_h2: 0, n_h3: 100}},
+            ],
+        }), encoding="utf-8")
+        # Omit nld (or pass 2) — greedy set-cover with >=2 hard sn-* clusters auto-promotes nld=3.
+        pg = subprocess.run([LUA, str(cb), str(matrix), "2", "15", "4", "rotor", "tls_client_hello", "youtube", "2"],
+                            env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(pg.returncode, 0, pg.stderr)
+        self.assertIn("--lua-desync=circular:fails=1:time=30:retrans=2:nld=3:reset", pg.stdout)
+        self.assertIn("tls_client_hello_clone:blob=hs1:strategy=1", pg.stdout)
+        self.assertIn("send:repeats=2:strategy=2", pg.stdout)
+        self.assertNotIn("wssize", pg.stdout, "soft-only candidate should not be picked by greedy set-cover")
+
+        dead_mod = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/dead_clusters.lua"
+        hosts_f = self.work / "dead_hosts.txt"
+        hosts_f.write_text(
+            "rr1---sn-isp-1.googlevideo.com\n"
+            "rr2---sn-google-a.googlevideo.com\n"
+            "rr3---sn-google-b.googlevideo.com\n",
+            encoding="utf-8",
+        )
+        script = f"""
+BCW_LIB_ONLY=1
+. "{HELPER}"
+DEAD_CLUSTERS_HOSTS="{hosts_f}"
+DEAD_CLUSTERS_MODULE="{dead_mod}"
+dead_clusters_resolve() {{
+    case "$1" in
+        *sn-isp-1*) echo "91.122.5.10" ;;
+        *sn-google-a*) echo "142.250.40.10" ;;
+        *sn-google-b*) echo "173.194.50.20" ;;
+    esac
+}}
+_net_doh4() {{ return 1; }}
+curl() {{
+    case "$*" in
+        *rr2---sn-google-a*) printf '000' ;;
+        *rr3---sn-google-b*) printf '204' ;;
+    esac
+}}
+cmd_yt_multinode 4
+"""
+        rm = subprocess.run([SH, "-c", script], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(rm.returncode, 0, rm.stderr)
+        res = json.loads(rm.stdout.strip())
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["total"], 2)
+        self.assertEqual(res["hard"], 1)
+        hosts_out = [n["host"] for n in res["nodes"]]
+        self.assertEqual(hosts_out, ["rr2---sn-google-a.googlevideo.com", "rr3---sn-google-b.googlevideo.com"])
+        self.assertTrue(res["nodes"][0]["hard"])
+        self.assertFalse(res["nodes"][1]["hard"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

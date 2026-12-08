@@ -853,6 +853,15 @@ curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-des
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=send:ipfrag:ipfrag_pos_tcp=32
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multidisorder:pos=midsld,1
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=midsld:send:delay=50
+
+# --- Family 12: TSPU 3.0 (клон-фейк, send-эхо, двухсторонняя дробилка data-фазы с дозами badsum) ---
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5:repeats=6
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs2 --lua-desync=fake:blob=hs2:tcp_md5:repeats=6 --lua-desync=multidisorder:pos=midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=send:repeats=2 --lua-desync=multidisorder:pos=midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=4 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multidisorder:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:pos=2 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 EOF
 
     # Family 7: Window Size Scaling (wssize) - STRICTLY for non-discord targets
@@ -2314,7 +2323,11 @@ EOF
 
             if [ "$need_circ" = "1" ]; then
                 write_status "running" 93 "Сборка Circular-связки: $circular_reason"
-                lua "$CIRCULAR_BUILDER" "$OUTPUT_SCAN" 2 15 4 loop tls_client_hello "$target" > "$OUTPUT_CIRCULAR" 2>> "$LOG_FILE"
+                local circ_nld=2
+                case "$target" in
+                    *youtube*|*googlevideo*) circ_nld=3 ;;
+                esac
+                lua "$CIRCULAR_BUILDER" "$OUTPUT_SCAN" 2 15 4 loop tls_client_hello "$target" "$circ_nld" > "$OUTPUT_CIRCULAR" 2>> "$LOG_FILE"
                 local circ_text=$(tr '\n' ' ' < "$OUTPUT_CIRCULAR" 2>/dev/null)
                 circular_members=$(printf '%s' "$circ_text" | grep -o 'strategy=[0-9]*' | sort -u | wc -l)
                 circular_members=$(printf '%s' "$circular_members" | tr -d ' ')
@@ -6261,9 +6274,224 @@ _net_dns() {
     ' | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | sort -u
 }
 
+_net_doh4() {
+    local host="$1" r="" ip=""
+    command -v curl >/dev/null 2>&1 || return 1
+    r=$(curl -4 -s -m 6 "https://dns.google/resolve?name=$host&type=A" 2>/dev/null)
+    [ -n "$r" ] || r=$(curl -4 -s -m 6 --resolve "dns.google:443:8.8.8.8" "https://dns.google/resolve?name=$host&type=A" 2>/dev/null)
+    [ -n "$r" ] || r=$(curl -4 -s -m 6 -H "accept: application/dns-json" "https://cloudflare-dns.com/dns-query?name=$host&type=A" 2>/dev/null)
+    ip=$(printf '%s' "$r" | grep -oE '"data":"([0-9]{1,3}\.){3}[0-9]{1,3}"' | head -n 1 | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}')
+    [ -n "$ip" ] || return 1
+    printf '%s\n' "$ip"
+}
+
+# Дискриминатор SNI-фильтр vs IP-дроп (идея из tspu-class-test 3.0):
+# TLS с чужим SNI (cloudflare) на IP узла — ошибка сертификата (rc=60) или
+# ответ 0 означает, что сервер ответил (SNI-фильтр), таймаут — IP-дроп.
+_net_sni_vs_ipdrop() {
+    local host="$1" ip="$2" tn="" wr=0
+    [ -n "$host" ] && [ -n "$ip" ] || { echo "unknown"; return 0; }
+    tn=$(curl -4 -skI -m 6 --resolve "$host:443:$ip" -o /dev/null -w '%{http_code}' "https://$host/" 2>/dev/null)
+    case "$tn" in
+        200|301|302|403|404) echo "open"; return 0 ;;
+    esac
+    curl -4 -sI -m 6 --resolve "www.cloudflare.com:443:$ip" -o /dev/null "https://www.cloudflare.com/" 2>/dev/null
+    wr=$?
+    if [ "$wr" = "0" ] || [ "$wr" = "60" ]; then
+        echo "sni"
+    else
+        echo "ipdrop"
+    fi
+}
+
+cmd_transport_check() {
+    local host="${1:-www.youtube.com}"
+    if ! command -v curl >/dev/null 2>&1; then
+        echo '{"ok":false,"error":"curl not installed"}'
+        return 1
+    fi
+    local nft_ok=0 wg_ok=0 xfrm_ok=0 esp4_ok=0
+    command -v nft >/dev/null 2>&1 && nft_ok=1
+    if command -v wg >/dev/null 2>&1 && { [ -d /sys/module/wireguard ] || grep -qs '^wireguard' /proc/modules 2>/dev/null; }; then
+        wg_ok=1
+    fi
+    [ -e /proc/net/xfrm_stat ] && xfrm_ok=1
+    if grep -qs '^esp4' /proc/modules 2>/dev/null || [ -d /sys/module/esp4 ] || [ "$xfrm_ok" = "1" ]; then
+        esp4_ok=1
+    fi
+
+    local ctrl_tls=0 ccode="" u=""
+    for u in "https://www.cloudflare.com/cdn-cgi/trace" "https://www.wikipedia.org/" "https://www.iana.org/"; do
+        ccode=$(curl -4 -skI -m 6 -o /dev/null -w '%{http_code}' "$u" 2>/dev/null)
+        case "$ccode" in
+            200|301|302) ctrl_tls=1; break ;;
+        esac
+    done
+
+    local node_ip="" node_class="unknown"
+    node_ip=$(_net_doh4 "$host" 2>/dev/null || true)
+    [ -n "$node_ip" ] || node_ip=$(_net_dns "$host" 1.1.1.1 2>/dev/null | head -n 1)
+    if [ -n "$node_ip" ]; then
+        node_class=$(_net_sni_vs_ipdrop "$host" "$node_ip")
+    fi
+
+    local freeze=0 fz1=0 fz2=0 fz_url="" fz_host="" fz_ip="" fh=""
+    for u in "https://proof.ovh.net/files/10Mb.dat" "https://nbg1-speed.hetzner.de/10MB.bin" "https://speedtest.tele2.net/10MB.zip"; do
+        fh=$(printf '%s' "$u" | sed 's|^https://||; s|/.*$||')
+        fz_ip=$(_net_doh4 "$fh" 2>/dev/null || true)
+        if [ -n "$fz_ip" ]; then
+            fz1=$(curl -4 -sk -m 12 --speed-limit 1000 --speed-time 5 -r 0-2999999 --resolve "$fh:443:$fz_ip" -o /dev/null -w '%{size_download}' "$u" 2>/dev/null)
+        else
+            fz1=$(curl -4 -sk -m 12 --speed-limit 1000 --speed-time 5 -r 0-2999999 -o /dev/null -w '%{size_download}' "$u" 2>/dev/null)
+        fi
+        case "$fz1" in ''|*[!0-9]*) fz1=0 ;; *) fz1=$((fz1 + 0)) ;; esac
+        if [ "$fz1" -gt 0 ]; then
+            fz_url="$u"; fz_host="$fh"; break
+        fi
+    done
+    if [ "$fz1" -ge 5000 ] && [ "$fz1" -lt 100000 ] && [ -n "$fz_url" ]; then
+        if [ -n "$fz_ip" ]; then
+            fz2=$(curl -4 -sk -m 12 --speed-limit 1000 --speed-time 5 -r 0-2999999 --resolve "$fz_host:443:$fz_ip" -o /dev/null -w '%{size_download}' "$fz_url" 2>/dev/null)
+        else
+            fz2=$(curl -4 -sk -m 12 --speed-limit 1000 --speed-time 5 -r 0-2999999 -o /dev/null -w '%{size_download}' "$fz_url" 2>/dev/null)
+        fi
+        case "$fz2" in ''|*[!0-9]*) fz2=0 ;; *) fz2=$((fz2 + 0)) ;; esac
+        if [ "$fz2" -ge 5000 ] && [ "$fz2" -lt 100000 ]; then
+            freeze=1
+        fi
+    fi
+
+    local tclass="unknown" advice=""
+    if [ "$ctrl_tls" = "0" ] && [ "$node_class" = "unknown" ]; then
+        tclass="unknown"
+    elif [ "$node_class" = "ipdrop" ] && [ "$freeze" = "1" ]; then
+        tclass="ipdrop+freeze"
+    elif [ "$node_class" = "ipdrop" ]; then
+        tclass="ipdrop"
+    elif [ "$node_class" = "open" ] && [ "$freeze" = "1" ]; then
+        tclass="open+freeze"
+    elif [ "$node_class" = "open" ]; then
+        tclass="open"
+    elif [ "$freeze" = "1" ]; then
+        tclass="sni+freeze"
+    else
+        tclass="$node_class"
+    fi
+
+    case "$tclass" in
+        *ipdrop*) advice="ipdrop: узел закрыт по IP — стратегии nfqws2 бессильны, нужен туннель" ;;
+        *freeze*) advice="freeze: объёмная заморозка (~16-20 КБ) — помогает дробление на потоки или туннель" ;;
+        sni) advice="sni: обычная фильтрация по SNI — применимы стратегии nfqws2" ;;
+        open) advice="open: узел отвечает без обхода" ;;
+        *) advice="не удалось определить транспортный класс (нет контрольного TLS или IP)" ;;
+    esac
+
+    printf '{"ok":true,"host":"%s","ip":"%s","control_tls":%s,"node_class":"%s","freeze":%s,"fz1":%s,"fz2":%s,"transport_class":"%s","kernel":{"nft":%s,"wireguard":%s,"xfrm":%s,"esp4":%s},"advice":"%s"}\n' \
+        "$host" "$node_ip" \
+        "$([ "$ctrl_tls" = 1 ] && echo true || echo false)" \
+        "$node_class" \
+        "$([ "$freeze" = 1 ] && echo true || echo false)" \
+        "$fz1" "$fz2" "$tclass" \
+        "$nft_ok" "$wg_ok" "$xfrm_ok" "$esp4_ok" "$advice"
+}
+
+YT_GOOGLE_GGC_FALLBACK_HOSTS="rr1---sn-4g5e6nsz.googlevideo.com rr2---sn-4g5ednsd.googlevideo.com rr1---sn-aigzrn7e.googlevideo.com rr1---sn-4g5ednz7.googlevideo.com rr3---sn-4g5e6ns6.googlevideo.com rr2---sn-aigzrn7k.googlevideo.com"
+
+yt_collect_google_nodes() {
+    local max_nodes="${1:-5}"
+    case "$max_nodes" in ''|*[!0-9]*) max_nodes=5 ;; esac
+    [ "$max_nodes" -ge 1 ] || max_nodes=1
+    command -v lua >/dev/null 2>&1 || return 1
+    [ -r "$DEAD_CLUSTERS_MODULE" ] || return 1
+
+    local tmpdir
+    tmpdir=$(mktemp -d /tmp/bcw_yt_nodes.XXXXXX 2>/dev/null) || return 1
+    : > "$tmpdir/raw_hosts"
+    if [ -s "$DEAD_CLUSTERS_HOSTS" ]; then
+        cat "$DEAD_CLUSTERS_HOSTS" 2>/dev/null >> "$tmpdir/raw_hosts"
+    fi
+
+    local raw_cnt v fetched=0
+    raw_cnt=$(awk 'NF && !seen[$0]++' "$tmpdir/raw_hosts" | wc -l | tr -d ' ')
+    if [ "${raw_cnt:-0}" -lt $((max_nodes * 2)) ] && command -v curl >/dev/null 2>&1; then
+        for v in $DEAD_CLUSTERS_SEED_VIDEOS; do
+            fetched=$((fetched + 1))
+            [ "$fetched" -le 3 ] || break
+            curl -4 -sS -m 8 "https://www.youtube.com/watch?v=$v" -o "$tmpdir/page" 2>/dev/null || true
+            [ -s "$tmpdir/page" ] && lua "$DEAD_CLUSTERS_MODULE" hosts "$tmpdir/page" >> "$tmpdir/raw_hosts" 2>/dev/null || true
+        done
+    fi
+
+    awk 'NF && !seen[$0]++' "$tmpdir/raw_hosts" | head -n 24 > "$tmpdir/hosts"
+    : > "$tmpdir/pairs"
+    local h ip pcnt=0
+    while IFS= read -r h; do
+        [ -n "$h" ] || continue
+        ip=$(dead_clusters_resolve "$h" 2>/dev/null || true)
+        if [ -z "$ip" ]; then
+            ip=$(_net_doh4 "$h" 2>/dev/null || true)
+        fi
+        if [ -n "$ip" ]; then
+            printf '%s %s\n' "$h" "$ip" >> "$tmpdir/pairs"
+            pcnt=$((pcnt + 1))
+            [ "$pcnt" -lt $((max_nodes * 4)) ] || break
+        fi
+    done < "$tmpdir/hosts"
+
+    lua "$DEAD_CLUSTERS_MODULE" google_nodes "$tmpdir/pairs" "$max_nodes" > "$tmpdir/selected" 2>/dev/null || : > "$tmpdir/selected"
+    local sel_cnt
+    sel_cnt=$(wc -l < "$tmpdir/selected" 2>/dev/null | tr -d ' ')
+    if [ "${sel_cnt:-0}" -lt "$max_nodes" ]; then
+        for h in $YT_GOOGLE_GGC_FALLBACK_HOSTS; do
+            ip=$(dead_clusters_resolve "$h" 2>/dev/null || true)
+            if [ -z "$ip" ]; then
+                ip=$(_net_doh4 "$h" 2>/dev/null || true)
+            fi
+            if [ -n "$ip" ]; then
+                printf '%s %s\n' "$h" "$ip" >> "$tmpdir/pairs"
+            fi
+        done
+        lua "$DEAD_CLUSTERS_MODULE" google_nodes "$tmpdir/pairs" "$max_nodes" > "$tmpdir/selected" 2>/dev/null || true
+    fi
+    cat "$tmpdir/selected" 2>/dev/null || true
+    rm -rf "$tmpdir" 2>/dev/null || true
+}
+
+cmd_yt_multinode() {
+    local max_nodes="${1:-4}"
+    case "$max_nodes" in ''|*[!0-9]*) max_nodes=4 ;; esac
+    [ "$max_nodes" -ge 1 ] || max_nodes=1
+    if ! command -v curl >/dev/null 2>&1; then
+        echo '{"ok":false,"error":"curl not installed"}'
+        return 1
+    fi
+    local nodes_out host ip code is_hard total=0 hard=0 json_items=""
+    nodes_out=$(yt_collect_google_nodes "$max_nodes" 2>/dev/null || true)
+    if [ -n "$nodes_out" ]; then
+        local _ifs="$IFS"
+        IFS='
+'
+        for line in $nodes_out; do
+            host=${line%% *}
+            ip=${line#* }
+            [ -n "$host" ] && [ -n "$ip" ] && [ "$host" != "$ip" ] || continue
+            code=$(curl -4 -sS -k -o /dev/null -m 4 --connect-timeout 2 --resolve "$host:443:$ip" -w '%{http_code}' "https://$host/generate_204" 2>/dev/null || true)
+            case "$code" in
+                [234][0-9][0-9]) is_hard=false ;;
+                *) is_hard=true; hard=$((hard + 1)) ;;
+            esac
+            total=$((total + 1))
+            [ -n "$json_items" ] && json_items="${json_items},"
+            json_items="${json_items}{\"host\":\"$host\",\"ip\":\"$ip\",\"code\":\"${code:-000}\",\"hard\":$is_hard}"
+        done
+        IFS="$_ifs"
+    fi
+    printf '{"ok":true,"total":%d,"hard":%d,"nodes":[%s]}\n' "$total" "$hard" "$json_items"
+}
+
 cmd_netcheck() {
     local wl=0 rg=0 code blocking=none dns=unknown advice="ok"
-    local l="" p="" common="" bytes=0
+    local l="" p="" common="" bytes=0 tclass="unknown" yt_ip=""
     if ! command -v curl >/dev/null 2>&1; then
         echo '{"ok":false,"error":"curl not installed"}'
         return 1
@@ -6304,6 +6532,22 @@ cmd_netcheck() {
         fi
     fi
 
+    if [ "$rg" = "1" ]; then
+        yt_ip=$(printf '%s\n' "$p" | head -n 1)
+        if [ -n "$yt_ip" ]; then
+            tclass=$(_net_sni_vs_ipdrop www.youtube.com "$yt_ip")
+        else
+            tclass="sni"
+        fi
+        if [ "$blocking" = "throttle_16k" ]; then
+            case "$tclass" in
+                open|unknown|"") tclass="sni+freeze" ;;
+                *freeze*) ;;
+                *) tclass="${tclass}+freeze" ;;
+            esac
+        fi
+    fi
+
     case "$blocking" in
         none) advice="ok" ;;
         cidr_whitelist) advice="whitelist: обход только по домену/SNI, проверьте стратегию" ;;
@@ -6312,9 +6556,9 @@ cmd_netcheck() {
         dns_spoof) advice="DNS подменён: включите DoH/DoT и проверьте optimize_dns" ;;
     esac
 
-    printf '{"ok":%s,"blocking":"%s","cidr_whitelist":%s,"regular":%s,"dns":"%s","bytes_16k":%s,"advice":"%s"}\n' \
+    printf '{"ok":%s,"blocking":"%s","transport_class":"%s","cidr_whitelist":%s,"regular":%s,"dns":"%s","bytes_16k":%s,"advice":"%s"}\n' \
         "$([ "$blocking" = none ] && echo true || echo false)" \
-        "$blocking" "$wl" "$rg" "$dns" "$bytes" "$advice"
+        "$blocking" "$tclass" "$wl" "$rg" "$dns" "$bytes" "$advice"
 }
 
 # Ключ сервиса по имени секции (для интерфейса и отчётов).
@@ -7557,6 +7801,8 @@ EVOSEED
         # серия замеров: стабильность важнее одного удачного ответа
         while [ "$t" -lt "$tests" ]; do
             t=$((t + 1))
+            _evo_track "проверка кандидата $tried_done/$tried_total (тест $t/$tests)" "$tried_done" "$tried_total"
+            echo "[$(_evo_ts)] … кандидат $tried_done/$tried_total: тест стабильности $t/$tests ($(( $(date +%s) - cand_t0 ))с)"
             local r s
             r=$(_timed_test 240 "$target" "" | tail -n 1)
             s=$(printf '%s' "$r" | grep -o '"size_bytes":[0-9]*' | head -n 1 | cut -d: -f2)
@@ -9930,6 +10176,8 @@ optimize_dns) cmd_optimize_dns ;;
     selftest) shift; cmd_selftest "$@" ;;
     class) shift; cmd_class "$@" ;;
     netcheck) cmd_netcheck ;;
+    transport_check) shift; cmd_transport_check "$@" ;;
+    yt_multinode) shift; cmd_yt_multinode "$@" ;;
     autosetup) shift; cmd_autosetup "$@" ;;
     evolve) shift; cmd_evolve "$@" ;;
     evolve_status) cmd_evolve_status ;;

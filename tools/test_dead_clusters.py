@@ -92,6 +92,22 @@ class DeadClusters(unittest.TestCase):
         values, elements = self.build(["5.0.0.1", "5.0.0.2", "1.0.0.1", "1.0.0.2"], ["9.9.9.9"])
         self.assertEqual(elements, ["1.0.0.0/24", "5.0.0.0/24"])
 
+    def test_google_nodes_filters_isp_and_dedups_clusters(self):
+        pairs = self.write("pairs.txt", [
+            "rr1---sn-aaa-1.googlevideo.com 91.122.10.5",
+            "rr2---sn-gvnuxaxjvh-3ggz.googlevideo.com 142.250.10.20",
+            "rr3---sn-gvnuxaxjvh-3ggz.googlevideo.com 142.250.10.21",
+            "rr4---sn-jvhnu5g-c35e.googlevideo.com 173.194.20.30",
+            "rr5---sn-4g5e6nsz.googlevideo.com 74.125.100.5",
+            "not-a-ggc.example.com 142.250.10.99",
+        ])
+        p = run("google_nodes", str(pairs), "2")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.splitlines(), [
+            "rr2---sn-gvnuxaxjvh-3ggz.googlevideo.com 142.250.10.20",
+            "rr4---sn-jvhnu5g-c35e.googlevideo.com 173.194.20.30",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,11 +1,11 @@
 {
-  "version": "0.48.13",
+  "version": "0.48.14",
   "release_date": "2026-12-09",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(evolve,ui): исправлен ReferenceError в refreshEvolution (живой поллинг 4с, кнопки Старт/Стоп, модалка «Спросить перед применением»), добавлен тумблер ночного обучения (cron_evolve) и асинхронный каталог по ASN",
-    "fix(evolve,helper): защита живой эволюции от SIGKILL из health_tick/scan_busy, чистый откат и освобождение lock перед fix_ytapi, пропуск выключенных пресетов в evolve_nightly",
-    "fix(memory,evolve): исправлен порядок аргументов mem filter и атомарная запись strategy_memory.lua; исправлено имя blob, слияние истории/экспорта по родственным ключам провайдера и fallback shortlist в evolve.lua"
+    "feat(scanner,tls): добавлен браузерный 2-пакетный TLS 1.3 ClientHello (X25519MLKEM768, >1400 Б) с флагом --tls-hello=browser|compact в Rust-сканере blockcheckw",
+    "feat(tspu3,evolve,circular): реализованы этапы 1 и 2 (техники tls_client_hello_clone, send:repeats=2, --payload=all badsum:pos=2:nodrop:repeats=2|4; transport_class sni/ipdrop/freeze; режим rotor, nld=3, коллектор yt_multinode и жадный set-cover в circular-builder.lua)",
+    "fix(evolve,ui): исправлено зависание опроса UI эволюции при транзиентных сбоях rpcd (evoPollRetry + прогресс по тестам стабильности)"
   ]
 }

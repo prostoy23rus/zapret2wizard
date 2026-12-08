@@ -33,6 +33,55 @@ pub fn parse_dns_mode(s: &str) -> Result<DnsMode, String> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TlsHelloProfile {
+    Browser,
+    Compact,
+}
+
+impl fmt::Display for TlsHelloProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TlsHelloProfile::Browser => write!(f, "browser"),
+            TlsHelloProfile::Compact => write!(f, "compact"),
+        }
+    }
+}
+
+pub fn parse_tls_hello_profile(s: &str) -> Result<TlsHelloProfile, String> {
+    match s.to_lowercase().as_str() {
+        "browser" => Ok(TlsHelloProfile::Browser),
+        "compact" => Ok(TlsHelloProfile::Compact),
+        _ => Err(format!(
+            "unknown tls-hello profile: '{s}'. expected: browser, compact"
+        )),
+    }
+}
+
+mod tls_hello {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    pub(super) static BROWSER_TLS_HELLO: AtomicBool = AtomicBool::new(true);
+
+    pub(super) fn set_browser(enabled: bool) {
+        BROWSER_TLS_HELLO.store(enabled, Ordering::Relaxed);
+    }
+
+    pub(super) fn is_browser() -> bool {
+        BROWSER_TLS_HELLO.load(Ordering::Relaxed)
+    }
+}
+
+/// Задать профиль TLS 1.3 ClientHello (`browser` = 2-пакетный X25519MLKEM768).
+pub fn set_browser_tls_hello(enabled: bool) {
+    tls_hello::set_browser(enabled);
+}
+
+/// Включён ли браузерный 2-пакетный TLS 1.3 ClientHello (`X25519MLKEM768`).
+pub fn browser_tls_hello() -> bool {
+    tls_hello::is_browser()
+}
+
 /// КЛЮЧИ ЯДРА — пространства имён, которые задаёт тот, кто нас позвал.
 ///
 /// Глобально, как и раскладка марки ([`crate::nfqws2::space`]), и по той же причине: очередь
@@ -379,6 +428,22 @@ mod tests {
         assert_eq!(DnsMode::Auto.to_string(), "auto");
         assert_eq!(DnsMode::System.to_string(), "system");
         assert_eq!(DnsMode::Doh.to_string(), "doh");
+    }
+
+    #[test]
+    fn test_tls_hello_profile_parsing_and_default() {
+        assert_eq!(
+            parse_tls_hello_profile("browser").unwrap(),
+            TlsHelloProfile::Browser
+        );
+        assert_eq!(
+            parse_tls_hello_profile("COMPACT").unwrap(),
+            TlsHelloProfile::Compact
+        );
+        assert!(parse_tls_hello_profile("legacy").is_err());
+        assert_eq!(TlsHelloProfile::Browser.to_string(), "browser");
+        assert_eq!(TlsHelloProfile::Compact.to_string(), "compact");
+        assert!(browser_tls_hello());
     }
 
     #[test]

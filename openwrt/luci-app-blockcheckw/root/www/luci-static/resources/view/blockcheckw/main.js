@@ -3479,6 +3479,8 @@ return view.extend({
 					var out = null;
 					try { out = JSON.parse(res.stdout); } catch (e) {}
 					if (out && out.success) {
+						lastEvoRunning = true;
+						evoPollRetry = 0;
 						summary.textContent = '✓ Эволюция запущена. Прогресс — ниже.';
 						stopBtn.style.display = '';
 						stopBtn.disabled = false;
@@ -3727,11 +3729,23 @@ return view.extend({
 		}
 
 		var evoPollTimer = null;
+		var evoPollRetry = 0;
 		function refreshEvolution() {
+			function scheduleEvoPoll(ms) {
+				if (evoPollTimer) clearTimeout(evoPollTimer);
+				evoPollTimer = setTimeout(refreshEvolution, ms || 4000);
+			}
 			fs.exec(HELPER_BIN, ['evolve_status']).then(function(res) {
 				var st = null;
 				try { st = JSON.parse(res.stdout); } catch (e) {}
-				if (!st) return;
+				if (!st) {
+					if (lastEvoRunning && evoPollRetry < 15) {
+						evoPollRetry++;
+						scheduleEvoPoll(4000);
+					}
+					return;
+				}
+				evoPollRetry = 0;
 
 				var summary = document.getElementById('bcw-evo-summary');
 				if (summary) {
@@ -3831,10 +3845,14 @@ return view.extend({
 					}).catch(function() {});
 				}
 				if (live) {
-					if (evoPollTimer) clearTimeout(evoPollTimer);
-					evoPollTimer = setTimeout(refreshEvolution, 4000);
+					scheduleEvoPoll(4000);
 				}
-			}).catch(function() {});
+			}).catch(function() {
+				if (lastEvoRunning && evoPollRetry < 15) {
+					evoPollRetry++;
+					scheduleEvoPoll(5000);
+				}
+			});
 		}
 
 		// -------- Проверка YouTube: измерение без вмешательства --------

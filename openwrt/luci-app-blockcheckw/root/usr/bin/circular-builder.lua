@@ -6,7 +6,13 @@ local json = require("luci.jsonc")
 
 local function classify(strat)
     strat = strat:lower()
-    if strat:find("hostfakesplit") or strat:find("hostfake") then
+    if strat:find("tls_client_hello_clone") then
+        return "clone"
+    elseif strat:find("send:repeats=") then
+        return "send_echo"
+    elseif strat:find("badsum:pos=2:nodrop") then
+        return "data_badsum"
+    elseif strat:find("hostfakesplit") or strat:find("hostfake") then
         return "hostfake"
     elseif strat:find("pos=8,12") or strat:find("pos=1,8,12") or strat:find("8,12") then
         return "geneva"
@@ -103,6 +109,17 @@ local function parse_strategies(file_path)
     return strats
 end
 
+local function is_usable_for_target(strat, is_discord)
+    local low = strat:lower()
+    if not is_discord and (low:find("udplen") or low:find("stun") or low:find("discord")) then
+        return false
+    end
+    if is_discord and low:find("wssize") then
+        return false
+    end
+    return true
+end
+
 local function select_orthogonal(strategies, max_count, target)
     max_count = max_count or 3
     local is_discord = (target and target:lower():find("discord") ~= nil)
@@ -113,15 +130,7 @@ local function select_orthogonal(strategies, max_count, target)
     -- По одной технике на семейство — три варианта одного приёма не
     -- добавят шансов, когда DPI меняет правило.
     for _, s in ipairs(strategies) do
-        local low = s:lower()
-        local usable = true
-        if not is_discord and (low:find("udplen") or low:find("stun") or low:find("discord")) then
-            usable = false
-        end
-        if is_discord and low:find("wssize") then
-            usable = false
-        end
-        if usable then
+        if is_usable_for_target(s, is_discord) then
             local fam = classify(s)
             if not used_fams[fam] then
                 used_fams[fam] = true
@@ -133,25 +142,144 @@ local function select_orthogonal(strategies, max_count, target)
     return selected
 end
 
+local function node_cluster_key(node)
+    local low = tostring(node or ""):lower()
+    return low:match("(sn%-[%w%-]+)") or low
+end
+
+local function select_greedy_multinode(parsed, max_count, target)
+    max_count = max_count or 3
+    local is_discord = (target and target:lower():find("discord") ~= nil)
+    local nodes = {}
+    for _, n in ipairs(parsed.nodes or {}) do
+        if type(n) == "string" and n ~= "" then
+            nodes[#nodes + 1] = n
+        end
+    end
+
+    local cands, seen_args = {}, {}
+    for _, item in ipairs(parsed.candidates or {}) do
+        if type(item) == "table" then
+            local raw = item.args or item.strategy or ""
+            local c = clean_strategy(raw)
+            if c and not seen_args[c] and is_usable_for_target(c, is_discord) then
+                seen_args[c] = true
+                cands[#cands + 1] = {
+                    args = c,
+                    fam = classify(c),
+                    results = (type(item.results) == "table") and item.results or {},
+                }
+            end
+        end
+    end
+    if #cands == 0 then return {}, 0 end
+
+    -- Exclude open/soft nodes where >=50% candidates achieve 100%, keeping hard GGC clusters.
+    local hard_nodes = {}
+    for _, n in ipairs(nodes) do
+        local pass100 = 0
+        for _, c in ipairs(cands) do
+            if (tonumber(c.results[n]) or 0) >= 100 then
+                pass100 = pass100 + 1
+            end
+        end
+        if not (#cands >= 2 and pass100 * 2 >= #cands) then
+            hard_nodes[#hard_nodes + 1] = n
+        end
+    end
+    if #hard_nodes == 0 then hard_nodes = nodes end
+
+    local covered, used_idx, used_fams, selected = {}, {}, {}, {}
+    while #selected < max_count do
+        local best_i, best_gain, best_new_fam, best_sum = nil, 0, -1, -1
+        for i, c in ipairs(cands) do
+            if not used_idx[i] then
+                local gain, sum = 0, 0
+                for _, n in ipairs(hard_nodes) do
+                    local sc = tonumber(c.results[n]) or 0
+                    sum = sum + sc
+                    if not covered[n] and sc >= 80 then
+                        gain = gain + 1
+                    end
+                end
+                local new_fam = used_fams[c.fam] and 0 or 1
+                if gain > 0 and (
+                    gain > best_gain
+                    or (gain == best_gain and new_fam > best_new_fam)
+                    or (gain == best_gain and new_fam == best_new_fam and sum > best_sum)
+                ) then
+                    best_i, best_gain, best_new_fam, best_sum = i, gain, new_fam, sum
+                end
+            end
+        end
+        if not best_i then break end
+        used_idx[best_i] = true
+        local chosen = cands[best_i]
+        used_fams[chosen.fam] = true
+        selected[#selected + 1] = chosen.args
+        for _, n in ipairs(hard_nodes) do
+            if (tonumber(chosen.results[n]) or 0) >= 80 then
+                covered[n] = true
+            end
+        end
+    end
+
+    if #selected == 0 then
+        local best_i, best_sum = 1, -1
+        for i, c in ipairs(cands) do
+            local sum = 0
+            for _, n in ipairs(hard_nodes) do
+                sum = sum + (tonumber(c.results[n]) or 0)
+            end
+            if sum > best_sum then best_i, best_sum = i, sum end
+        end
+        selected[1] = cands[best_i].args
+        for _, n in ipairs(hard_nodes) do
+            if (tonumber(cands[best_i].results[n]) or 0) >= 80 then
+                covered[n] = true
+            end
+        end
+    end
+
+    local clusters, covered_clusters = {}, 0
+    for _, n in ipairs(hard_nodes) do
+        if covered[n] then
+            local ck = node_cluster_key(n)
+            if not clusters[ck] then
+                clusters[ck] = true
+                covered_clusters = covered_clusters + 1
+            end
+        end
+    end
+    return selected, covered_clusters
+end
+
 local function strip_tags(token)
     token = token:gsub(":strategy=[0-9]+", "")
     token = token:gsub(":final", "")
     return token
 end
 
-local function build_circular(strategies, fails, maxtime, is_final, payload)
+local function build_circular(strategies, fails, maxtime, mode, payload, nld)
     fails = fails or 2
     maxtime = maxtime or 15
     payload = payload or "tls_client_hello"
+    nld = (nld == 3) and 3 or 2
+    local retrans = 3
+    local is_final = (mode == "final" or mode == true)
+    if mode == "rotor" then
+        fails = 1
+        maxtime = 30
+        retrans = 2
+    end
     local lines = {
         -- Отсекаем хвост потока: детектор успеха живёт до s32768 + 1 пакет.
         "--out-range=-s34228",
         -- Входящие нужны только самому circular (RST/редирект и inseq).
-        -- retrans=3 — порог штатного детектора, а не 2: одиночная потеря в Wi-Fi
-        -- не должна считаться блокировкой. reset обрывает ожидание ретрансмиссий.
-        -- nld=2 — состояние на домен 2-го уровня: у YouTube десятки хостов
-        -- *.googlevideo.com, и без этого каждый начинал бы ротацию с нуля.
-        string.format("--in-range=-s5556 --lua-desync=circular:fails=%d:time=%d:retrans=3:nld=2:reset", fails, maxtime),
+        -- В обычном режиме retrans=3 (одиночная потеря в Wi-Fi не считается блокировкой),
+        -- в режиме rotor (TSPU 3.0 анти-адаптив) — fails=1:time=30:retrans=2.
+        -- nld=2/3 — уровень домена для разделения ротации по узлам (*.googlevideo.com).
+        string.format("--in-range=-s5556 --lua-desync=circular:fails=%d:time=%d:retrans=%d:nld=%d:reset", fails, maxtime, retrans, nld),
         "--in-range=x",
         -- --payload ПОСЛЕ circular: сам оркестратор видит все протоколы и
         -- общее состояние хоста, а фильтр пейлоада действует только на стратегии.
@@ -182,22 +310,44 @@ local input_file = arg[1]
 local fails = tonumber(arg[2]) or 2
 local maxtime = tonumber(arg[3]) or 15
 local max_count = tonumber(arg[4]) or 3
-local is_final = (arg[5] == "final")
+local circ_mode = arg[5] or "loop"
 local payload = arg[6] or "tls_client_hello"
 local target = arg[7] or ""
+local nld = tonumber(arg[8]) or 2
 
 if not input_file then
-    io.stderr:write("Usage: lua circular-builder.lua <input_file> [fails] [maxtime] [count] [final|loop] [payload] [target]\n")
+    io.stderr:write("Usage: lua circular-builder.lua <input_file> [fails] [maxtime] [count] [final|loop|rotor] [payload] [target] [nld]\n")
     os.exit(1)
 end
 
-local strats = parse_strategies(input_file)
-if #strats == 0 then
-    io.stderr:write("Error: no strategies found in " .. input_file .. "\n")
+local f_raw = io.open(input_file, "r")
+if not f_raw then
+    io.stderr:write("Error: cannot read " .. input_file .. "\n")
     os.exit(2)
 end
+local raw_content = f_raw:read("*a")
+f_raw:close()
 
-local diverse = select_orthogonal(strats, max_count, target)
-local script = build_circular(diverse, fails, maxtime, is_final, payload)
+local parsed_json = json.parse(raw_content)
+local diverse
+if type(parsed_json) == "table" and type(parsed_json.nodes) == "table" and type(parsed_json.candidates) == "table" then
+    local covered_clusters
+    diverse, covered_clusters = select_greedy_multinode(parsed_json, max_count, target)
+    if #diverse == 0 then
+        io.stderr:write("Error: no strategies found in " .. input_file .. "\n")
+        os.exit(2)
+    end
+    if covered_clusters >= 2 and nld < 3 then
+        nld = 3
+    end
+else
+    local strats = parse_strategies(input_file)
+    if #strats == 0 then
+        io.stderr:write("Error: no strategies found in " .. input_file .. "\n")
+        os.exit(2)
+    end
+    diverse = select_orthogonal(strats, max_count, target)
+end
+local script = build_circular(diverse, fails, maxtime, circ_mode, payload, nld)
 
 print(script)

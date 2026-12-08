@@ -120,6 +120,10 @@ struct Cli {
     #[arg(long, global = true)]
     progress: bool,
 
+    /// TLS 1.3 ClientHello profile: browser (2-packet X25519MLKEM768, ~1500+ B) or compact (1-packet X25519)
+    #[arg(long, global = true, default_value = "browser")]
+    tls_hello: String,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -551,6 +555,16 @@ async fn main() {
             .as_deref()
             .unwrap_or(blockcheckw::config::DEFAULT_NFT_TABLE),
         cli.smoke_qnum_base.unwrap_or(65_526),
+    );
+    let tls_hello_profile = match blockcheckw::config::parse_tls_hello_profile(&cli.tls_hello) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("ERROR: --tls-hello: {e}");
+            std::process::exit(2);
+        }
+    };
+    blockcheckw::config::set_browser_tls_hello(
+        tls_hello_profile == blockcheckw::config::TlsHelloProfile::Browser,
     );
     let via = cli.via.map(|raw| {
         blockcheckw::network::via::Via::parse(&raw).unwrap_or_else(|e| {
