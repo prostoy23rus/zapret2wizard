@@ -491,7 +491,7 @@ jobs:
           printf '%s' "$APK_SIGN_KEY" > "$RUNNER_TEMP/release-manifest.key"
           chmod 600 "$RUNNER_TEMP/release-manifest.key"
           test -s release-keys/zapret2wizard-apk.pem
-          cp ../install.sh dist/install.sh
+          cp install.sh dist/install.sh
           cd dist
           files=( *.apk *.ipk *-bundle.tar.gz blockcheckw-linux-*.tar.gz install.sh )
           for file in "${files[@]}"; do test -f "$file"; done

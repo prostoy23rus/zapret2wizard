@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.48.1] (2026-12-08)
+
+### fix(ci): публикация install.sh
+
+- Release job копировал install.sh из неверного пути; исправлено,
+  теперь one-command installer публикуется в GitHub Release.
+
+
+
 ## [0.48.0] (2026-12-08)
 
 ### feat(install): автоматическая установка одной командой
