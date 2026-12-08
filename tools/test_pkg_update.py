@@ -30,6 +30,14 @@ class PkgUpdate(unittest.TestCase):
         self.assertIn("openssl-util", (ROOT / "packaging/build-apk.sh").read_text(encoding="utf-8"))
         self.assertIn("bcw-autoupdate", self.src)
         self.assertIn("pkg_update --auto", self.src)
+    def test_ui_survives_rpcd_restart(self):
+        ui = UI.read_text(encoding="utf-8")
+        self.assertIn("transientErrors", ui)
+        self.assertIn("Login session is expired", ui)
+        self.assertIn("verifyVersion", ui)
+        self.assertIn("Установлена версия", ui)
+        self.assertNotIn("Сессия LuCI истекла после перезапуска rpcd.", ui)
+
     def test_ui_calls_pkg_update(self):
         ui = UI.read_text(encoding="utf-8")
         self.assertIn("'pkg_update'", ui)

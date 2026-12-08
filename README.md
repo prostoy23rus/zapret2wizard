@@ -3,7 +3,7 @@
 **Простой обход блокировок YouTube, Discord, Twitch, X и Instagram на роутере OpenWrt.**
 Приложение работает на самом роутере, поэтому VPN и программы на телефонах, ноутбуках и телевизорах не нужны.
 
-[![Version](https://img.shields.io/badge/version-0.48.4-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.48.5-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -207,10 +207,10 @@ blockcheckw-helper pkg_update    # обновление подписанным �
 
 ## Что проверено
 
-### Версия 0.48.4
+### Версия 0.48.5
 
 - **Routerich AX3000 / OpenWrt 25.12.6** (`Ростелеком AS12389`): служба `nfqws2` (6 сервисов + Discord Voice), QUIC, автоподбор и перезапуск, `test preset_youtube`, `test builtin`, `genome_apply` с проверкой и откатом, Browser E2E в LuCI без ошибок JS/ubus.
-- **Установка с нуля** проверена на чистом OpenWrt 25.12.6 x86_64: опубликованный `install.sh` проверил подпись v0.48.4, поставил пакет и зависимости, helper и движок на месте.
+- **Установка с нуля** проверена на чистом OpenWrt 25.12.6 x86_64: опубликованный `install.sh` проверил подпись v0.48.5, поставил пакет и зависимости, helper и движок на месте.
 - **Автообновление** проверено на живом роутере цепочкой 0.46.7 → 0.47.5 (несколько последовательных обновлений подписанным пакетом, в т.ч. установленным helper-ом), служба после обновления остаётся рабочей.
 - По отчётам сообщества в [матрице провайдеров](<./docs/PROVIDER-MATRIX.md>) подтверждена работа на **Xiaomi Mi Router 3 Pro** (`mt7621`, `OpenWrt 24.10.0`, `Ростелеком AS21017`), **netis NX32U** (`МегаФон AS12714`) и **netis N6 V2** (`Уфанет AS24955`).
 - Офлайн-регрессии: lifecycle (включая BusyBox `ash`), атомарный I/O списков, `transfer_probe.lua`, фоновые задачи, UI LuCI, эволюция и тесты Rust-сканера.

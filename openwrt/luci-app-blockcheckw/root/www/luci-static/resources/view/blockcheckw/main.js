@@ -129,6 +129,7 @@ function runLongHelper(args, timeoutSec) {
 			var st = parseHelperJson(res) || {};
 			if (!st.started && !st.busy) startError = new Error(st.error || 'не удалось запустить');
 		}).catch(function(err) { startError = err; });
+		var transientErrors = 0;
 		function poll() {
 			fs.exec(HELPER_BIN, ['job_status', '--name', name]).then(function(r) {
 				var st = parseHelperJson(r) || {};
@@ -149,7 +150,16 @@ function runLongHelper(args, timeoutSec) {
 				if (++polls > 20) { fail(startError || new Error('не удалось запустить фоновую проверку')); return; }
 				if (cancelled && polls > 2) { finish(); resolve({ stdout: '', code: -1, cancelled: true, job: name }); return; }
 				setTimeout(poll, 1000);
-			}).catch(fail);
+			}).catch(function(err) {
+				// rpcd/uhttpd штатно перезапускаются post-install'ом обновления:
+				// фоновый job продолжает работу, поэтому временный обрыв RPC не
+				// должен превращать успешное обновление в «ошибку».
+				if (/SessionError|Login session is expired|session.*expired|timed out|timeout/i.test(String(err && err.message)) && ++transientErrors <= 30) {
+					setTimeout(poll, 2000);
+					return;
+				}
+				fail(err);
+			});
 		}
 		setTimeout(poll, 400);
 	});
@@ -5847,13 +5857,13 @@ var lastScanPercent = 0;
 		}
 		function doRunUpdate(targetVer) {
 			bcwShowModal('Обновление службы Zapret2Wizard', [
-				E('p', { class: 'spinning', style: 'font-size: 14px; font-weight: bold;' }, 'Загрузка свежих файлов из GitHub и обновление...'),
+				E('p', { class: 'spinning', style: 'font-size: 14px; font-weight: bold;' }, 'Проверка подписи и установка обновления...'),
 				E('div', { style: 'font-size: 12px; color: #abb2bf; margin-top: 10px; line-height: 1.6;' }, [
-					'1. Загрузка обновленного скрипта управления и LuCI интерфейса',
+					'1. Скачивание подписанного пакета из GitHub Release',
 					E('br'),
-					'2. Обновление базы пресетов Zapret2 и генератора связок',
+					'2. Проверка подписи и SHA-256',
 					E('br'),
-					'3. Сброс кэша интерфейса LuCI и перезапуск службы rpcd'
+					'3. Установка пакета и обновление интерфейса (страница перезагрузится)'
 				])
 			]);
 
@@ -5907,14 +5917,51 @@ var lastScanPercent = 0;
 			}).catch(function(err) {
 				var emsg = String(err || '');
 				if (/SessionError|Login session is expired|session.*expired/i.test(emsg)) {
-					bcwShowModal('Обновление выполнено', [
-						E('p', { class: 'cbi-color-green', style: 'font-weight: bold; font-size: 14px;' }, '✓ Сессия LuCI истекла после перезапуска rpcd.'),
-						E('p', { style: 'margin-top: 8px;' }, 'Скорее всего, файлы уже обновлены. Перезагрузите страницу; если версия не изменилась — повторите обновление.'),
+					// rpcd штатно перезапускается при установке пакета. Не объявляем
+					// успех вслепую: проверяем фактическую версию через helper.
+					var attempts = 0;
+					var target = String(targetVer || '').replace(/^v/, '');
+					bcwShowModal('Проверяю результат обновления', [
+						E('p', { class: 'spinning', style: 'font-size: 14px; font-weight: bold;' }, 'Интерфейс перезапускал rpcd. Проверяю установленную версию...'),
 						E('pre', { class: 'bcw-code-box', style: 'font-size: 11px; color: #abb2bf; margin-top: 8px;' }, emsg)
-					], [
-						E('button', { class: 'cbi-button cbi-button-action', click: function() { location.reload(); } }, 'Перезагрузить'),
-						E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')
 					]);
+					function verifyVersion() {
+						fs.exec(HELPER_BIN, ['info']).then(function(res) {
+							var info = parseHelperJson(res) || {};
+							var installed = String(info.version || '').replace(/^v/, '');
+							if (target && installed === target) {
+								try { localStorage.setItem('bcw_just_updated', '1'); } catch(e) {}
+								bcwShowModal('Обновление установлено', [
+									E('p', { class: 'cbi-color-green', style: 'font-weight: bold; font-size: 15px;' }, '✓ Установлена версия ' + installed),
+									E('p', { style: 'margin-top: 8px;' }, 'Страница перезагрузится, чтобы показать новый интерфейс.')
+								], [
+									E('button', { class: 'cbi-button cbi-button-action', click: function() { location.reload(); } }, 'Перезагрузить')
+								]);
+								setTimeout(function() { location.reload(); }, 1800);
+								return;
+							}
+							if (++attempts >= 12) {
+								bcwShowModal('Не удалось подтвердить обновление', [
+									E('p', { class: 'cbi-color-red', style: 'font-weight: bold;' }, 'Связь с LuCI прервалась, версия не подтверждена.'),
+									E('p', { style: 'margin-top: 8px;' }, 'Установлена версия: ' + (installed || 'неизвестно') + '. Перезагрузите страницу и проверьте баннер обновления. Если версия прежняя — повторите обновление или выполните по SSH: blockcheckw-helper pkg_update.'),
+									E('pre', { class: 'bcw-code-box', style: 'font-size: 11px; color: #abb2bf; margin-top: 8px;' }, emsg)
+								], [
+									E('button', { class: 'cbi-button cbi-button-action', click: function() { location.reload(); } }, 'Перезагрузить'),
+									E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')
+								]);
+								return;
+							}
+							setTimeout(verifyVersion, 2000);
+						}).catch(function() {
+							if (++attempts >= 12) {
+								ui.hideModal();
+								ui.addNotification(null, E('p', {}, 'Связь с LuCI не восстановилась. Перезагрузите страницу и проверьте версию.'), 'warning');
+								return;
+							}
+							setTimeout(verifyVersion, 2000);
+						});
+					}
+					setTimeout(verifyVersion, 1500);
 					return;
 				}
 				bcwShowModal('Ошибка сети', [

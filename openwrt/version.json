@@ -1,9 +1,9 @@
 {
-  "version": "0.48.4",
+  "version": "0.48.5",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(install): убран оставшийся --no-check-certificate"
+    "fix(update): LuCI не показывает ложную ошибку при перезапуске rpcd"
   ]
 }
