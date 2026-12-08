@@ -14,7 +14,7 @@ PAYLOAD = REPO / "openwrt/luci-app-blockcheckw/root"
 MODULE = PAYLOAD / "usr/share/zapret2wizard/lifecycle.sh"
 HELPER = PAYLOAD / "usr/bin/blockcheckw-helper"
 MOCK = r'''#!/usr/bin/python3
-import json, os, pathlib, shutil, sys
+import json, os, pathlib, shutil, subprocess, sys
 root = pathlib.Path(os.environ["BCW_LIFECYCLE_ROOT"])
 assert str(root).startswith("/tmp/") and root.is_dir(), root
 file = root / "state.json"
@@ -88,13 +88,26 @@ elif name in ("apk", "opkg"):
         if s.get("query_fail"): rc = 1
         elif s["package"] == name: out = ("zapret2wizard" if name == "apk" else "luci-app-blockcheckw - 1")
     elif args in (["del", "zapret2wizard"], ["del", "luci-app-blockcheckw"], ["remove", "luci-app-blockcheckw"]):
-        if s.get("package_fail"): rc = 1
-        elif not s.get("package_stays"):
+        if name == "apk" and s.get("scrubbed_pre_deinstall"):
+            env = dict(os.environ); env.pop("BCW_POLICY_LOCK_HELD", None)
+            file.write_text(json.dumps(s))
+            pre = subprocess.run(["sh", "-c", '. "$1" && bcw_lifecycle_prepare_remove', "_", str(root / "usr/share/zapret2wizard/lifecycle.sh")], env=env)
+            s = json.loads(file.read_text())
+            if pre.returncode != 0: rc = 1
+        if rc == 0 and s.get("package_fail"): rc = 1
+        elif rc == 0 and not s.get("package_stays"):
             s["package"] = ""
             # Simulate old packages removing unmarked user files and owner itself.
             for p in ("usr/share/zapret2wizard", "etc/zapret2wizard", "etc/config/zapret2wizard"):
                 remove(root / p)
     else: rc = 2
+elif name == "timeout":
+    if s.get("timeout_broken_after_remove") and s.get("package") == "":
+        sys.stderr.write("timeout: applet not found\n")
+        sys.exit(127)
+    real_timeout = shutil.which("timeout", path="/usr/bin:/bin")
+    file.write_text(json.dumps(s))
+    os.execv(real_timeout, ["timeout"] + args)
 else: rc = 2
 file.write_text(json.dumps(s))
 if out: print(out)
@@ -224,13 +237,17 @@ class Lifecycle(unittest.TestCase):
         self.assertNotEqual(self.run_shell("bcw_lifecycle_cleanup").returncode, 0)
         self.assertEqual(self.state_now()["uci"]["firewall.bcw_quic.path"], "/foreign/include.sh")
 
-    def test_remove_bundle_preserves_user_data_and_foreign_binary(self):
+    def test_remove_bundle_preserves_foreign_binary_and_clears_owned_state(self):
         (self.root / "opt/zapret2/nfq2/nfqws2").write_text("foreign")
+        (self.root / "tmp/blockcheckw_status.json").write_text('{"status":"done"}')
+        (self.root / "tmp/blockcheckw_scan.json").write_text('{"strategies":["stale"]}')
         self.assert_ok(self.run_shell("bcw_lifecycle_remove"))
         self.assertFalse((self.root / "etc/init.d/zapret2wizard").exists())
         self.assertFalse((self.root / "usr/share/zapret2wizard").exists())
-        self.assertEqual((self.root / "etc/config/zapret2wizard").read_text(), "user strategy\n")
-        self.assertTrue((self.root / "etc/zapret2wizard/ipset/user.txt").exists())
+        self.assertFalse((self.root / "etc/config/zapret2wizard").exists())
+        self.assertFalse((self.root / "etc/zapret2wizard").exists())
+        self.assertFalse((self.root / "tmp/blockcheckw_status.json").exists())
+        self.assertFalse((self.root / "tmp/blockcheckw_scan.json").exists())
         self.assertEqual((self.root / "opt/zapret2/nfq2/nfqws2").read_text(), "foreign")
         self.assertTrue((self.root / "proc/202").exists())
 
@@ -242,12 +259,16 @@ class Lifecycle(unittest.TestCase):
 
     def check_package(self, manager):
         self.state["package"] = manager; self.save()
+        (self.root / "tmp/blockcheckw_status.json").write_text('{"status":"done"}')
+        (self.root / "tmp/blockcheckw_scan.json").write_text('{"strategies":["stale"]}')
         self.assert_ok(self.run_shell("bcw_lifecycle_remove"))
         state = self.state_now()
         self.assertEqual(state["package"], "")
         self.assertIn([manager, "del" if manager == "apk" else "remove", "zapret2wizard" if manager == "apk" else "luci-app-blockcheckw"], state["log"])
-        self.assertEqual((self.root / "etc/config/zapret2wizard").read_text(), "user strategy\n")
-        self.assertTrue((self.root / "etc/zapret2wizard/ipset/user.txt").exists())
+        self.assertFalse((self.root / "etc/config/zapret2wizard").exists())
+        self.assertFalse((self.root / "etc/zapret2wizard").exists())
+        self.assertFalse((self.root / "tmp/blockcheckw_status.json").exists())
+        self.assertFalse((self.root / "tmp/blockcheckw_scan.json").exists())
 
     def test_remove_package_failure_preserves_owner(self):
         self.state.update(package="apk", package_fail=True); self.save()
@@ -287,6 +308,53 @@ class Lifecycle(unittest.TestCase):
         self.assertTrue(status["success"])
         self.assertFalse((self.root / "usr/share/zapret2wizard").exists())
 
+    def test_remove_package_apk_scrubbed_env_runs_pre_deinstall(self):
+        self.state.update(package="apk", scrubbed_pre_deinstall=True); self.save()
+        cache = self.root / "tmp/luci-indexcache.test.json"
+        cache.write_text("{}")
+        result = self.run_shell("bcw_lifecycle_remove_begin")
+        self.assert_ok(result)
+        ack = json.loads(result.stdout)
+        for _ in range(200):
+            status = json.loads((self.root / "tmp/blockcheckw_uninstall.json").read_text())
+            if status["status"] != "running": break
+            time.sleep(.05)
+        self.assertEqual(status["operation"], ack["operation"])
+        self.assertEqual(status["status"], "done", status)
+        self.assertTrue(status["success"])
+        self.assertEqual(status["error"], "")
+        self.assertFalse((self.root / "usr/share/zapret2wizard").exists())
+        self.assertFalse((self.root / "var/run/bcw_service.removing").exists())
+        self.assertFalse(cache.exists())
+        self.assertFalse((self.root / "etc/config/zapret2wizard").exists())
+        self.assertFalse((self.root / "etc/zapret2wizard").exists())
+
+    def test_remove_package_apk_survives_timeout_removal(self):
+        for idx, shell in enumerate((["sh"], ["busybox", "ash"])):
+            if not shutil.which(shell[0]): continue
+            if idx > 0:
+                self.tearDown()
+                self.setUp()
+            (self.bin / "timeout").symlink_to(self.bin / "mock")
+            cache = self.root / "tmp/luci-indexcache.timeout.json"
+            cache.write_text("{}")
+            self.state.update(package="apk", scrubbed_pre_deinstall=True, timeout_broken_after_remove=True)
+            self.save()
+            result = self.run_shell("bcw_lifecycle_remove_begin", shell=shell)
+            self.assert_ok(result)
+            for _ in range(200):
+                status = json.loads((self.root / "tmp/blockcheckw_uninstall.json").read_text())
+                if status["status"] != "running": break
+                time.sleep(.05)
+            self.assertEqual(status["status"], "done", status)
+            self.assertTrue(status["success"])
+            self.assertEqual(status["error"], "")
+            self.assertFalse((self.root / "usr/share/zapret2wizard").exists())
+            self.assertFalse((self.root / "var/run/bcw_service.removing").exists())
+            self.assertFalse((self.root / "etc/config/zapret2wizard").exists())
+            self.assertFalse((self.root / "etc/zapret2wizard").exists())
+            self.assertFalse(cache.exists())
+
     def test_async_failure_terminal_never_success(self):
         self.state["init_fail"] = "stop"; self.save()
         self.assert_ok(self.run_shell("bcw_lifecycle_remove_begin"))
@@ -295,6 +363,7 @@ class Lifecycle(unittest.TestCase):
             if status["status"] != "running": break
             time.sleep(.05)
         self.assertEqual(status["status"], "error"); self.assertFalse(status["success"])
+        self.assertEqual(status["error"], "removal preparation failed")
 
     def test_busybox_owner_cleanup(self):
         if not shutil.which("busybox"): self.skipTest("busybox unavailable")

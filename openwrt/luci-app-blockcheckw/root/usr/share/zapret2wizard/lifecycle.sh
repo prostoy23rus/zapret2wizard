@@ -56,8 +56,32 @@ bcw_lifecycle_dns_add() {
         return 1
     }
 }
+bcw_lifecycle_run_bounded() {
+    local secs="$1"; shift
+    if timeout -s KILL 1 true >/dev/null 2>&1; then
+        timeout -s KILL "$secs" "$@"
+        return $?
+    fi
+    # coreutils-timeout may be auto-removed by apk del zapret2wizard, leaving
+    # /usr/bin/timeout pointing at busybox without the timeout applet.
+    local pid watchdog rc=0
+    "$@" &
+    pid=$!
+    (
+        trap 'kill "$slp" 2>/dev/null || true; exit 0' TERM INT
+        sleep "$secs" &
+        slp=$!
+        wait "$slp" 2>/dev/null || true
+        kill -KILL "$pid" 2>/dev/null || true
+    ) </dev/null >/dev/null 2>&1 &
+    watchdog=$!
+    wait "$pid" 2>/dev/null || rc=$?
+    kill "$watchdog" 2>/dev/null || true
+    wait "$watchdog" 2>/dev/null || true
+    return "$rc"
+}
 bcw_lifecycle_init() {
-    timeout -s KILL 15 "${BCW_LIFECYCLE_ROOT:-}/etc/init.d/$1" "$2" >/dev/null 2>&1
+    bcw_lifecycle_run_bounded 15 "${BCW_LIFECYCLE_ROOT:-}/etc/init.d/$1" "$2" >/dev/null 2>&1
 }
 bcw_lifecycle_engines() {
     local c p cmd root="${BCW_LIFECYCLE_ROOT:-}"
@@ -140,13 +164,13 @@ bcw_lifecycle_stop_effects_locked() {
     mkdir -p "$root/var/run" || return 1
     touch "$root/var/run/bcw_service.stopped" || return 1
     if [ -x "$root/usr/bin/blockcheckw-helper" ]; then
-        timeout -s KILL 5 "$root/usr/bin/blockcheckw-helper" canary_stop >/dev/null 2>&1 || return 1
+        bcw_lifecycle_run_bounded 5 "$root/usr/bin/blockcheckw-helper" canary_stop >/dev/null 2>&1 || return 1
     fi
     bcw_lifecycle_dns_cleanup && bcw_lifecycle_quic_remove && bcw_lifecycle_legacy_quic_remove
 }
 bcw_lifecycle_unsupervised() {
     local data instances
-    data=$(timeout -s KILL 5 ubus call service list '{"name":"zapret2wizard"}') || return 1
+    data=$(bcw_lifecycle_run_bounded 5 ubus call service list '{"name":"zapret2wizard"}') || return 1
     printf '%s' "$data" | jsonfilter -e '@' >/dev/null 2>&1 || return 1
     instances=$(printf '%s' "$data" | jsonfilter -e '@.zapret2wizard.instances.*' 2>/dev/null)
     [ -z "$instances" ]
@@ -255,7 +279,7 @@ bcw_lifecycle_package() {
     BCW_LIFECYCLE_PACKAGE=""
     BCW_LIFECYCLE_PACKAGE_NAME=""
     if command -v apk >/dev/null 2>&1; then
-        list=$(timeout -s KILL 5 apk info 2>/dev/null) || { bcw_lifecycle_error "apk query failed"; return 1; }
+        list=$(bcw_lifecycle_run_bounded 5 apk info 2>/dev/null) || { bcw_lifecycle_error "apk query failed"; return 1; }
         for name in zapret2wizard luci-app-blockcheckw; do
             if printf '%s\n' "$list" | grep -qx "$name"; then
                 [ -z "$BCW_LIFECYCLE_PACKAGE" ] || { bcw_lifecycle_error "ambiguous package ownership"; return 1; }
@@ -264,7 +288,7 @@ bcw_lifecycle_package() {
         done
     fi
     if command -v opkg >/dev/null 2>&1; then
-        list=$(timeout -s KILL 5 opkg list-installed 2>/dev/null) || { bcw_lifecycle_error "opkg query failed"; return 1; }
+        list=$(bcw_lifecycle_run_bounded 5 opkg list-installed 2>/dev/null) || { bcw_lifecycle_error "opkg query failed"; return 1; }
         if printf '%s\n' "$list" | grep -q '^luci-app-blockcheckw - '; then
             [ -z "$BCW_LIFECYCLE_PACKAGE" ] || { bcw_lifecycle_error "ambiguous package ownership"; return 1; }
             BCW_LIFECYCLE_PACKAGE=opkg; BCW_LIFECYCLE_PACKAGE_NAME=luci-app-blockcheckw
@@ -273,42 +297,38 @@ bcw_lifecycle_package() {
 }
 bcw_lifecycle_remove_files() {
     local root="${BCW_LIFECYCLE_ROOT:-}" path
-    # Keep /etc/config/zapret2wizard and /etc/zapret2wizard (strategies/hostlists).
-    for path in usr/bin/blockcheckw usr/bin/blockcheckw-helper usr/bin/zapret2wizard usr/bin/circular-builder.lua etc/init.d/zapret2wizard etc/hotplug.d/firewall/90-zapret2wizard-bypass usr/share/blockcheckw usr/share/zapret2wizard usr/share/luci/menu.d/luci-app-blockcheckw.json usr/share/rpcd/acl.d/luci-app-blockcheckw.json www/luci-static/resources/view/blockcheckw; do
+    # Full uninstall removes Zapret2Wizard config, strategies, hostlists, and state.
+    for path in usr/bin/blockcheckw usr/bin/blockcheckw-helper usr/bin/zapret2wizard usr/bin/circular-builder.lua etc/init.d/zapret2wizard etc/hotplug.d/firewall/90-zapret2wizard-bypass usr/share/blockcheckw usr/share/zapret2wizard usr/share/luci/menu.d/luci-app-blockcheckw.json usr/share/rpcd/acl.d/luci-app-blockcheckw.json www/luci-static/resources/view/blockcheckw etc/zapret2wizard etc/config/zapret2wizard; do
         rm -rf "$root/$path" || return 1
         [ ! -e "$root/$path" ] && [ ! -L "$root/$path" ] || return 1
     done
+    rm -f "$root/etc/config/zapret2wizard.apk-new" "$root/etc/config/zapret2wizard-opkg" "$root/etc/config/zapret2wizard.bak."* 2>/dev/null || true
     # Only remove the compatibility link, never a foreign legacy engine/binary.
     path="$root/opt/zapret2/nfq2/nfqws2"
     [ "$(readlink "$path" 2>/dev/null)" != /usr/bin/nfqws2 ] || rm -f "$path" || return 1
 }
-bcw_lifecycle_remove() { bcw_lifecycle_transaction bcw_lifecycle_remove_locked "$@"; }
+bcw_lifecycle_remove() { bcw_lifecycle_remove_locked "$@"; }
 bcw_lifecycle_remove_locked() {
     BCW_LIFECYCLE_ERROR=""
     bcw_lifecycle_root && bcw_lifecycle_package || return 1
-    local manager="$BCW_LIFECYCLE_PACKAGE" package_name="$BCW_LIFECYCLE_PACKAGE_NAME" root="${BCW_LIFECYCLE_ROOT:-}" backup="" rc=0
+    local manager="$BCW_LIFECYCLE_PACKAGE" package_name="$BCW_LIFECYCLE_PACKAGE_NAME" root="${BCW_LIFECYCLE_ROOT:-}" rc=0
     bcw_lifecycle_prepare_remove || { bcw_lifecycle_error "removal preparation failed"; return 1; }
     if [ -n "$manager" ]; then
-        # Package managers own registered files; protect mutable user data even
-        # when an older package forgot to declare it as conffiles.
-        backup=$(mktemp -d "$root/tmp/bcw-preserve.XXXXXX") || return 1
-        if [ -d "$root/etc/zapret2wizard" ]; then cp -pR "$root/etc/zapret2wizard" "$backup/data" || return 1; fi
-        if [ -f "$root/etc/config/zapret2wizard" ]; then cp -p "$root/etc/config/zapret2wizard" "$backup/config" || return 1; fi
         case "$manager" in
-            apk) timeout -s KILL 45 apk del "$package_name" >/dev/null 2>&1 || rc=1 ;;
-            opkg) timeout -s KILL 45 opkg remove "$package_name" >/dev/null 2>&1 || rc=1 ;;
+            apk) bcw_lifecycle_run_bounded 45 apk del "$package_name" >/dev/null 2>&1 || rc=1 ;;
+            opkg) bcw_lifecycle_run_bounded 45 opkg remove "$package_name" >/dev/null 2>&1 || rc=1 ;;
         esac
-        if [ -d "$backup/data" ]; then mkdir -p "$root/etc/zapret2wizard" && cp -pR "$backup/data/." "$root/etc/zapret2wizard/" || return 1; fi
-        if [ -f "$backup/config" ]; then mkdir -p "$root/etc/config" && cp -p "$backup/config" "$root/etc/config/zapret2wizard" || return 1; fi
-        rm -rf "$backup" || return 1
         [ "$rc" = 0 ] || { bcw_lifecycle_error "package removal failed"; return 1; }
-        bcw_lifecycle_package && [ -z "$BCW_LIFECYCLE_PACKAGE" ] || { bcw_lifecycle_error "package remains registered"; return 1; }
+        bcw_lifecycle_package || return 1
+        [ -z "$BCW_LIFECYCLE_PACKAGE" ] || { bcw_lifecycle_error "package remains registered"; return 1; }
     fi
     # Also retire files left by an in-place bundle update over a package.
     bcw_lifecycle_remove_files || { bcw_lifecycle_error "owned files remain"; rm -f "$root/var/run/bcw_service.removing"; return 1; }
     [ -z "$(bcw_lifecycle_engines)" ] || { bcw_lifecycle_error "owned engines remain"; rm -f "$root/var/run/bcw_service.removing"; return 1; }
     rm -f "$root/var/run/zapret2wizard_"*.pid 2>/dev/null || true
-    rm -rf "$root/var/run/bcw_jobs" "$root/var/run/bcw_ops" "$root/var/run/bcw_update.lock" "$root/var/run/bcw_apply_runtime.lock" "$root/var/run/bcw_start.lock" "$root/var/run/bcw_applyall.lock" "$root/var/run/bcw_dead_clusters.lock" 2>/dev/null || true
+    rm -rf "$root/var/run/bcw_jobs" "$root/var/run/bcw_ops" "$root/var/run/bcw_update.lock" "$root/var/run/bcw_apply_runtime.lock" "$root/var/run/bcw_start.lock" "$root/var/run/bcw_applyall.lock" "$root/var/run/bcw_dead_clusters.lock" "$root/var/run/bcw_service.stopped" 2>/dev/null || true
+    rm -rf "$root/tmp/blockcheckw.log" "$root/tmp/blockcheckw_status.json" "$root/tmp/blockcheckw_status.json.tmp" "$root/tmp/blockcheckw_scan.json" "$root/tmp/blockcheckw_circular.txt" "$root/tmp/blockcheckw_vanilla.txt" "$root/tmp/blockcheckw_results"* "$root/tmp/blockcheckw_apply_result.json" "$root/tmp/blockcheckw_version_check.json" "$root/tmp/bcw_autosetup.log" "$root/tmp/bcw_dead_clusters.log" "$root/tmp/bcw_evolve"* "$root/tmp/bcw_health.json" "$root/tmp/bcw_catalog"* "$root/tmp/bcw_apply_rollback" "$root/tmp/bcw_apply_all"* "$root/tmp/bcw_scan_"* "$root/tmp/bcw_nft_apply.log" "$root/tmp/bcw_test_"* "$root/tmp/bcw_selftest_"* "$root/tmp/bcw_canary"* "$root/tmp/bcw-report."* "$root/tmp/bcw-pkg."* "$root/tmp/zapret2wizard-install.sh" "$root/tmp/zapret2" 2>/dev/null || true
+    rm -rf "$root/tmp/luci-indexcache"* "$root/tmp/luci-modulecache"* 2>/dev/null || true
     rm -f "$root/var/run/bcw_service.removing"
 }
 bcw_lifecycle_remove_status() {

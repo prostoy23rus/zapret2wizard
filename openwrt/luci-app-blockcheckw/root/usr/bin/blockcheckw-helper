@@ -1334,7 +1334,7 @@ cmd_start() {
     local domain=""
     local mode="smart"
     local do_circular="1"
-    local auto_apply="0"
+    local auto_apply="1"
     local workers="2"
     local pause_others="0"
 
@@ -2854,6 +2854,7 @@ cmd_postinstall() {
         sleep 1
         i=$((i + 1))
     done
+    cmd_provider_detect >/dev/null 2>&1 || true
     if [ "$ok" = "1" ]; then
         echo '{"ok":true,"engines":"ready"}'
         return 0
@@ -6377,11 +6378,14 @@ cmd_asn() {
     if [ -z "$a" ] || [ "$a" = "AS0" ]; then
         # status.json может быть без isp/netcheck: добираем ASN внешним API.
         local raw=""
-        raw=$(curl -4 -sS -m 5 https://ipinfo.io/org 2>/dev/null)
-        [ -n "$raw" ] || raw=$(curl -4 -sS -m 5 https://ipapi.co/asn/ 2>/dev/null)
+        raw=$(curl -4 -fsS --connect-timeout 4 -m 6 https://ipinfo.io/org 2>/dev/null | head -n 1 | tr -d '\r\n"\\' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        printf '%s' "$raw" | grep -qE '^AS[0-9]+' || raw=$(curl -4 -fsS --connect-timeout 4 -m 6 https://ipapi.co/asn/ 2>/dev/null | head -n 1 | tr -d '\r\n"\\' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
         a=$(printf '%s' "$raw" | grep -o 'AS[0-9][0-9]*' | head -n 1)
-        [ -n "$a" ] && mkdir -p /etc/zapret2wizard 2>/dev/null && printf 'ASN %s
-' "$a" > /etc/zapret2wizard/provider 2>/dev/null
+        if [ -n "$a" ]; then
+            local save_val="$raw"
+            printf '%s' "$save_val" | grep -qE '^AS[0-9]+' || save_val="ASN $a"
+            mkdir -p /etc/zapret2wizard 2>/dev/null && printf '%s\n' "$save_val" > /etc/zapret2wizard/provider 2>/dev/null || true
+        fi
     fi
     [ -n "$a" ] || a="AS0"
     echo "$a"
@@ -6400,6 +6404,31 @@ cmd_provider_save() {
     else
         echo '{"saved":false}'
     fi
+}
+
+# Быстрое определение провайдера на старте/в UI (до сканирования).
+cmd_provider_detect() {
+    local force=0 isp="" raw=""
+    [ "${1:-}" = "--force" ] && force=1
+    if [ "$force" != "1" ] && [ -s /etc/zapret2wizard/provider ]; then
+        isp=$(head -n 1 /etc/zapret2wizard/provider 2>/dev/null | tr -d '\r\n"\\' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        if [ -n "$isp" ]; then
+            printf '{"ok":true,"isp":"%s","cached":true}\n' "$isp"
+            return 0
+        fi
+    fi
+    raw=$(curl -4 -fsS --connect-timeout 4 -m 6 https://ipinfo.io/org 2>/dev/null | head -n 1 | tr -d '\r\n"\\' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    if ! printf '%s' "$raw" | grep -qE '^AS[0-9]+'; then
+        raw=$(curl -4 -fsS --connect-timeout 4 -m 6 https://ipapi.co/asn/ 2>/dev/null | head -n 1 | tr -d '\r\n"\\' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    fi
+    if printf '%s' "$raw" | grep -qE '^AS[0-9]+'; then
+        mkdir -p /etc/zapret2wizard 2>/dev/null || true
+        printf '%s\n' "$raw" > /etc/zapret2wizard/provider 2>/dev/null || true
+        printf '{"ok":true,"isp":"%s"}\n' "$raw"
+        return 0
+    fi
+    echo '{"ok":false,"isp":""}'
+    return 1
 }
 
 # Забрать геномы из общего каталога по ASN и слить с локальной памятью.
@@ -8243,7 +8272,7 @@ dead_clusters_log() {
 }
 
 dead_clusters_enabled() {
-    [ "$(uci -q get zapret2wizard.main.dead_clusters 2>/dev/null || echo 0)" = "1" ]
+    [ "$(uci -q get zapret2wizard.main.dead_clusters 2>/dev/null || echo 1)" = "1" ]
 }
 
 dead_clusters_interval() {
@@ -9864,6 +9893,7 @@ optimize_dns) cmd_optimize_dns ;;
     strategy_set) shift; cmd_strategy_set "$@" ;;
     asn) cmd_asn ;;
     provider_save) cmd_provider_save ;;
+    provider_detect) shift; cmd_provider_detect "$@" ;;
     cron_install) cmd_cron_install ;;
     *)
         echo "Usage: $0 {start|status|stop|apply|activate|delete_strategy|test|speedtest|info|logs|check_update|update|uninstall|diag|ensure_hostlists|read_hostlist|add_hostlist_domain|remove_hostlist_domain|write_hostlist|metrics|toggle|conflicts|doctor|youtube_audit|tunnel_check|netcheck}"

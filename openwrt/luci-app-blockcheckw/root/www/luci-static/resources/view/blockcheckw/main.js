@@ -40,7 +40,7 @@ var logPollInterval = null;
 var currentTarget = 'preset_youtube';
 var currentMode = 'smart';
 var doCircular = 'auto';
-var autoApply = false;
+var autoApply = true;
 var activeScanInProgress = false;
 var activeLogTab = 'scanner';
 var autoLogScroll = true;
@@ -1414,16 +1414,24 @@ return view.extend({
 			var kb = Math.floor((t.size || 0) / 1024);
 			return hh + ':' + mm + (kb > 0 ? ' · ' + kb + ' КБ' : '');
 		}
-		var enabledCount = 0, totalDomains = 0;
-		var svcAll = (zapretInfo && zapretInfo.services) || {};
-		Object.keys(svcAll).forEach(function(k) { if (svcAll[k] && svcAll[k].enabled) enabledCount++; });
-		((zapretInfo && zapretInfo.hostlists) || []).forEach(function(h) {
-			if (h && h.key !== 'exclude' && h.domains_count && h.enabled !== false && h.attached !== false) totalDomains += h.domains_count;
-		});
+		var providerStatEl = E('div', { class: 'v', title: (statusData && statusData.isp) ? statusData.isp : '' }, 'не определён');
+		var enabledCountValEl = E('div', { class: 'v' }, '0 из 0');
+		var totalDomainsValEl = E('div', { class: 'v' }, '0');
+		function refreshStatsCounts() {
+			var enabledCount = 0, totalDomains = 0;
+			var svcAll = (zapretInfo && zapretInfo.services) || {};
+			Object.keys(svcAll).forEach(function(k) { if (svcAll[k] && svcAll[k].enabled) enabledCount++; });
+			((zapretInfo && zapretInfo.hostlists) || []).forEach(function(h) {
+				if (h && h.key !== 'exclude' && h.domains_count && h.enabled !== false && h.attached !== false) totalDomains += h.domains_count;
+			});
+			enabledCountValEl.textContent = enabledCount + ' из ' + Object.keys(svcAll).length;
+			totalDomainsValEl.textContent = String(totalDomains);
+		}
+		refreshStatsCounts();
 		var statsStrip = E('div', { class: 'bcw-stats' }, [
 			E('div', { class: 'bcw-stat' }, [
 				E('div', { class: 'k' }, 'Провайдер'),
-				E('div', { class: 'v', title: (statusData && statusData.isp) ? statusData.isp : '' }, prettyProvider(statusData && statusData.isp))
+				providerStatEl
 			]),
 			E('div', { class: 'bcw-stat' }, [
 				E('div', { class: 'k' }, 'Блокировка'),
@@ -1431,11 +1439,11 @@ return view.extend({
 			]),
 			E('div', { class: 'bcw-stat' }, [
 				E('div', { class: 'k' }, 'Сервисов включено'),
-				E('div', { class: 'v' }, enabledCount + ' из ' + Object.keys(svcAll).length)
+				enabledCountValEl
 			]),
 			E('div', { class: 'bcw-stat' }, [
 				E('div', { class: 'k' }, 'Доменов под обходом'),
-				E('div', { class: 'v' }, String(totalDomains))
+				totalDomainsValEl
 			])
 		]);
 		mainLayout.appendChild(statsStrip);
@@ -2202,6 +2210,28 @@ return view.extend({
 
 		var ispValEl = E('span', { style: 'color: #61afef; font-weight: 600;', title: statusData.isp || '' }, prettyProvider(statusData.isp) || 'Определение...');
 		var blockTypeValEl = E('span', { style: 'color: #e5c07b; font-weight: 600;' }, formatBlockType(statusData.block_type));
+		if (statusData && statusData.isp && String(statusData.isp).trim()) {
+			providerStatEl.textContent = prettyProvider(statusData.isp);
+			providerStatEl.title = statusData.isp;
+		} else {
+			providerStatEl.textContent = 'Определяю…';
+			fs.exec(HELPER_BIN, ['provider_detect']).then(function(res) {
+				var d = parseHelperJson(res);
+				if (d && d.ok && d.isp) {
+					statusData = statusData || {};
+					statusData.isp = d.isp;
+					var pretty = prettyProvider(d.isp);
+					providerStatEl.textContent = pretty;
+					providerStatEl.title = d.isp;
+					ispValEl.textContent = pretty;
+					ispValEl.title = d.isp;
+				} else {
+					providerStatEl.textContent = 'не определён';
+				}
+			}).catch(function() {
+				if (!statusData || !statusData.isp) providerStatEl.textContent = 'не определён';
+			});
+		}
 
 		var dpiFingerprintBadgesEl = E('span', {
 			style: 'display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center;'
@@ -4990,6 +5020,8 @@ var lastScanPercent = 0;
 						zapretInfo = info || {};
 						try { updateSummaryBox(); } catch (e) {}
 						try { updateActiveStrategyDisplay(); } catch (e) {}
+						try { renderTargetTiles(); } catch (e) {}
+						try { refreshStatsCounts(); } catch (e) {}
 					});
 				}
 			} else if (st.status === 'error') {
@@ -5008,7 +5040,9 @@ var lastScanPercent = 0;
 			}
 
 			if (st.isp && st.isp.trim() !== '') {
-				ispValEl.textContent = prettyProvider(st.isp); ispValEl.title = st.isp || '';
+				var pIsp = prettyProvider(st.isp);
+				ispValEl.textContent = pIsp; ispValEl.title = st.isp || '';
+				if (providerStatEl) { providerStatEl.textContent = pIsp; providerStatEl.title = st.isp || ''; }
 			}
 			if (st.block_type && st.block_type.trim() !== '') {
 				blockTypeValEl.textContent = formatBlockType(st.block_type);
@@ -6252,7 +6286,7 @@ var lastScanPercent = 0;
 						E('li', {}, 'Вспомогательные скрипты и база пресетов'),
 						E('li', {}, 'Служба, автозапуск, принадлежащие приложению правила DNS/QUIC и задания cron')
 					]),
-					E('p', { style: 'margin-top: 10px; color: #98c379;' }, '✓ Пользовательские стратегии и списки будут сохранены для переустановки. Обход этой службой остановится.')
+					E('p', { style: 'margin-top: 10px; color: #e06c75;' }, '⚠ Все настройки, стратегии, списки доменов, история и результаты подбора Zapret2Wizard будут полностью удалены.')
 				])
 			], [
 				E('button', {
@@ -6280,8 +6314,9 @@ var lastScanPercent = 0;
 					var status = JSON.parse(text);
 					if (status.operation !== operation) throw new Error('Получен статус другого удаления');
 					if (status.status === 'done' && status.success === true) {
+						try { localStorage.removeItem('bcw_auto_apply'); localStorage.removeItem('bcw_just_updated'); } catch (e) {}
 						bcwShowModal('Удаление завершено', [
-							E('p', { role: 'status' }, '✓ Служба и пакет удалены. Пользовательские стратегии и списки сохранены.')
+							E('p', { role: 'status' }, '✓ Служба, пакет и все данные Zapret2Wizard полностью удалены.')
 						]);
 						setTimeout(function() { window.location.href = L.url('admin/status/overview'); }, 2500);
 						return;

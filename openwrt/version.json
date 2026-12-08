@@ -1,10 +1,11 @@
 {
-  "version": "0.48.11",
+  "version": "0.48.12",
   "release_date": "2026-12-08",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(deps): добавлены lua, luci-lib-jsonc, luci-lib-nixio, libuci-lua в зависимости APK/IPK/SDK (OpenWrt 24.10/25.12)",
-    "fix(helper,ui): явная диагностика при отсутствии Lua-рантайма в test/doctor/selftest"
+    "fix(uninstall): исправлен deadlock pre-deinstall/timeout при удалении через apk и добавлена полная очистка конфигов, списков, /tmp и кэша LuCI",
+    "feat(defaults): пресеты выключены до первого подбора; автоприменение и «Мёртвые кластеры» включены по умолчанию",
+    "feat(provider): автоопределение провайдера сразу после установки и при открытии панели"
   ]
 }
