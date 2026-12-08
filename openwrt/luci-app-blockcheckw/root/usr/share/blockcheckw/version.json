@@ -1,9 +1,9 @@
 {
-  "version": "0.47.0",
+  "version": "0.47.1",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(update): автоматическое обновление подписанным пакетом через feed или verified release asset"
+    "fix(update): feed update устойчив к DPI-сбоям; post-upgrade ставит autoupdate cron"
   ]
 }

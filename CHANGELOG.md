@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.47.1] (2026-12-08)
+
+### fix(update): устойчивость feed и cron на upgrade
+
+- Ненулевой `apk update` (DPI-сбой raw.githubusercontent) больше не блокирует
+  feed-путь: обновление продолжается по локальному индексу, при неудаче —
+  release-fallback.
+- `post-upgrade` (apk) и `postinstall` (opkg) теперь устанавливают cron
+  `bcw-autoupdate`, поэтому автообновление включается и при upgrade.
+
+
+
 ## [0.47.0] (2026-12-08)
 
 ### feat(update): автоматическое обновление

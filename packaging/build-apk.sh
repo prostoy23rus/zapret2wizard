@@ -101,6 +101,7 @@ OUTFILE="$OUT/${PKGNAME}_${VERSION}-r${PKG_RELEASE}_${ARCH}.apk"
     --info "url:https://github.com/prostoy23rus/zapret2wizard" \
     --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue" \
     --script "post-install:$WORK/post-install" \
+    --script "post-upgrade:$WORK/post-install" \
     --script "pre-deinstall:$WORK/pre-deinstall" \
     --files "$PAYLOAD" \
     --output "$OUTFILE"
