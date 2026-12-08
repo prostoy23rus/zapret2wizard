@@ -2,7 +2,7 @@
 
 **Контроль обхода DPI/ТСПУ на OpenWrt:** движок `zapret2 (nfqws2)`, Rust-сканер стратегий и веб-интерфейс LuCI в одном комплекте. Подбирайте кандидатов под свою сеть, управляйте доменами и проверяйте результат — без установки приложений на каждом устройстве. Системные зависимости устанавливаются отдельно пакетным менеджером; после установки обычная обработка трафика не требует доступа к GitHub.
 
-[![Version](https://img.shields.io/badge/version-0.46.7-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.47.0-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -25,6 +25,9 @@
 - **Собственный контур службы.** Своя nft-таблица и очереди, автозапуск через procd и восстановление после подбора. Совместимость с конкретным туннелем и маршрутизацией всё равно нужно проверять.
 
 ## Установка
+
+> **Автообновление:** кнопка «Обновить» в LuCI и ежедневный cron (`pkg_update --auto`, 04:40) устанавливают подписанный пакет через `apk`/`opkg` — signed feed либо versioned release asset, проверенный `RELEASE-MANIFEST`. Отключение: `uci set zapret2wizard.main.auto_update=0 && uci commit zapret2wizard`.
+
 
 ### Проверенная установка
 

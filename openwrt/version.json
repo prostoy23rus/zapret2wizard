@@ -1,9 +1,9 @@
 {
-  "version": "0.46.7",
+  "version": "0.47.0",
   "release_date": "2026-12-02",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(hostlist): домены через пробел сохраняются отдельными записями"
+    "feat(update): автоматическое обновление подписанным пакетом через feed или verified release asset"
   ]
 }

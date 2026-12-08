@@ -6,7 +6,8 @@
     "coreutils-timeout",
     "ca-bundle",
     "kmod-nfnetlink-queue",
-    "kmod-nft-queue"
+    "kmod-nft-queue",
+    "openssl-util"
   ],
   "apk": {
     "extra": [],

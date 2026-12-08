@@ -5857,7 +5857,7 @@ var lastScanPercent = 0;
 				])
 			]);
 
-			runLongHelper(['update'], 300).then(function(res) {
+			runLongHelper(['pkg_update'], 360).then(function(res) {
 				if (res.cancelled) { ui.hideModal(); ui.addNotification(null, E('p', {}, 'Обновление отменено.'), 'info'); return; }
 				var parsed = null;
 				try { parsed = JSON.parse(res.stdout); } catch(e) {}
@@ -5867,8 +5867,11 @@ var lastScanPercent = 0;
 						localStorage.setItem('bcw_just_updated', '1');
 					} catch(e) {}
 
+					var _okText = parsed.updated === false
+						? ('Уже установлена актуальная версия ' + (parsed.version || ''))
+						: ('Служба обновлена до версии ' + (parsed.version || '') + (parsed.method ? ' (' + parsed.method + ')' : ''));
 					bcwShowModal('Обновление успешно выполнено', [
-						E('p', { class: 'cbi-color-green', style: 'font-size: 16px; font-weight: bold;' }, '✓ ' + (parsed.message || 'Служба успешно обновлена!')),
+						E('p', { class: 'cbi-color-green', style: 'font-size: 16px; font-weight: bold;' }, '✓ ' + _okText),
 						E('p', { style: 'margin-top: 8px;' }, 'Интерфейс автоматически перезагрузится через 2 секунды...')
 					], [
 						E('button', {

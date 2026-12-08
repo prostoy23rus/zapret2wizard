@@ -99,7 +99,7 @@ OUTFILE="$OUT/${PKGNAME}_${VERSION}-r${PKG_RELEASE}_${ARCH}.apk"
     --info "origin:$PKGNAME" \
     --info "maintainer:prostoy23rus" \
     --info "url:https://github.com/prostoy23rus/zapret2wizard" \
-    --info "depends:nftables curl coreutils-timeout ca-bundle kmod-nfnetlink-queue kmod-nft-queue" \
+    --info "depends:nftables curl coreutils-timeout openssl-util ca-bundle kmod-nfnetlink-queue kmod-nft-queue" \
     --script "post-install:$WORK/post-install" \
     --script "pre-deinstall:$WORK/pre-deinstall" \
     --files "$PAYLOAD" \

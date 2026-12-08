@@ -47,6 +47,10 @@ def collect_files(repo: str, engine: str, scanner: str):
     if scanner:
         items.append(("usr/bin/blockcheckw", scanner, 0o755, None))
 
+    # P0/P1: runtime-апдейтер проверяет release manifest installed verifier-ом.
+    items.append(("usr/share/zapret2wizard/release-verify.sh", os.path.join(repo, "packaging", "release-verify.sh"), 0o644, None))
+    items.append(("usr/share/zapret2wizard/release-public.pem", os.path.join(repo, "release-keys", "zapret2wizard-apk.pem"), 0o644, None))
+
     # совместимость путей: scanner ищет движок в /opt/zapret2/nfq2/nfqws2
     items.append(("opt/zapret2/nfq2/nfqws2", None, 0o777, "/usr/bin/nfqws2"))
     items.append(("usr/bin/zapret2wizard", None, 0o777, "/usr/bin/blockcheckw-helper"))
@@ -297,7 +301,7 @@ def main():
     control = (
         f"Package: {PKG_NAME}\n"
         f"Version: {version}-1\n"
-        f"Depends: libc, luci-base, nftables, curl, coreutils-timeout, ca-bundle, kmod-nfnetlink-queue, kmod-nft-queue\n"
+        f"Depends: libc, luci-base, nftables, curl, coreutils-timeout, openssl-util, ca-bundle, kmod-nfnetlink-queue, kmod-nft-queue\n"
         f"Section: luci\n"
         f"Priority: optional\n"
         f"Architecture: {args.arch}\n"

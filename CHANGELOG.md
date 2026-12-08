@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.47.0] (2026-12-08)
+
+### feat(update): автоматическое обновление
+
+- Кнопка «Обновить» и ежедневный cron теперь ставят **подписанный пакет**
+  через `apk`/`opkg`, а не заменяют файлы: feed-путь использует signed index,
+  fallback — versioned release asset, проверенный `RELEASE-MANIFEST`.
+- В payload добавлены `release-verify.sh` и pinned публичный ключ;
+  `openssl-util` добавлен в зависимости для проверки manifest.
+- Ежедневный `pkg_update --auto` (04:40, отключается `uci set zapret2wizard.main.auto_update=0`).
+- UI показывает версию и «уже актуально» вместо fail-closed ошибки.
+
+
+
 ## [0.46.7] (2026-12-08)
 
 ### fix(hostlist): пробелы разделяют домены

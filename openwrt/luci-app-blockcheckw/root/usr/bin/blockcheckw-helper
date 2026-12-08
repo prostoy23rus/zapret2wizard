@@ -6993,11 +6993,14 @@ cmd_cron_install() {
     touch "$cron_file" 2>/dev/null || true
     # Чистим старые задачи (bypass_sync из 0.19.x, прежнее время эволюции),
     # иначе они продолжают дёргать helper каждые 2 минуты после обновления.
-    sed -i '/bcw-bypass/d;/bcw-health/d;/bcw-evolve/d;/bcw-deadggc/d' "$cron_file" 2>/dev/null || true
+    sed -i '/bcw-bypass/d;/bcw-health/d;/bcw-evolve/d;/bcw-deadggc/d;/bcw-autoupdate/d' "$cron_file" 2>/dev/null || true
     cron_evolve=$(uci -q get zapret2wizard.main.cron_evolve 2>/dev/null || echo 1)
     cron_health=$(uci -q get zapret2wizard.main.cron_health 2>/dev/null || echo 1)
     [ "$cron_evolve" = "0" ] || echo "$line" >> "$cron_file"
     [ "$cron_health" = "0" ] || echo "*/30 * * * * /usr/bin/blockcheckw-helper health_tick >/dev/null 2>&1 # bcw-health" >> "$cron_file"
+    local cron_auto
+    cron_auto=$(uci -q get zapret2wizard.main.auto_update 2>/dev/null || echo 1)
+    [ "$cron_auto" = "0" ] || echo "40 4 * * * /usr/bin/blockcheckw-helper pkg_update --auto >/dev/null 2>&1 # bcw-autoupdate" >> "$cron_file"
     if dead_clusters_enabled; then
         echo "17 * * * * /usr/bin/blockcheckw-helper dead_clusters_cron_run >/dev/null 2>&1 # bcw-deadggc" >> "$cron_file"
     fi
@@ -7888,6 +7891,124 @@ fetch_remote_version() {
     fetch_file "openwrt/version.json" "$dest" 8
 }
 
+# ---------------------------------------------------------------- обновления --
+# P0-совместимый апдейтер: ставит ПОДПИСАННЫЙ пакет через apk/opkg.
+# 1) feed-путь (apk): добавляет pinned key+repo и делает apk upgrade;
+# 2) fallback: versioned release asset + RELEASE-MANIFEST/sig, проверка
+#    installed verifier-ом до установки. Никаких curl -k и замены файлов.
+PKG_UPDATE_LOG="/tmp/bcw_pkg_update.log"
+RELEASE_LATEST="https://github.com/prostoy23rus/zapret2wizard/releases/latest/download"
+RELEASE_VERIFIER="/usr/share/zapret2wizard/release-verify.sh"
+RELEASE_PUB="/usr/share/zapret2wizard/release-public.pem"
+
+pkg_update_arch() {
+    sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" /etc/openwrt_release 2>/dev/null | head -n1
+}
+pkg_update_current() {
+    sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /usr/share/blockcheckw/version.json 2>/dev/null | head -n1
+}
+pkg_update_gt() {
+    [ -n "$1" ] && [ -n "$2" ] || return 1
+    [ "$1" = "$2" ] && return 1
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        na=split(a,x,/[\.-]/); nb=split(b,y,/[\.-]/);
+        for (i=1;i<=na || i<=nb;i++) {
+            ai=(i<=na)?x[i]+0:0; bi=(i<=nb)?y[i]+0:0;
+            if (ai>bi) exit 0; if (ai<bi) exit 1;
+        }
+        exit 1
+    }'
+}
+pkg_update_http() {
+    curl -fsSL --proto "=https" --tlsv1.2 --connect-timeout 8 -m 90 -A "zapret2wizard-updater" "$1" -o "$2" 2>>"$PKG_UPDATE_LOG"
+}
+
+pkg_update_try_feed() {
+    [ -x /usr/bin/apk ] || [ -x /bin/apk ] || return 1
+    local arch repo key=/etc/apk/keys/zapret2wizard-apk.pem
+    arch=$(pkg_update_arch); [ -n "$arch" ] || return 1
+    repo="https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/feed/apk/$arch/packages.adb"
+    [ -f "$RELEASE_PUB" ] || return 1
+    mkdir -p /etc/apk/keys 2>/dev/null || return 1
+    [ -f "$key" ] || cp -f "$RELEASE_PUB" "$key" 2>/dev/null || return 1
+    if ! grep -qxF "$repo" /etc/apk/repositories 2>/dev/null; then
+        cp -f /etc/apk/repositories "/tmp/bcw_repositories.bak.$" 2>/dev/null || true
+        printf "%s\n" "$repo" >> /etc/apk/repositories || return 1
+    fi
+    echo "[pkg_update] apk update ($repo)" >>"$PKG_UPDATE_LOG"
+    apk update >>"$PKG_UPDATE_LOG" 2>&1 || return 1
+    apk add --upgrade zapret2wizard >>"$PKG_UPDATE_LOG" 2>&1 || return 1
+    return 0
+}
+
+pkg_update_install_file() {
+    local file="$1" arch="$2"
+    if command -v apk >/dev/null 2>&1; then
+        apk add --allow-untrusted --force-non-repository --arch "$arch" "$file" >>"$PKG_UPDATE_LOG" 2>&1
+    elif command -v opkg >/dev/null 2>&1; then
+        opkg install "$file" >>"$PKG_UPDATE_LOG" 2>&1
+    else
+        return 1
+    fi
+}
+
+pkg_update_try_release() {
+    local tmp tag api_tag ver asset manifest sig arch pkg_arch installed
+    tmp=$(mktemp -d /tmp/bcw-pkg.XXXXXX) || return 1
+    trap 'rm -rf "$tmp"' EXIT INT TERM
+    arch=$(pkg_update_arch); [ -n "$arch" ] || return 1
+    installed=$(pkg_update_current)
+    api_tag=$(curl -fsSL --proto "=https" --tlsv1.2 -m 20 -A "zapret2wizard-updater" \
+        "https://api.github.com/repos/prostoy23rus/zapret2wizard/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+    pkg_update_http "$RELEASE_LATEST/RELEASE-MANIFEST" "$tmp/RELEASE-MANIFEST" || return 1
+    pkg_update_http "$RELEASE_LATEST/RELEASE-MANIFEST.sig" "$tmp/RELEASE-MANIFEST.sig" || return 1
+    tag="$api_tag"
+    [ -n "$tag" ] || tag=$(sed -n "2s/^tag=//p" "$tmp/RELEASE-MANIFEST")
+    [ -n "$tag" ] || return 1
+    ver=${tag#v}
+    if [ -n "$installed" ] && ! pkg_update_gt "$ver" "$installed"; then
+        echo "already up to date: $installed" >>"$PKG_UPDATE_LOG"
+        return 2
+    fi
+    [ -f "$RELEASE_VERIFIER" ] && [ -f "$RELEASE_PUB" ] || return 1
+    if command -v apk >/dev/null 2>&1; then
+        asset=$(awk -F "\t" -v a="asset" -v suf="_" arch ".apk" '$1==a && $2 ~ /^zapret2wizard_/ && index($2,suf)==length($2)-length(suf)+1 {print $2}' "$tmp/RELEASE-MANIFEST" | head -n1)
+    else
+        asset=$(awk -F "\t" -v a="asset" -v suf="_" arch ".ipk" '$1==a && $2 ~ /^luci-app-blockcheckw_/ && index($2,suf)==length($2)-length(suf)+1 {print $2}' "$tmp/RELEASE-MANIFEST" | head -n1)
+    fi
+    [ -n "$asset" ] || { echo "no matching package asset for $arch" >>"$PKG_UPDATE_LOG"; return 1; }
+    pkg_update_http "$RELEASE_LATEST/$asset" "$tmp/$asset" || return 1
+    sh "$RELEASE_VERIFIER" "$tmp/RELEASE-MANIFEST" "$tmp/RELEASE-MANIFEST.sig" "$RELEASE_PUB" "$tag" "$asset" "$tmp/$asset" >/dev/null 2>>"$PKG_UPDATE_LOG" || return 1
+    pkg_update_install_file "$tmp/$asset" "$arch" || return 1
+    return 0
+}
+
+cmd_pkg_update() {
+    local auto=0 cur new method="" rc=1
+    while [ "$#" -gt 0 ]; do
+        case "$1" in --auto) auto=1; shift ;; *) shift ;; esac
+    done
+    : > "$PKG_UPDATE_LOG" 2>/dev/null || true
+    if [ "$auto" = 1 ]; then
+        case "$(uci -q get zapret2wizard.main.auto_update 2>/dev/null || echo 1)" in
+            0) printf '{"success":true,"skipped":true,"reason":"auto_update disabled"}\n'; return 0 ;;
+        esac
+    fi
+    cur=$(pkg_update_current)
+    method="feed"
+    pkg_update_try_feed || { method="release"; pkg_update_try_release; rc=$?; }
+    if [ "$method" = "feed" ]; then rc=$?; fi
+    new=$(pkg_update_current)
+    if [ "$rc" = 0 ] || { [ "$rc" = 2 ] && [ "$cur" = "$new" ]; }; then
+        printf '{"success":true,"updated":%s,"method":"%s","previous":"%s","version":"%s"}\n' \
+            "$([ "$cur" != "$new" ] && echo true || echo false)" "$method" "$cur" "$new"
+        return 0
+    fi
+    printf '{"success":false,"method":"%s","error":"обновление не удалось","log":"%s"}\n' \
+        "$method" "$(tail -n 3 "$PKG_UPDATE_LOG" 2>/dev/null | tr '\n' ' ' | tr -d '"\\')"
+    return 1
+}
 cmd_update() (
     # P0: source-branch multi-file update is intentionally retired. A remote
     # response cannot authenticate its own verifier/hashes, so it must not
@@ -9465,6 +9586,7 @@ case "$1" in
     logs) shift; cmd_logs "$@" ;;
     check_update) cmd_check_update ;;
     update) cmd_update ;;
+    pkg_update) shift; cmd_pkg_update "$@" ;;
     uninstall) shift; cmd_uninstall "$@" ;;
     diag) shift; cmd_diag "$@" ;;
     evidence) shift; cmd_evidence "$@" ;;
