@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.48.3] (2026-12-08)
+
+### fix(install): строгий TLS в opkg-пути
+
+- Убран `--no-check-certificate` из `opkg update/install`; проверка
+  TLS не отключается. Release integrity test обновлён под встроенную
+  проверку RELEASE-MANIFEST.
+
+
+
 ## [0.48.2] (2026-12-08)
 
 ### fix(install): надёжность автоустановки

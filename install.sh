@@ -51,7 +51,7 @@ apk_run() {
 opkg_run() {
     if [ -z "$ROOT" ]; then opkg "$@"; return; fi
     if [ -n "$MUSL" ]; then
-        "$MUSL" --library-path "$LIBPATH" "$ROOT/bin/opkg" --offline-root "$ROOT" --no-check-certificate "$@"
+        "$MUSL" --library-path "$LIBPATH" "$ROOT/bin/opkg" --offline-root "$ROOT" "$@"
     else
         "$ROOT/bin/opkg" --offline-root "$ROOT" --no-check-certificate "$@"
     fi
