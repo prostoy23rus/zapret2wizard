@@ -24,9 +24,9 @@ if grep -Eq 'for pkg in .*coreutils-timeout' "$REPO/install.sh"; then
 fi
 # Verified installer ставит единственный верификатор openssl-util через уже
 # настроенный package manager и падает честно; общего цикла по пакетам нет.
-grep -q 'apk add openssl-util' "$REPO/install.sh" || fail 'installer missing apk openssl-util'
-grep -q 'opkg install openssl-util' "$REPO/install.sh" || fail 'installer missing opkg openssl-util'
-grep -q 'openssl-util is required to verify the signed release' "$REPO/install.sh" || fail 'installer hides verifier dependency'
+grep -Eq 'apk(_run)? add openssl-util' "$REPO/install.sh" || fail 'installer missing apk openssl-util'
+grep -Eq 'opkg(_run)? install openssl-util' "$REPO/install.sh" || fail 'installer missing opkg openssl-util'
+grep -q 'не удалось установить openssl-util' "$REPO/install.sh" || fail 'installer hides verifier dependency'
 ok 'installer requires openssl-util for signed release verification and fails closed'
 # Execute the real helper dependency guard alone. A failure must exit before
 # its changed marker, so the existing cleanup cannot restart a broken runtime.
