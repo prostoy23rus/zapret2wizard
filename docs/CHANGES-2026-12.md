@@ -1,6 +1,6 @@
-# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.48.18`)
+# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.49.0`)
 
-Единая техническая сводка изменений с `v0.48.10` по `v0.48.18` для сопровождения кода, упаковки и регрессионного тестирования.
+Единая техническая сводка изменений с `v0.48.10` по `v0.49.0` для сопровождения кода, упаковки и регрессионного тестирования.
 
 ## 1. Установщик, зависимости и жизненный цикл (`v0.48.10`–`v0.48.12`)
 
@@ -51,3 +51,16 @@
   - `evolve.lua` (`mode_export` / `sanitize_provider`) и `blockcheckw-helper` (`_catalog_sanitize_provider`, `cmd_catalog_publish`) очищают домашний публичный IPv4 в строке провайдера.
   - В `blockcheckw-helper` добавлены `CATALOG_UPLOAD_URL_DEFAULT`, `cmd_catalog_upload_config_get`, `cmd_catalog_upload_config_set`, `cmd_catalog_upload`, фоллбэк `_catalog_ensure_host_bypass` при блокировке ТСПУ (`rc` 28/35/56) и автозагрузка в конце `cmd_evolve` при `catalog_auto_upload == 1`.
   - В `main.js` кнопка **«⬆ Загрузить на GitHub»**, настройка адреса Worker (**«⚙ Адрес Worker»**) и тумблер **«Автозагрузка геномов на GitHub после эволюции»** интегрированы в панель эволюции; добавлены регрессии в `tools/test_genome_intake.py`, `tools/test_audit_fixes.py` и `tools/test_evolution_ui.js`.
+
+## 6. Собственный Lua-движок обхода ТСПУ (`zapret-wizard-dpi.lua`, `v0.49.0`)
+
+- **5 кастомных техник Этапов 1 и 2 (`openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua/zapret-wizard-dpi.lua`):**
+  - `temporal_choke` — отправка хвоста сразу, опциональная приманка и отложенная отправка головы через `timer_set` (`5–80` мс) против stateful TCP-реассемблинга DPI.
+  - `sni_shadow_overlap` — теневой браузерный ClientHello с российским SNI из `WIZ_RU_SNI_POOL` (16 доменов) и обратным разрезом реального SNI.
+  - `tls_rec_poison` — инжект TLS framing-заголовков (`appdata` `0x17 0x03 0x03`, `ccs` `0x14 0x03 0x03`, `splitrec`) на offset `0` без сдвига длины TCP-потока и с разрезом реального ClientHello на границе TLS-записи.
+  - `data_phase_shield` — управление окном до рукопожатия (`wsize` или `wsize=0` для Discord), разрез первых `N` пакетов `tls_app_data` и автоотключение через `instance_cutoff_shim()`.
+  - `poly_rotor` — полиморфная ротация 4 веток на каждый поток со смещением позиций/SNI/таймингов и переключением ветки по `is_retransmission()` (ограниченный LRU на 256 хостов).
+- **Интеграция, тесты и живая проверка:**
+  - Модуль подключается в `/etc/init.d/zapret2wizard`, `engine.sh` и Rust-сканере (`src/config.rs`: `CoreConfig::nfqws2_env` + `env_includes_wizard_dpi_lua_when_present`).
+  - Добавлена **Family 13** в `blockcheckw-helper`, ортогональная классификация в `circular-builder.lua`, мутации и генерация в `evolve.lua` (`BCW_WIZARD_DPI=1`), а также регрессии `tools/test_wizard_dpi.py` в `.github/workflows/ci.yml`.
+  - Проверено на живом `Xiaomi Mi Router AX3000T` (`OpenWrt 25.12.6`, `AS25490`): все 5 техник открыли `www.youtube.com` с `HTTP 200` (`960–964 КБ`, `0.598s`–`1.072s`).

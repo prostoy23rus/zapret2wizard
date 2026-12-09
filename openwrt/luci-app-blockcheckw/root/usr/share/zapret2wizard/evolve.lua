@@ -190,7 +190,15 @@ local FAKE_STYLES = {
 
 local HOSTS = { "vk.com", "gosuslugi.ru", "sber.ru", "yandex.ru", "ozon.ru", "mail.ru" }
 
--- Разбор генома на гены: сохраняем payload, range, seqovl/tls_mod и флаг circular.
+local WIZARD_STYLES = { "appdata", "ccs", "splitrec" }
+local WIZARD_MODES = { "mix", "stealth", "aggressive" }
+local WIZARD_DELAYS = { 15, 22, 30 }
+
+local function wizard_dpi_enabled()
+    return os.getenv("BCW_WIZARD_DPI") == "1"
+end
+
+-- Разбор генома на гены: сохраняем payload, range, seqovl/tls_mod, Wizard-техники и флаг circular.
 local function parse_genome(args)
     local s = tostring(args or "")
     local g = {
@@ -202,6 +210,11 @@ local function parse_genome(args)
     for tok in s:gmatch("%-%-lua%-desync=(%S+)") do
         if tok:find("^wssize") then
             g.prefix = tok
+        elseif tok:find("^data_phase_shield") then
+            g.shield = tok
+        elseif tok:find("^temporal_choke") or tok:find("^sni_shadow_overlap")
+            or tok:find("^tls_rec_poison") or tok:find("^poly_rotor") then
+            g.wizard = tok
         elseif tok:find("^tls_client_hello_clone:") then
             g.clone = tok
         elseif tok:find("^multisplit:.*:badsum:") or tok:find("^multidisorder:.*:badsum:") then
@@ -225,6 +238,8 @@ local function compose_genome(g)
     parts[#parts + 1] = "--payload=" .. (g.payload or "tls_client_hello")
     if g.in_range then parts[#parts + 1] = "--in-range=" .. g.in_range end
     if g.prefix then parts[#parts + 1] = "--lua-desync=" .. g.prefix end
+    if g.shield then parts[#parts + 1] = "--lua-desync=" .. g.shield end
+    if g.wizard then parts[#parts + 1] = "--lua-desync=" .. g.wizard end
     if g.clone then parts[#parts + 1] = "--lua-desync=" .. g.clone end
     if g.fake then parts[#parts + 1] = "--lua-desync=" .. g.fake end
     if g.badsum_pair then parts[#parts + 1] = "--lua-desync=" .. g.badsum_pair end
@@ -253,6 +268,8 @@ local function crossover(a, b)
     local child = {
         payload = (ga.payload == "all" or gb.payload == "all") and "all" or (ga.payload or gb.payload),
         prefix = (math.random(1, 2) == 1) and (ga.prefix or gb.prefix) or (gb.prefix or ga.prefix),
+        shield = (math.random(1, 2) == 1) and (ga.shield or gb.shield) or (gb.shield or ga.shield),
+        wizard = (math.random(1, 2) == 1) and (ga.wizard or gb.wizard) or (gb.wizard or ga.wizard),
         clone = clone_p.clone,
         fake = clone_p.clone and clone_p.fake or ((math.random(1, 2) == 1) and (ga.fake or gb.fake) or (gb.fake or ga.fake)),
         badsum_pair = (math.random(1, 2) == 1) and (ga.badsum_pair or gb.badsum_pair) or (gb.badsum_pair or ga.badsum_pair),
@@ -276,6 +293,19 @@ local function crossover(a, b)
             end
         end
     end
+    if child.wizard and math.random(1, 2) == 1 then
+        if child.wizard:find("^tls_rec_poison") then
+            child.wizard = child.wizard:gsub("style=[A-Za-z]+", "style=" .. random_of(WIZARD_STYLES), 1)
+        elseif child.wizard:find("^poly_rotor") then
+            child.wizard = child.wizard:gsub("mode=[A-Za-z]+", "mode=" .. random_of(WIZARD_MODES), 1)
+        elseif child.wizard:find("^temporal_choke") then
+            child.wizard = child.wizard:gsub("delay=[0-9]+", "delay=" .. tostring(random_of(WIZARD_DELAYS)), 1)
+        end
+    end
+    if child.wizard then
+        child.hostfake = nil
+        if not child.shield then child.split = nil end
+    end
     if child.split then child.hostfake = nil end
     return compose_genome(child)
 end
@@ -297,6 +327,24 @@ local function build_genome(rng)
             "--payload=all --lua-desync=%s:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=%d --lua-desync=%s:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1",
             mode, rep, mode
         )
+    elseif wizard_dpi_enabled() and rng < 0.56 then
+        local wpick = math.random(1, 5)
+        local fool = random_of({ "tcp_ts=-600000", "tcp_md5", "badsum" })
+        if wpick == 1 then
+            return string.format("--payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=%d:decoy=%d:%s",
+                random_of(WIZARD_DELAYS), math.random(0, 1), fool)
+        elseif wpick == 2 then
+            return "--payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=midsld:overlap=16:" .. fool
+        elseif wpick == 3 then
+            return string.format("--payload=tls_client_hello --lua-desync=tls_rec_poison:style=%s:order=rev:%s",
+                random_of(WIZARD_STYLES), fool)
+        elseif wpick == 4 then
+            return string.format("--payload=tls_client_hello --lua-desync=poly_rotor:mode=%s:delay_max=22:%s",
+                random_of(WIZARD_MODES), fool)
+        else
+            return "--payload=all --lua-desync=data_phase_shield:wsize=1:scale=6:data_pkts=4:split=2:" .. fool
+                .. " --lua-desync=tls_rec_poison:style=appdata:order=rev:" .. fool
+        end
     end
 
     local parts = {}

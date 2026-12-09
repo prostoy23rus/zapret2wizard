@@ -3,7 +3,7 @@
 **Простой обход блокировок YouTube, Discord, Twitch, X и Instagram на роутере OpenWrt.**
 Приложение работает на самом роутере, поэтому VPN и программы на телефонах, ноутбуках и телевизорах не нужны.
 
-[![Version](https://img.shields.io/badge/version-0.48.18-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.49.0-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -80,7 +80,7 @@ opkg remove luci-app-blockcheckw
 ## Что умеет
 
 - **Блокировки обходятся на роутере для всей домашней сети** — для телефонов, ноутбуков и ТВ.
-- **Браузерный 2-пакетный TLS 1.3 ClientHello (`X25519MLKEM768`)** в Rust-сканере (`--tls-hello=browser|compact`) и современные техники против ТСПУ (`tls_client_hello_clone`, `send:repeats=2`, `--payload=all badsum`, режим `rotor` и мульти-узловой `circular` с `nld=3`).
+- **Браузерный 2-пакетный TLS 1.3 ClientHello (`X25519MLKEM768`)** в Rust-сканере (`--tls-hello=browser|compact`), техники TSPU 3.0 и **собственный Lua-движок `zapret-wizard-dpi.lua`** (Family 13: `temporal_choke`, `sni_shadow_overlap`, `tls_rec_poison`, `data_phase_shield`, `poly_rotor`).
 - **Определение провайдера и защита видео из коробки**: ASN определяется сразу при установке и открытии панели, а фильтр **«Мёртвые кластеры googlevideo»** включён по умолчанию.
 - **Эволюция стратегий с памятью по провайдеру**: автоподбор комбинаций, подтверждение перед применением, настраиваемое ночное обучение, загрузка каталога геномов по ASN и публикация своих в GitHub в один клик (или автоматически после эволюции).
 - **Подбор под вашего провайдера**: сканер проверяет варианты реальной загрузкой, не применяет сомнительный результат без проверки и при неудаче сам откатывает настройки.
@@ -219,13 +219,13 @@ blockcheckw-helper toggle <сервис>      # включить/выключи�
 blockcheckw-helper pkg_update    # обновление подписанным пакетом
 ```
 
-`class` показывает реакцию сети на пробы — это ориентир, а не точное определение оборудования провайдера. Разбор техник: [docs/ANALYSIS-2026-11.md](<./docs/ANALYSIS-2026-11.md>), журнал изменений подсистем (`0.48.10`–`0.48.18`): [docs/CHANGES-2026-12.md](<./docs/CHANGES-2026-12.md>).
+`class` показывает реакцию сети на пробы — это ориентир, а не точное определение оборудования провайдера. Разбор техник: [docs/ANALYSIS-2026-11.md](<./docs/ANALYSIS-2026-11.md>), журнал изменений подсистем (`0.48.10`–`0.49.0`): [docs/CHANGES-2026-12.md](<./docs/CHANGES-2026-12.md>).
 
 ## Что проверено
 
-### Версия 0.48.18
+### Версия 0.49.0
 
-- **Xiaomi Mi Router AX3000T / OpenWrt 25.12.6** (`aarch64_cortex-a53`, `AS25490`): живая проверка прямой отправки 7 подтверждённых геномов в GitHub через Cloudflare Worker (`blockcheckw-helper catalog_upload` → `queued: true` с авто-очисткой IPv4 в имени провайдера и авто-обходом ТСПУ для `*.workers.dev`), а также (`v0.48.15`–`v0.48.17`) чистого **«📜 Журнал прогона»**, поддержки `--progress` в `blockcheckw` и `nfqws2` + `inet zapret2wizard`, `transport_check`, `netcheck`, `yt_multinode`, Family 12 TSPU 3.0, жадного `circular-builder.lua` (`rotor` + `nld=3`) и `evolve_start`/`evolve_stop`.
+- **Xiaomi Mi Router AX3000T / OpenWrt 25.12.6** (`aarch64_cortex-a53`, `AS25490`): живой бенчмарк всех 5 техник собственного модуля `zapret-wizard-dpi.lua` (`temporal_choke`, `sni_shadow_overlap`, `tls_rec_poison`, `poly_rotor`, `data_phase_shield + tls_rec_poison`) на `www.youtube.com` (`HTTP 200`, `960–964 КБ`, `0.598s`–`1.072s`) и `workers.dev/health` (`HTTP 200`), а также (`v0.48.15`–`v0.48.18`) прямая загрузка 7 геномов в GitHub, чистый **«📜 Журнал прогона»**, `transport_check`, `netcheck`, `yt_multinode`, Family 12 TSPU 3.0, жадный `circular-builder.lua` (`rotor` + `nld=3`) и `evolve_start`/`evolve_stop`.
 
 - **Routerich AX3000 / OpenWrt 25.12.6** (`Ростелеком AS12389`): служба `nfqws2` (6 сервисов + Discord Voice), QUIC, автоподбор и перезапуск, `test preset_youtube`, `test builtin`, `genome_apply` с проверкой и откатом, Browser E2E в LuCI без ошибок JS/ubus.
 - **Установка с нуля** проверена на чистом OpenWrt 25.12.6 x86_64 (`v0.48.4`): опубликованный `install.sh` проверил подпись, поставил пакет и зависимости, helper и движок на месте (в релизах ≥ `0.48.6` включены retry загрузок и правки инсталлятора).

@@ -72,6 +72,9 @@ bcw_engine_check() {
         }
         set -- "$@" "--lua-init=@$lua/$f"
     done
+    if [ -r "$lua/zapret-wizard-dpi.lua" ] && [ -s "$lua/zapret-wizard-dpi.lua" ]; then
+        set -- "$@" "--lua-init=@$lua/zapret-wizard-dpi.lua"
+    fi
     status=0
     output=$(bcw_engine_timeout "$engine" "$@" 2>&1) || status=$?
     [ "$status" = 0 ] || {

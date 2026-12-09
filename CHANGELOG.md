@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.49.0] (2026-12-09)
+- **feat(dpi,lua):** добавлен собственный программируемый Lua-модуль `zapret-wizard-dpi.lua` (Этапы 1 и 2, совместим с Lua 5.1/LuaJIT/5.4 и не меняет длину TCP-потока): `temporal_choke` (задержка головы через `timer_set`), `sni_shadow_overlap` (теневой браузерный ClientHello с белым SNI и перекрытием), `tls_rec_poison` (framing-десинк на уровне TLS-записей `appdata`/`ccs`/`splitrec`), `data_phase_shield` (защита пост-хендшейка с автоотключением `instance_cutoff_shim`) и `poly_rotor` (полиморфная ротация 4 веток на каждый поток с LRU до 256 хостов).
+- **feat(scanner,helper,evolve,circular):** интеграция **Family 13** в корпус `blockcheckw-helper`, ортогональная классификация в `circular-builder.lua`, наследование и мутации в `evolve.lua`, автоматическое подключение `--lua-init=@.../zapret-wizard-dpi.lua` в `init.d/zapret2wizard`, `engine.sh` и Rust-сканере `src/config.rs`.
+- **test(ci):** добавлен набор офлайн-тестов `tools/test_wizard_dpi.py` в `.github/workflows/ci.yml`.
+
 ## [0.48.18] (2026-12-09)
 - **feat(evolve,catalog,ui):** в окне публикации геномов кнопка «⬇ Скачать файл» заменена на основную **«⬆ Загрузить на GitHub»**, а в блок «Эволюция стратегий» добавлен тумблер **«Автозагрузка геномов на GitHub после эволюции»** и настройка адреса Worker (`catalog_upload`, `catalog_upload_config_get/set`, `CATALOG_UPLOAD_URL_DEFAULT`).
 - **feat(catalog,ci):** добавлено безсерверное реле Cloudflare Worker (`cloudflare/genome-relay/`) + workflow `.github/workflows/genome-intake.yml` и объединитель `scripts/merge_genome_catalog.py` для автоматической валидации аргументов `nfqws2` и обновления `genomes/<ASN>.json` и `genomes/index.json` прямо в `main`.

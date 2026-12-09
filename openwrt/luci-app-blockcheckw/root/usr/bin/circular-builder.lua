@@ -6,7 +6,17 @@ local json = require("luci.jsonc")
 
 local function classify(strat)
     strat = strat:lower()
-    if strat:find("tls_client_hello_clone") then
+    if strat:find("poly_rotor") then
+        return "wizard_poly"
+    elseif strat:find("tls_rec_poison") then
+        return "wizard_recpoison"
+    elseif strat:find("temporal_choke") then
+        return "wizard_temporal"
+    elseif strat:find("sni_shadow_overlap") then
+        return "wizard_shadow"
+    elseif strat:find("data_phase_shield") then
+        return "wizard_shield"
+    elseif strat:find("tls_client_hello_clone") then
         return "clone"
     elseif strat:find("send:repeats=") then
         return "send_echo"
@@ -114,8 +124,13 @@ local function is_usable_for_target(strat, is_discord)
     if not is_discord and (low:find("udplen") or low:find("stun") or low:find("discord")) then
         return false
     end
-    if is_discord and low:find("wssize") then
-        return false
+    if is_discord then
+        if low:find("wssize") then
+            return false
+        end
+        if low:find("data_phase_shield") and not low:find("wsize=0") then
+            return false
+        end
     end
     return true
 end

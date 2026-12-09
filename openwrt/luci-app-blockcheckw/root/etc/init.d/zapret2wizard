@@ -401,6 +401,7 @@ start_service_locked() {
 	procd_append_param command "--lua-init=@$LUA_DIR/zapret-lib.lua"
 	procd_append_param command "--lua-init=@$LUA_DIR/zapret-antidpi.lua"
 	procd_append_param command "--lua-init=@$LUA_DIR/zapret-auto.lua"
+	[ -r "$LUA_DIR/zapret-wizard-dpi.lua" ] && procd_append_param command "--lua-init=@$LUA_DIR/zapret-wizard-dpi.lua"
 	procd_append_param command --qnum="$QNUM"
 	for arg in $NFQWS2_OPT; do
 		procd_append_param command "$arg"

@@ -804,6 +804,17 @@ get_preset_param() {
     ' 2>/dev/null
 }
 
+_bcw_has_wizard_dpi() {
+    local _bcw_bin=""
+    _bcw_bin=$(command -v blockcheckw 2>/dev/null || echo /usr/bin/blockcheckw)
+    if [ -r /usr/share/zapret2wizard/lua/zapret-wizard-dpi.lua ] || [ -r /opt/zapret2/lua/zapret-wizard-dpi.lua ] || [ -n "${BCW_WIZARD_LUA_PATH:-}" ]; then
+        if [ "${BCW_WIZARD_DPI_FORCE:-0}" = "1" ] || grep -qs 'zapret-wizard-dpi\.lua' "$_bcw_bin" 2>/dev/null; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
 generate_smart_probe_corpus() {
     local preset="$1"
     local domain="$2"
@@ -913,6 +924,30 @@ curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multispli
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multidisorder:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:pos=2 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 EOF
+
+# --- Family 13: Wizard Custom Lua DPI Engine (Stages 1 & 2) ---
+    if _bcw_has_wizard_dpi; then
+        local _shield_w=1
+        [ "$is_discord" -eq 1 ] && _shield_w=0
+        cat <<EOF >> "$probe_file"
+# --- Family 13: Wizard Custom Lua DPI Engine (temporal_choke, sni_shadow_overlap, tls_rec_poison, poly_rotor, data_phase_shield) ---
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=18:decoy=0:tcp_ts=-600000
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=28:decoy=1:tcp_md5
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=20:decoy=1:badsum
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=midsld:overlap=16:tcp_ts=-600000
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=midsld:overlap=16:tcp_md5
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=midsld:overlap=20:badsum
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=appdata:order=rev:tcp_ts=-600000
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=ccs:order=rev:tcp_md5
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=splitrec:order=rev:tcp_ts=-600000
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=appdata:order=rev:badsum
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=poly_rotor:mode=mix:delay_max=22:tcp_ts=-600000
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=poly_rotor:mode=mix:delay_max=22:tcp_md5
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=poly_rotor:mode=aggressive:delay_max=24:badsum
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=data_phase_shield:wsize=${_shield_w}:scale=6:data_pkts=4:split=2:tcp_ts=-600000 --lua-desync=tls_rec_poison:style=appdata:order=rev:tcp_ts=-600000
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=data_phase_shield:wsize=${_shield_w}:scale=6:data_pkts=4:split=2:badsum --lua-desync=multidisorder:pos=1,midsld
+EOF
+    fi
 
     # Family 7: Window Size Scaling (wssize) - STRICTLY for non-discord targets
     if [ "$is_discord" -eq 0 ]; then
@@ -6130,6 +6165,7 @@ LUA
                     engine_repair_state error "Не удалось загрузить совместимый набор Lua ($f); прежний движок сохранён"; exit 1;
                 }
             done
+            fetch_file "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua/zapret-wizard-dpi.lua" "$work/new-lua/zapret-wizard-dpi.lua" 12 || true
             # Same dropped-uid requirement as production Lua directories.
             chmod 755 "$work/new-lua" && chmod 644 "$work/new-lua/"*.lua || exit 1
             changed=1
@@ -7897,6 +7933,9 @@ cmd_evolve() (
     fi
     : > /tmp/bcw_scan_paused
 
+    if _bcw_has_wizard_dpi; then
+        export BCW_WIZARD_DPI=1
+    fi
     local gen_out gen_err=/tmp/bcw_evolve_gen.err
     gen_out=$(lua "$evo" gen "$genomes" "$provider" "$corpus" "$domain" "$count" 2>"$gen_err")
     if [ ! -s "$corpus" ]; then

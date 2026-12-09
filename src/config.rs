@@ -258,12 +258,17 @@ mod parallelism_tests {
 impl CoreConfig {
     /// Окружение для запуска движка.
     pub fn nfqws2_env(&self) -> crate::nfqws2::plan::Env {
+        let mut lua = vec![
+            format!("{}/lua/zapret-lib.lua", self.zapret_base).into(),
+            format!("{}/lua/zapret-antidpi.lua", self.zapret_base).into(),
+        ];
+        let wiz = format!("{}/lua/zapret-wizard-dpi.lua", self.zapret_base);
+        if std::path::Path::new(&wiz).is_file() {
+            lua.push(wiz.into());
+        }
         crate::nfqws2::plan::Env {
             binary: self.nfqws2_path.clone().into(),
-            lua: vec![
-                format!("{}/lua/zapret-lib.lua", self.zapret_base).into(),
-                format!("{}/lua/zapret-antidpi.lua", self.zapret_base).into(),
-            ],
+            lua,
             uid: self.nfqws2_uid,
             gid: self.nfqws2_gid,
         }
@@ -462,6 +467,25 @@ mod tests {
         );
         assert_eq!(env.uid, config.nfqws2_uid);
         assert_eq!(env.gid, config.nfqws2_gid);
+    }
+
+    #[test]
+    fn env_includes_wizard_dpi_lua_when_present() {
+        let base = std::env::temp_dir().join(format!("bcw_wiz_env_{}", std::process::id()));
+        let lua_dir = base.join("lua");
+        std::fs::create_dir_all(&lua_dir).unwrap();
+        let wiz = lua_dir.join("zapret-wizard-dpi.lua");
+        std::fs::write(&wiz, "-- mock\n").unwrap();
+
+        let config = CoreConfig {
+            zapret_base: base.to_string_lossy().into_owned(),
+            ..CoreConfig::default()
+        };
+        let env = config.nfqws2_env();
+        assert_eq!(env.lua.len(), 3);
+        assert!(env.lua[2].to_string_lossy().ends_with("zapret-wizard-dpi.lua"));
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
 
