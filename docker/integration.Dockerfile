@@ -22,7 +22,10 @@ RUN apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https
     && rm -rf /var/lib/apt/lists/*
 
 # ── Rust toolchain ────────────────────────────────────────────────────────────
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+RUN ok=0; for i in 1 2 3; do \
+        curl --proto '=https' --tlsv1.2 --connect-timeout 15 --retry 5 --retry-delay 3 --retry-all-errors -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable && ok=1 && break; \
+        sleep 5; \
+    done; [ "$ok" = 1 ]
 ENV PATH="/root/.cargo/bin:${PATH}"
 
 # ── Build nfqws2 from submodule source ────────────────────────────────────────
@@ -38,7 +41,9 @@ COPY reference/zapret2/lua/ /opt/zapret2/lua/
 # ── Cargo fetch (cached layer) ────────────────────────────────────────────────
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir -p src && echo 'fn main() {}' > src/main.rs && cargo fetch && rm -rf src
+RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
+    && ok=0; for i in 1 2 3; do cargo fetch && ok=1 && break; sleep 5; done; [ "$ok" = 1 ] \
+    && rm -rf src
 
 # ── Copy source + tests + strategies ──────────────────────────────────────────
 COPY src/ src/
