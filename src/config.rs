@@ -471,7 +471,8 @@ mod tests {
 
     #[test]
     fn env_includes_wizard_dpi_lua_when_present() {
-        let base = std::env::temp_dir().join(format!("bcw_wiz_env_{}", std::process::id()));
+        let tag = format!("bcw_wiz_env_{}", std::process::id());
+        let base = std::env::temp_dir().join(tag);
         let lua_dir = base.join("lua");
         std::fs::create_dir_all(&lua_dir).unwrap();
         let wiz = lua_dir.join("zapret-wizard-dpi.lua");
@@ -483,7 +484,8 @@ mod tests {
         };
         let env = config.nfqws2_env();
         assert_eq!(env.lua.len(), 3);
-        assert!(env.lua[2].to_string_lossy().ends_with("zapret-wizard-dpi.lua"));
+        let p = env.lua[2].to_string_lossy();
+        assert!(p.ends_with("zapret-wizard-dpi.lua"));
 
         let _ = std::fs::remove_dir_all(&base);
     }
