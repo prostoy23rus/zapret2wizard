@@ -207,8 +207,13 @@ if [ "$MG" = apk ]; then
         || die "apk не смог установить пакет"
 else
     opkg_run update >/dev/null 2>&1 || true
-    opkg_run install --force-architecture "$TMP/$ASSET" \
-        || die "opkg не смог установить пакет"
+    if [ "$ARCH" != "$PKG_ARCH" ]; then
+        opkg_run --add-arch "${PKG_ARCH}:5" install "$TMP/$ASSET" \
+            || die "opkg не смог установить пакет"
+    else
+        opkg_run install "$TMP/$ASSET" \
+            || die "opkg не смог установить пакет"
+    fi
 fi
 
 [ -x "$HELPER_BIN" ] || die "после установки нет blockcheckw-helper"

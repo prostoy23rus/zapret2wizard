@@ -8478,8 +8478,14 @@ pkg_update_install_file() {
         apk update >>"$PKG_UPDATE_LOG" 2>&1 || true
         apk add --allow-untrusted --force-non-repository --arch "$arch" "$file" >>"$PKG_UPDATE_LOG" 2>&1
     elif command -v opkg >/dev/null 2>&1; then
+        local cur_arch
+        cur_arch=$(sed -n "s/^DISTRIB_ARCH='\\(.*\\)'/\\1/p" "${BCW_OPENWRT_RELEASE:-/etc/openwrt_release}" 2>/dev/null | head -n1)
         opkg update >>"$PKG_UPDATE_LOG" 2>&1 || true
-        opkg install --force-architecture "$file" >>"$PKG_UPDATE_LOG" 2>&1
+        if [ -n "$arch" ] && [ -n "$cur_arch" ] && [ "$cur_arch" != "$arch" ]; then
+            opkg --add-arch "${arch}:5" install "$file" >>"$PKG_UPDATE_LOG" 2>&1
+        else
+            opkg install "$file" >>"$PKG_UPDATE_LOG" 2>&1
+        fi
     else
         return 1
     fi

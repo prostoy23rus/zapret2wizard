@@ -32,10 +32,12 @@
   - `blockcheckw-helper yt_multinode [N]` собирает узлы (при отсутствии прямых Google-IP в `dead_ggc_hosts.txt` добирает из `YT_GOOGLE_GGC_FALLBACK_HOSTS`) и проверяет доступность по `/generate_204`.
   - `circular-builder.lua` получил семейства `clone` / `send_echo` / `data_badsum`, анти-адаптивный режим `rotor` (`fails=1:time=30:retrans=2`), 8-й аргумент `nld` (`2|3`, в `cmd_start` для `youtube`/`googlevideo` передаётся `nld=3`) и жадный set-cover (`select_greedy_multinode`) для JSON-матриц с автоподнятием `nld=3`.
 
-## 4. Живой журнал прогона сканера и устойчивость helper (`v0.48.15`–`v0.48.16`)
+## 4. Живой журнал прогона сканера и устойчивость helper (`v0.48.15`–`v0.48.17`)
 
 - **Живой «📜 Журнал прогона» в обычном поиске (`main.js`, `blockcheckw-helper`):**
   - Под полосой прогресса добавлен `#bcw-scan-logwrap` (`#bcw-scan-log` + индикатор `#bcw-scan-logstate`) с умной автопрокруткой и сохранением карточки после завершения/ошибки (`resetScanUI(true)`) и при перезагрузке страницы (`unifiedScanCard`).
   - `format_scan_log_tail()` обновляет `status.log` из `/tmp/blockcheckw_run.log` на каждом опросе `cmd_status`, убирает ANSI-коды, многострочные JSON-отчёты `{ "schema": 1 ... }` и строки `neighbours`, а NDJSON-прогресс сворачивает в одну обновляемую строку; Фаза 1 запускается в фоне с `--progress` (`15% → 34%`).
 - **Надёжность под `set -u` и `/proc` (`v0.48.16`):**
   - `write_status()` использует безопасные умолчания `${1:-idle}` .. `${4:-}`, запись `$PID_FILE` защищена `[ -n "${PID_FILE:-}" ]`, а циклы ожидания Фазы 1 и 2 проверяют дочерний процесс через `_bcw_proc_alive()` (`/proc/$pid/status`, отсекая `State: Z` зомби без вызова `kill -0`, что также не конфликтует с mock `kill()` в `tools/test_engine_helper.sh`).
+- **Совместимость `install.sh` и `pkg_update` с OpenWrt `opkg` (`v0.48.17`, issue #21):**
+  - Убран некорректный dpkg-флаг `--force-architecture` (`opkg: unrecognized option: force-architecture` на OpenWrt 24.10 / `mipsel_24kc`); вместо него `opkg --add-arch "${arch}:5" install` вызывается только когда `DISTRIB_ARCH != PKG_ARCH`, иначе выполняется штатный `opkg install "$file"`.

@@ -23,6 +23,8 @@ class InstallerBootstrap(unittest.TestCase):
     def test_installs_via_package_manager(self):
         self.assertIn("apk_run add --allow-untrusted", self.src)
         self.assertIn("opkg_run install", self.src)
+        self.assertNotIn("--force-architecture", self.src)
+        self.assertIn("--add-arch", self.src)
         self.assertIn("DISTRIB_ARCH", self.src)
     def test_root_mode_and_retries(self):
         self.assertIn("--root", self.src)

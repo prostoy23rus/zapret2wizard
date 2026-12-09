@@ -47,7 +47,8 @@ class PkgUpdate(unittest.TestCase):
         self.assertIn("pkg_update_try_release() (", region)
         self.assertIn("pkg_update_busy()", region)
         self.assertIn("bcw_update.lock", region)
-        self.assertIn("--force-architecture", region)
+        self.assertNotIn("--force-architecture", region)
+        self.assertIn("--add-arch", region)
         self.assertIn("aarch64_generic", "\n".join(["aarch64_generic"]))
         self.assertIn("*aarch64*) echo \"aarch64_cortex-a53\"", region)
         self.assertIn("arm_*|armv7*) echo \"arm_cortex-a7\"", region)
@@ -77,5 +78,46 @@ class PkgUpdate(unittest.TestCase):
         ui = UI.read_text(encoding="utf-8")
         self.assertIn("'pkg_update'", ui)
         self.assertIn("parsed.updated === false", ui)
+
+    def test_opkg_install_file_rejects_force_architecture(self):
+        import os, shutil, subprocess, tempfile
+        sh = shutil.which("sh") or "/bin/sh"
+        with tempfile.TemporaryDirectory(prefix="bcw-opkg-") as td:
+            d = pathlib.Path(td)
+            mock_bin = d / "bin"
+            mock_bin.mkdir()
+            opkg_log = d / "opkg.log"
+            mock_opkg = mock_bin / "opkg"
+            mock_opkg.write_text(
+                "#!/bin/sh\n"
+                "echo \"$*\" >> " + repr(str(opkg_log)) + "\n"
+                "for a in \"$@\"; do [ \"$a\" = \"--force-architecture\" ] && exit 1; done\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            mock_opkg.chmod(0o755)
+            rel_same = d / "rel_same"
+            rel_same.write_text("DISTRIB_ARCH='mipsel_24kc'\n", encoding="utf-8")
+            rel_diff = d / "rel_diff"
+            rel_diff.write_text("DISTRIB_ARCH='mipsel_1004kc'\n", encoding="utf-8")
+            # Ensure apk is not found ahead of mock opkg
+            script = f"""
+BCW_LIB_ONLY=1
+. "{HELPER}"
+PKG_UPDATE_LOG="{d}/upd.log"
+command() {{
+    if [ "$1" = "-v" ] && [ "$2" = "apk" ]; then return 1; fi
+    builtin command "$@" 2>/dev/null || which "$2" >/dev/null 2>&1
+}}
+BCW_OPENWRT_RELEASE="{rel_same}" pkg_update_install_file "/tmp/pkg_mipsel_24kc.ipk" "mipsel_24kc" || exit 1
+BCW_OPENWRT_RELEASE="{rel_diff}" pkg_update_install_file "/tmp/pkg_mipsel_24kc.ipk" "mipsel_24kc" || exit 1
+"""
+            env = dict(os.environ)
+            env["PATH"] = f"{mock_bin}:{env.get('PATH', '')}"
+            r = subprocess.run([sh, "-c", script], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            calls = opkg_log.read_text(encoding="utf-8").splitlines()
+            self.assertIn("install /tmp/pkg_mipsel_24kc.ipk", calls)
+            self.assertIn("--add-arch mipsel_24kc:5 install /tmp/pkg_mipsel_24kc.ipk", calls)
 
 if __name__ == "__main__": unittest.main(verbosity=2)

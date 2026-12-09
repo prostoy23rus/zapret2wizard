@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.48.17] (2026-12-09)
+- **fix(install,opkg):** удалён неподдерживаемый в OpenWrt `opkg` флаг `--force-architecture` из `install.sh` и `blockcheckw-helper` (`pkg_update_install_file`) — вместо него передаётся штатный `--add-arch <arch>:5` только при несовпадении `DISTRIB_ARCH` и архитектуры пакета (исправляет установку и обновление на OpenWrt 24.10 / `mipsel_24kc` из issue #21).
+
 ## [0.48.16] (2026-12-09)
 - **fix(helper):** `write_status()` сделан безопасным под `set -u` (`${1:-idle}` .. `${4:-}`), защищена запись `$PID_FILE`, а циклы прогресса Фазы 1 и Фазы 2 переведены на `_bcw_proc_alive()` через `/proc/$pid/status` (с распознаванием зомби `State: Z` без вызова `kill -0`).
 

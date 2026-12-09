@@ -1,10 +1,10 @@
 {
-  "version": "0.48.16",
+  "version": "0.48.17",
   "release_date": "2026-12-09",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(helper): безопасная обработка аргументов write_status под set -u и проверка живых дочерних процессов через /proc (_bcw_proc_alive) в циклах прогресса Фазы 1 и Фазы 2",
-    "feat(scan,ui): живой «📜 Журнал прогона» в обычном поиске стратегий и потоковый прогресс с Фазы 1 (из v0.48.15)"
+    "fix(install,opkg): убран неподдерживаемый в OpenWrt opkg флаг --force-architecture (заменён на --add-arch <arch>:5 только при отличии DISTRIB_ARCH от PKG_ARCH, исправляет установку на OpenWrt 24.10 / mipsel_24kc из #21)",
+    "fix(helper): безопасная обработка аргументов write_status под set -u и проверка живых дочерних процессов через /proc (_bcw_proc_alive)"
   ]
 }
