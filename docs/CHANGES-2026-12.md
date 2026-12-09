@@ -1,6 +1,6 @@
-# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.48.16`)
+# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.48.18`)
 
-Единая техническая сводка изменений с `v0.48.10` по `v0.48.16` для сопровождения кода, упаковки и регрессионного тестирования.
+Единая техническая сводка изменений с `v0.48.10` по `v0.48.18` для сопровождения кода, упаковки и регрессионного тестирования.
 
 ## 1. Установщик, зависимости и жизненный цикл (`v0.48.10`–`v0.48.12`)
 
@@ -41,3 +41,13 @@
   - `write_status()` использует безопасные умолчания `${1:-idle}` .. `${4:-}`, запись `$PID_FILE` защищена `[ -n "${PID_FILE:-}" ]`, а циклы ожидания Фазы 1 и 2 проверяют дочерний процесс через `_bcw_proc_alive()` (`/proc/$pid/status`, отсекая `State: Z` зомби без вызова `kill -0`, что также не конфликтует с mock `kill()` в `tools/test_engine_helper.sh`).
 - **Совместимость `install.sh` и `pkg_update` с OpenWrt `opkg` (`v0.48.17`, issue #21):**
   - Убран некорректный dpkg-флаг `--force-architecture` (`opkg: unrecognized option: force-architecture` на OpenWrt 24.10 / `mipsel_24kc`); вместо него `opkg --add-arch "${arch}:5" install` вызывается только когда `DISTRIB_ARCH != PKG_ARCH`, иначе выполняется штатный `opkg install "$file"`.
+
+## 5. Прямая и автоматическая публикация геномов в GitHub (`v0.48.18`)
+
+- **Cloudflare Worker relay и GitHub Actions:**
+  - `cloudflare/genome-relay/` (`worker.js`, `wrangler.toml`, `README.md`) принимает `POST /v1/genomes` (лимит 64 КБ, rate limit 60 с на IP+ASN, проверка `isSafeNfqwsArgs`, удаление IPv4) и отправляет `repository_dispatch` (`genome-submit`) в репозиторий через секрет `GITHUB_TOKEN`.
+  - `.github/workflows/genome-intake.yml` и `scripts/merge_genome_catalog.py` повторно проверяют payload, удаляют IPv4, ранжируют по нижней границе Wilson (до 100 геномов) и атомарно обновляют `genomes/<ASN>.json` + `genomes/index.json` в `main`.
+- **Роутер, приватность и LuCI (`evolve.lua`, `blockcheckw-helper`, `main.js`):**
+  - `evolve.lua` (`mode_export` / `sanitize_provider`) и `blockcheckw-helper` (`_catalog_sanitize_provider`, `cmd_catalog_publish`) очищают домашний публичный IPv4 в строке провайдера.
+  - В `blockcheckw-helper` добавлены `CATALOG_UPLOAD_URL_DEFAULT`, `cmd_catalog_upload_config_get`, `cmd_catalog_upload_config_set`, `cmd_catalog_upload`, фоллбэк `_catalog_ensure_host_bypass` при блокировке ТСПУ (`rc` 28/35/56) и автозагрузка в конце `cmd_evolve` при `catalog_auto_upload == 1`.
+  - В `main.js` кнопка **«⬆ Загрузить на GitHub»**, настройка адреса Worker (**«⚙ Адрес Worker»**) и тумблер **«Автозагрузка геномов на GitHub после эволюции»** интегрированы в панель эволюции; добавлены регрессии в `tools/test_genome_intake.py`, `tools/test_audit_fixes.py` и `tools/test_evolution_ui.js`.

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.48.18] (2026-12-09)
+- **feat(evolve,catalog,ui):** в окне публикации геномов кнопка «⬇ Скачать файл» заменена на основную **«⬆ Загрузить на GitHub»**, а в блок «Эволюция стратегий» добавлен тумблер **«Автозагрузка геномов на GitHub после эволюции»** и настройка адреса Worker (`catalog_upload`, `catalog_upload_config_get/set`, `CATALOG_UPLOAD_URL_DEFAULT`).
+- **feat(catalog,ci):** добавлено безсерверное реле Cloudflare Worker (`cloudflare/genome-relay/`) + workflow `.github/workflows/genome-intake.yml` и объединитель `scripts/merge_genome_catalog.py` для автоматической валидации аргументов `nfqws2` и обновления `genomes/<ASN>.json` и `genomes/index.json` прямо в `main`.
+- **fix(evolve,privacy,helper):** домашний публичный IPv4 автоматически удаляется из строки провайдера при экспорте, публикации и слиянии; добавлен авто-обход ТСПУ для `*.workers.dev` при таймауте/сбросе TLS (`_catalog_ensure_host_bypass`).
+
 ## [0.48.17] (2026-12-09)
 - **fix(install,opkg):** удалён неподдерживаемый в OpenWrt `opkg` флаг `--force-architecture` из `install.sh` и `blockcheckw-helper` (`pkg_update_install_file`) — вместо него передаётся штатный `--add-arch <arch>:5` только при несовпадении `DISTRIB_ARCH` и архитектуры пакета (исправляет установку и обновление на OpenWrt 24.10 / `mipsel_24kc` из issue #21).
 

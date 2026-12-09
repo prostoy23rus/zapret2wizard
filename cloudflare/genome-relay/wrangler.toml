@@ -1,0 +1,6 @@
+name = "zapret2wizard-genome-relay"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+GITHUB_REPO = "prostoy23rus/zapret2wizard"

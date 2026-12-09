@@ -52,8 +52,15 @@ function makeHarness(handlers) {
       classList: {
         add(c) { classes.add(c); },
         remove(c) { classes.delete(c); },
+        toggle(c, force) {
+          if (force === undefined) {
+            if (classes.has(c)) classes.delete(c); else classes.add(c);
+          } else if (force) classes.add(c);
+          else classes.delete(c);
+        },
         contains(c) { return classes.has(c); }
       },
+      setAttribute(k, v) { el.attrs[k] = String(v); },
       appendChild(ch) {
         if (ch == null) return null;
         if (typeof ch === 'string' || typeof ch === 'number') {
@@ -321,6 +328,9 @@ function makeHarness(handlers) {
       if (args[0] === 'genome_apply') {
         return Promise.resolve({ stdout: JSON.stringify({ ok: true, applied: true }), code: 0 });
       }
+      if (args[0] === 'catalog_upload') {
+        return Promise.resolve({ stdout: JSON.stringify({ ok: true, asn: 'AS25490', count: 1, queued: true }), code: 0 });
+      }
       if (args[0] === 'fix_ytapi') {
         return Promise.reject(new Error('rpc timeout'));
       }
@@ -474,6 +484,7 @@ function makeHarness(handlers) {
   assert.equal(h.context.longJobTitle(['genome_apply']), 'применение генома');
   assert.equal(h.context.longJobTitle(['catalog_fetch']), 'загрузку каталога');
   assert.equal(h.context.longJobTitle(['evolve_import']), 'импорт геномов');
+  assert.equal(h.context.longJobTitle(['catalog_upload']), 'загрузку геномов на GitHub');
   console.log('PASS: fix_ytapi uses 600s timeout, restores summary on error, and longJobTitle maps actions');
 
   // 8. Polling resilience on transient RPC reject and empty stdout
@@ -496,6 +507,29 @@ function makeHarness(handlers) {
   assert.equal(h.context.evoPollRetry, 0, 'evoPollRetry must reset after valid status');
   assert(summaryEl.textContent.includes('тест стабильности 2/3 (3/12)'), 'recovered phase missing: ' + summaryEl.textContent);
   console.log('PASS: refreshEvolution recovers from transient RPC errors and empty responses');
+
+  // 9. GitHub direct upload modal & auto-upload toggle
+  const autoUpSw = h.findAll(h.evoPanel, n => n.tagName === 'SPAN' && n.attrs.role === 'switch')[1];
+  assert(autoUpSw, 'auto-upload switch must exist');
+  autoUpSw.click();
+  await flushMicrotasks();
+  const cfgSetCall = execCalls.find(a => a[0] === 'catalog_upload_config_set' && a[1] === '--auto-upload');
+  assert.deepEqual(Array.from(cfgSetCall || []), ['catalog_upload_config_set', '--auto-upload', '1']);
+
+  publishBtn.click();
+  await flushMicrotasks();
+  const pubModal2 = h.modals[h.modals.length - 1];
+  const urlInp = h.findAll(pubModal2.body, n => n.tagName === 'INPUT')[0];
+  urlInp.value = 'https://relay.example.workers.dev/v1/genomes';
+  const ghUploadBtn = pubModal2.footer.children.find(b => b.textContent.includes('Загрузить на GitHub'));
+  assert(ghUploadBtn, 'GitHub upload button must exist in publish modal');
+  ghUploadBtn.click();
+  await flushMicrotasks();
+  const upCall = longCalls.find(c => c.args[0] === 'catalog_upload');
+  assert(upCall, 'catalog_upload must run via runLongHelper');
+  assert.deepEqual(Array.from(upCall.args), ['catalog_upload', '--url', 'https://relay.example.workers.dev/v1/genomes']);
+  assert.equal(upCall.tmo, 60);
+  console.log('PASS: GitHub publish button & auto-upload toggle call catalog_upload and catalog_upload_config_set');
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;

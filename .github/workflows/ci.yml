@@ -112,6 +112,7 @@ jobs:
           python3 tools/test_dead_clusters.py
           python3 tools/test_job_framework.py
           python3 tools/test_audit_fixes.py
+          python3 tools/test_genome_intake.py
           python3 tools/test_apply_run_id.py
           node tools/test_dead_clusters_ui.js
           node tools/test_results_spoiler_ui.js

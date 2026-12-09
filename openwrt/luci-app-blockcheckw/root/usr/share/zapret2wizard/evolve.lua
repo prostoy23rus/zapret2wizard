@@ -856,6 +856,14 @@ end
 
 -- ------------------------------------------- экспорт и импорт геномов --------
 
+local function sanitize_provider(p)
+    local s = tostring(p or "")
+    s = s:gsub("%d+%.%d+%.%d+%.%d+", "")
+    s = s:gsub("_+", "_"):gsub("%s+", " "):gsub("^[ _%-/,]+", ""):gsub("[ _%-/,]+$", "")
+    if s == "" then s = "default" end
+    return s:sub(1, 120)
+end
+
 local function mode_export()
     local genomes_path = arg[2]
     local provider = arg[3] or "default"
@@ -881,12 +889,13 @@ local function mode_export()
         return genome_score(a) > genome_score(b)
     end)
 
-    local asn = tostring(provider):match("(AS%d+)") or (arg[5] or "")
+    local clean_provider = sanitize_provider(provider)
+    local asn = tostring(clean_provider):match("(AS%d+)") or (arg[5] or "")
     print(json.stringify({
         schema = 1,
         generator = "zapret2wizard",
         asn = asn,
-        provider = provider,
+        provider = clean_provider,
         exported_at = now_ts(),
         count = #list,
         genomes = list,

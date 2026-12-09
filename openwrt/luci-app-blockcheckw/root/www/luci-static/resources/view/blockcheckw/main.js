@@ -72,6 +72,7 @@ function longJobTitle(args) {
 		install_engine: 'установку движка',
 		genome_apply: 'применение генома',
 		catalog_fetch: 'загрузку каталога',
+		catalog_upload: 'загрузку геномов на GitHub',
 		evolve_import: 'импорт геномов'
 	};
 	return map[args[0]] || 'проверку';
@@ -3392,23 +3393,68 @@ return view.extend({
 					}
 					var ta = E('textarea', {
 						readonly: 'readonly',
-						style: 'width:100%;height:190px;font-family:monospace;font-size:11px;background:#14161a;color:#abb2bf;border:1px solid #383e4a;border-radius:6px;padding:8px;box-sizing:border-box;resize:vertical;'
+						style: 'width:100%;height:170px;font-family:monospace;font-size:11px;background:#14161a;color:#abb2bf;border:1px solid #383e4a;border-radius:6px;padding:8px;box-sizing:border-box;resize:vertical;'
 					}, out.content || '');
 					var idxObj = {};
 					idxObj[out.asn] = out.index_entry;
 					var idxTa = E('textarea', {
 						readonly: 'readonly',
-						style: 'width:100%;height:90px;font-family:monospace;font-size:11px;background:#14161a;color:#abb2bf;border:1px solid #383e4a;border-radius:6px;padding:8px;box-sizing:border-box;resize:vertical;margin-top:6px;'
+						style: 'width:100%;height:84px;font-family:monospace;font-size:11px;background:#14161a;color:#abb2bf;border:1px solid #383e4a;border-radius:6px;padding:8px;box-sizing:border-box;resize:vertical;margin-top:6px;'
 					}, JSON.stringify(idxObj, null, 2));
+					var urlInput = E('input', {
+						type: 'url',
+						placeholder: 'https://zapret2wizard-genome-relay.<аккаунт>.workers.dev/v1/genomes',
+						value: out.upload_url || '',
+						style: 'width:100%;margin-top:4px;padding:6px 8px;background:#14161a;color:#e5e9f0;border:1px solid #383e4a;border-radius:6px;font-family:monospace;font-size:11.5px;box-sizing:border-box;'
+					});
+					var urlRow = E('div', { style: 'margin-top:8px;' }, [
+						E('div', { style: 'font-size:11.5px;color:#abb2bf;' }, 'Адрес сервиса публикации (Cloudflare Worker):'),
+						urlInput
+					]);
+					var uploadStatusEl = E('div', { style: 'font-size:12px;margin-top:8px;min-height:16px;' }, '');
 					var info = E('div', { style: 'font-size:12px;color:#abb2bf;margin-bottom:8px;line-height:1.5;' },
 						'Файл: ' + out.target + ' · геномов: ' + out.count + (out.sha256 ? (' · sha256: ' + String(out.sha256).slice(0, 16) + '…') : '') +
-						'. Положите его в репозиторий и обновите genomes/index.json:');
+						'. Публичный IP очищается автоматически — данные отправляются напрямую в GitHub-каталог.');
+					var uploadBtn = E('button', { class: 'cbi-button cbi-button-action', click: function() {
+						var u = String(urlInput.value || '').trim();
+						if (!u) {
+							uploadStatusEl.style.color = '#e06c75';
+							uploadStatusEl.textContent = '✗ Укажите HTTPS URL Cloudflare Worker (см. cloudflare/genome-relay/README.md)';
+							urlInput.focus();
+							return;
+						}
+						uploadBtn.disabled = true;
+						uploadStatusEl.style.color = '#61afef';
+						uploadStatusEl.textContent = '⏳ Отправляю геномы ' + out.asn + ' на GitHub…';
+						var saveP = (u !== String(out.upload_url || '').trim())
+							? fs.exec(HELPER_BIN, ['catalog_upload_config_set', '--url', u])
+							: Promise.resolve();
+						saveP.then(function() {
+							return runLongHelper(['catalog_upload', '--url', u], 60);
+						}).then(function(r2) {
+							uploadBtn.disabled = false;
+							var d2 = null;
+							try { d2 = JSON.parse(String((r2 && r2.stdout) || '{}')); } catch (e) {}
+							if (d2 && d2.ok) {
+								ui.hideModal();
+								ui.addNotification(null, E('p', {}, '✓ Геномы ' + out.asn + ' (' + (d2.count || out.count) + ' шт.) отправлены на GitHub — каталог обновится через ~30 с'), 'info');
+							} else {
+								uploadStatusEl.style.color = '#e06c75';
+								uploadStatusEl.textContent = '✗ ' + ((d2 && d2.error) || 'ошибка загрузки на GitHub');
+							}
+						}).catch(function(err) {
+							uploadBtn.disabled = false;
+							uploadStatusEl.style.color = '#e06c75';
+							uploadStatusEl.textContent = '✗ Ошибка сети или таймаут: ' + (err && err.message ? err.message : 'нет ответа');
+						});
+					} }, '⬆ Загрузить на GitHub');
 					bcwShowModal('📤 Публикация в каталог (' + out.asn + ')', [
-						info, ta, idxTa,
-						E('div', { style: 'font-size:11.5px;color:#e5c07b;margin-top:8px;line-height:1.5;' },
-							'Автоотправки нет: вы контролируете, что публикуется. Добавьте файл ' + out.target + ' и запись в genomes/index.json в репозиторий (PR) или пришлите файл мейнтейнеру.')
+						info, ta, idxTa, urlRow, uploadStatusEl,
+						E('div', { style: 'font-size:11.5px;color:#98c379;margin-top:6px;line-height:1.5;' },
+							'Нажмите «⬆ Загрузить на GitHub» — серверный бот проверит аргументы nfqws2 и объединит геномы в ' + out.target + ' автоматически.')
 					], [
-						E('button', { class: 'cbi-button cbi-button-action', click: function() {
+						uploadBtn,
+						E('button', { class: 'cbi-button cbi-button-neutral', click: function() {
 							var blob = new Blob([out.content || ''], { type: 'application/json' });
 							var a = document.createElement('a');
 							a.href = URL.createObjectURL(blob);
@@ -3416,7 +3462,7 @@ return view.extend({
 							document.body.appendChild(a);
 							a.click();
 							setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-						} }, '⬇ Скачать файл'),
+						} }, '⬇ JSON'),
 						E('button', { class: 'cbi-button cbi-button-neutral', click: function() {
 							try { ta.focus(); ta.select(); document.execCommand('copy'); ui.addNotification(null, E('p', {}, 'Скопировано'), 'info'); } catch (e) {}
 						} }, 'Копировать'),
@@ -3618,6 +3664,86 @@ return view.extend({
 				evoConfirmHint
 			]);
 			root.appendChild(evoConfirmBox);
+			var evoAutoUpload = false;
+			var evoUploadUrl = '';
+			var evoAutoUploadHint = E('div', { class: 'bcw-param-hint', style: 'margin-top: 4px; font-size: 12px; color: #abb2bf;' },
+				'Выключено: загрузка на GitHub вручную по кнопке «Опубликовать в каталог».');
+			function updateAutoUploadHint(on, url) {
+				if (on) {
+					evoAutoUploadHint.textContent = url
+						? ('Включено: после успешной эволюции рабочие геномы отправляются на GitHub автоматически (без вашего IP).')
+						: ('Включено, но не задан адрес Worker — нажмите «⚙ Адрес Worker».');
+				} else {
+					evoAutoUploadHint.textContent = 'Выключено: загрузка на GitHub вручную по кнопке «Опубликовать в каталог».';
+				}
+			}
+			var chkEvoAutoUpload = makeToggleSwitch(false, function(v) {
+				evoAutoUpload = !!v;
+				updateAutoUploadHint(evoAutoUpload, evoUploadUrl);
+				fs.exec(HELPER_BIN, ['catalog_upload_config_set', '--auto-upload', evoAutoUpload ? '1' : '0']).then(function(r) {
+					var d = null;
+					try { d = JSON.parse(String((r && r.stdout) || '{}')); } catch (e) {}
+					if (d && d.ok) {
+						evoAutoUpload = !!d.auto_upload;
+						evoUploadUrl = d.upload_url || evoUploadUrl;
+						updateAutoUploadHint(evoAutoUpload, evoUploadUrl);
+					}
+				}).catch(function() {});
+			}, 'Автозагрузка геномов на GitHub');
+			var btnWorkerUrl = E('button', {
+				type: 'button',
+				class: 'cbi-button cbi-button-neutral',
+				style: 'margin-left:auto;height:26px;padding:0 10px;font-size:11.5px;'
+			}, '⚙ Адрес Worker');
+			btnWorkerUrl.addEventListener('click', function() {
+				var inp = E('input', {
+					type: 'url',
+					value: evoUploadUrl || '',
+					placeholder: 'https://zapret2wizard-genome-relay.<аккаунт>.workers.dev/v1/genomes',
+					style: 'width:100%;padding:6px 8px;background:#14161a;color:#e5e9f0;border:1px solid #383e4a;border-radius:6px;font-family:monospace;font-size:12px;box-sizing:border-box;'
+				});
+				bcwShowModal('⚙ Адрес сервиса публикации', [
+					E('div', { style: 'font-size:12px;color:#abb2bf;margin-bottom:8px;line-height:1.5;' },
+						'Укажите HTTPS URL вашего Cloudflare Worker (инструкция: cloudflare/genome-relay/README.md).'),
+					inp
+				], [
+					E('button', { class: 'cbi-button cbi-button-action', click: function() {
+						var u = String(inp.value || '').trim();
+						fs.exec(HELPER_BIN, ['catalog_upload_config_set', '--url', u]).then(function(r) {
+							var d = null;
+							try { d = JSON.parse(String((r && r.stdout) || '{}')); } catch (e) {}
+							if (d && d.ok) {
+								evoUploadUrl = d.upload_url || '';
+								updateAutoUploadHint(evoAutoUpload, evoUploadUrl);
+								ui.hideModal();
+								ui.addNotification(null, E('p', {}, '✓ Адрес Worker сохранён'), 'info');
+							} else {
+								ui.addNotification(null, E('p', {}, '✗ ' + ((d && d.error) || 'некорректный URL')), 'warning');
+							}
+						}).catch(function() { ui.addNotification(null, E('p', {}, '✗ Ошибка сохранения'), 'danger'); });
+					} }, 'Сохранить'),
+					E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')
+				]);
+			});
+			var evoAutoUploadBox = E('div', { style: 'display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; background: var(--bcw-bg-card-inner); border: 1px solid var(--bcw-border-sub); border-radius: 8px; margin-top: 8px;' }, [
+				E('div', { class: 'bcw-chk-wrap', style: 'margin: 0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;' }, [
+					chkEvoAutoUpload,
+					E('span', { style: 'font-weight: 600; font-size: 13px; color: var(--bcw-text-title);' }, 'Автозагрузка геномов на GitHub после эволюции'),
+					btnWorkerUrl
+				]),
+				evoAutoUploadHint
+			]);
+			root.appendChild(evoAutoUploadBox);
+			fs.exec(HELPER_BIN, ['catalog_upload_config_get']).then(function(r) {
+				var d = null;
+				try { d = JSON.parse(String((r && r.stdout) || '{}')); } catch (e) {}
+				if (d && d.ok) {
+					evoAutoUpload = !!d.auto_upload;
+					evoUploadUrl = d.upload_url || '';
+					if (typeof chkEvoAutoUpload.setSilent === 'function') chkEvoAutoUpload.setSilent(evoAutoUpload);
+					updateAutoUploadHint(evoAutoUpload, evoUploadUrl);
+				}
+			}).catch(function() {});
 			root.appendChild(top);
 			root.appendChild(hist);
 			root.appendChild(logWrap);

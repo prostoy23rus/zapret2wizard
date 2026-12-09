@@ -1,10 +1,11 @@
 {
-  "version": "0.48.17",
+  "version": "0.48.18",
   "release_date": "2026-12-09",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(install,opkg): убран неподдерживаемый в OpenWrt opkg флаг --force-architecture (заменён на --add-arch <arch>:5 только при отличии DISTRIB_ARCH от PKG_ARCH, исправляет установку на OpenWrt 24.10 / mipsel_24kc из #21)",
-    "fix(helper): безопасная обработка аргументов write_status под set -u и проверка живых дочерних процессов через /proc (_bcw_proc_alive)"
+    "feat(evolve,catalog,ui): прямая кнопка «⬆ Загрузить на GitHub» и тумблер «Автозагрузка геномов на GitHub после эволюции» через Cloudflare Worker + GitHub Actions (автослияние в genomes/)",
+    "fix(evolve,privacy,helper): очистка домашнего публичного IPv4 в строке провайдера при экспорте/публикации/слиянии и автоматический обход ТСПУ для *.workers.dev (_catalog_ensure_host_bypass)",
+    "fix(install,opkg): убран неподдерживаемый в OpenWrt opkg флаг --force-architecture (заменён на --add-arch <arch>:5 только при отличии DISTRIB_ARCH от PKG_ARCH, исправляет установку на OpenWrt 24.10 / mipsel_24kc из #21)"
   ]
 }

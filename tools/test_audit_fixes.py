@@ -649,6 +649,62 @@ cmd_status
         for needle in ("bcw-scan-logwrap", "bcw-scan-log", "bcw-scan-logstate", "Журнал прогона", "resetScanUI(true)"):
             self.assertIn(needle, js)
 
+    def test_catalog_export_strips_ip_and_catalog_upload(self):
+        genomes = self.work / "genomes_ip.json"
+        prov_with_ip = "AS25490_OJSC_Southern_Telecommunications_Company_62.183.16.152_Krasnodar_Krasnod"
+        args_ok = "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=multidisorder:pos=1,midsld,1220"
+        genomes.write_text(json.dumps({
+            "providers": {
+                prov_with_ip: {
+                    "genomes": {
+                        "30154f27": {"args": args_ok, "ok": 4, "fail": 0, "best": 958548, "stability": 100}
+                    }
+                }
+            }
+        }), encoding="utf-8")
+        pe = subprocess.run([LUA, str(EVOLVE), "export", str(genomes), prov_with_ip, "1", "AS25490"],
+                            env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(pe.returncode, 0, pe.stderr)
+        exp = json.loads(pe.stdout.strip())
+        self.assertEqual(exp["asn"], "AS25490")
+        self.assertNotIn("62.183.16.152", exp["provider"])
+        self.assertIn("Krasnodar", exp["provider"])
+
+        curl_body = self.work / "uploaded_body.json"
+        script = f"""
+BCW_LIB_ONLY=1
+. "{HELPER}"
+BCW_GENOMES_FILE="{genomes}"
+BCW_EVOLVE_LUA="{EVOLVE}"
+cmd_asn() {{ echo "AS25490"; }}
+evolve_provider() {{ echo "{prov_with_ip}"; }}
+curl() {{
+    local prev=""
+    for a in "$@"; do
+        if [ "$prev" = "--data-binary" ]; then
+            cp "${{a#@}}" "{curl_body}" 2>/dev/null || true
+        fi
+        prev="$a"
+    done
+    printf '{{"ok":true,"asn":"AS25490","count":1,"queued":true}}'
+}}
+bad_url=$(cmd_catalog_upload --url "http://insecure.example/v1/genomes")
+bad_rc=$?
+ok_res=$(cmd_catalog_upload --url "https://relay.example.workers.dev/v1/genomes")
+ok_rc=$?
+printf '%s\\n%s\\n%s\\n%s\\n' "$bad_rc" "$bad_url" "$ok_rc" "$ok_res"
+"""
+        ru = subprocess.run([SH, "-c", script], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(ru.returncode, 0, ru.stderr)
+        lines = ru.stdout.strip().splitlines()
+        self.assertNotEqual(lines[0], "0")
+        self.assertFalse(json.loads(lines[1])["ok"])
+        self.assertEqual(lines[2], "0")
+        self.assertTrue(json.loads(lines[3])["queued"])
+        posted = json.loads(curl_body.read_text(encoding="utf-8"))
+        self.assertNotIn("62.183.16.152", posted["provider"])
+        self.assertEqual(posted["count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
