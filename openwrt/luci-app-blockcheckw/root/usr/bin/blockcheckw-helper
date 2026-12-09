@@ -601,13 +601,71 @@ ensure_all_hostlists() {
     )
 }
 
+format_scan_log_tail() {
+    local log_file="$1" max_lines="${2:-80}"
+    [ -r "$log_file" ] || return 0
+    lua - "$log_file" "$max_lines" << 'LOGEOF'
+local log_file = arg[1]
+local max_lines = tonumber(arg[2]) or 80
+local lf = io.open(log_file, "r")
+if not lf then return end
+local kept = {}
+local in_json = false
+for raw in lf:lines() do
+    local line = raw:gsub("\27%[[0-9;]*[A-Za-z]", ""):gsub("\r", "")
+    if in_json then
+        if line:match("^}%s*$") then
+            in_json = false
+        elseif line:match("^%[blockcheckw%-helper%]") or line:match("^===") then
+            in_json = false
+            kept[#kept + 1] = line:gsub("%s+$", "")
+        end
+    elseif line:match("^{%s*$") then
+        in_json = true
+    elseif line:match('^%s*{"event":"neighbours"') then
+        -- внутренний маркер соседей в ndjson скрываем из пользовательского журнала
+    elseif line:match('^%s*{"event":"progress"') then
+        local phase = line:match('"phase":"([^"]*)"') or ""
+        local done = tonumber(line:match('"done":([0-9]+)'))
+        local total = tonumber(line:match('"total":([0-9]+)'))
+        local elapsed = line:match('"elapsed":([0-9.]+)') or "?"
+        if done and total and total > 0 then
+            local pct = math.floor(done * 100 / total)
+            local pline = string.format("  … прогресс (%s): %d/%d (%d%%) · %sс", phase, done, total, pct, elapsed)
+            if #kept > 0 and kept[#kept]:match("^  … прогресс ") then
+                kept[#kept] = pline
+            else
+                kept[#kept + 1] = pline
+            end
+        end
+    else
+        local trimmed = line:gsub("%s+$", "")
+        if not (trimmed == "" and (#kept == 0 or kept[#kept] == "")) then
+            kept[#kept + 1] = trimmed
+        end
+    end
+end
+lf:close()
+while #kept > 0 and kept[#kept] == "" do
+    table.remove(kept)
+end
+local start_idx = math.max(1, #kept - max_lines + 1)
+for i = start_idx, #kept do
+    io.write(kept[i])
+    if i < #kept then io.write("\n") end
+end
+LOGEOF
+}
+
 write_status() {
     local status="$1"
     local percent="$2"
     local phase="$3"
     local extra_raw="$4"
+    local clean_tail=""
+    clean_tail=$(format_scan_log_tail "$LOG_FILE" 80 2>/dev/null || true)
 
-    lua - "$STATUS_FILE" "$LOG_FILE" "$OUTPUT_CIRCULAR" "$OUTPUT_SCAN" "$status" "$percent" "$phase" "$extra_raw" "${SCAN_TARGET:-}" << 'EOF'
+    lua - "$STATUS_FILE" "$LOG_FILE" "$OUTPUT_CIRCULAR" "$OUTPUT_SCAN" "$status" "$percent" "$phase" "$extra_raw" "${SCAN_TARGET:-}" "$clean_tail" << 'EOF'
 local json = require("luci.jsonc")
 local status_file = arg[1]
 local log_file = arg[2]
@@ -618,22 +676,7 @@ local percent = tonumber(arg[6]) or 0
 local phase = arg[7] or ""
 local extra_raw = arg[8] or ""
 local scan_target = arg[9] or ""
-
-local log_tail = ""
-local lf = io.open(log_file, "r")
-if lf then
-    local lines = {}
-    for line in lf:lines() do
-        table.insert(lines, line)
-    end
-    lf:close()
-    local start_idx = math.max(1, #lines - 45)
-    local tail_lines = {}
-    for i = start_idx, #lines do
-        table.insert(tail_lines, lines[i])
-    end
-    log_tail = table.concat(tail_lines, "\n")
-end
+local log_tail = arg[10] or ""
 
 local circular = ""
 local cf = io.open(circular_file, "r")
@@ -1452,7 +1495,11 @@ cmd_start() {
     esac
 
     rm -f "$OUTPUT_VANILLA" "$OUTPUT_SCAN" "$OUTPUT_CIRCULAR" "$TURBO_FILE" "$LOG_FILE" /tmp/blockcheckw_apply_result.json
-    echo "" > "$LOG_FILE"
+    {
+        printf '=== Поиск стратегий · %s ===\n' "$(date '+%d.%m %H:%M:%S' 2>/dev/null)"
+        printf '  цель:      %s (%s)\n' "$target" "$domain"
+        printf '  протоколы: %s · потоков: %s · автоприменение: %s\n' "$protocols" "$workers" "$([ "$auto_apply" = 1 ] && echo 'да' || echo 'нет')"
+    } > "$LOG_FILE"
     SCAN_TARGET="$target"
 
     ensure_all_hostlists
@@ -1714,18 +1761,41 @@ cmd_start() {
         local scan_dns=$(scan_dns_mode "$domain")
         # Не все сборки сканера знают --profiles-per-instance: ставим флаг только
         # если он реально есть, иначе вторая фаза падала с ошибкой аргументов.
-        local profiles_opt="" isolate_opt=""
+        local profiles_opt="" isolate_opt="" progress_opt=""
         if /usr/bin/blockcheckw scan --help 2>/dev/null | grep -q 'profiles-per-instance'; then
             profiles_opt="--profiles-per-instance 64"
+        fi
+        if /usr/bin/blockcheckw --help 2>/dev/null | grep -q -- '--progress'; then
+            progress_opt="--progress"
         fi
         isolate_opt=$(scanner_isolate_opt)
         [ "$scan_dns" = "doh" ] && echo "[blockcheckw-helper] DNS заблокирован провайдером — подбор через DoH" >> "$LOG_FILE"
         mkdir -p "$scan_home" 2>/dev/null || true
         echo "[blockcheckw-helper] Очередь подбора: $scan_qnum" >> "$LOG_FILE"
+        printf '[%s] == Фаза 1: экспресс-проба векторов DPI (%s) ==\n' "$(date '+%H:%M:%S' 2>/dev/null)" "$domain" >> "$LOG_FILE"
 
-        # Phase 1: Fast diagnostic probe (3-6s)
-        BCW_REPORT_DIR="$report_run/probe" HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" ${isolate_opt:-} -w "$workers" scan -d "$domain" -p "$protocols" --dns "$scan_dns" --from-file "$probe_corpus" -o "$probe_output" --auto --timeout 120 >> "$LOG_FILE" 2>&1
+        # Phase 1: Fast diagnostic probe (3-6s) with live progress updates
+        BCW_REPORT_DIR="$report_run/probe" HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" ${isolate_opt:-} ${progress_opt:-} -w "$workers" scan -d "$domain" -p "$protocols" --dns "$scan_dns" --from-file "$probe_corpus" -o "$probe_output" --auto --timeout 120 >> "$LOG_FILE" 2>&1 &
+        local bcw_probe_child=$!
+        echo "$bcw_probe_child" > "$PID_FILE"
+        local p1_pct=15
+        local p1_phase="Фаза 1: Экспресс-тест векторов DPI ($domain)..."
+        while kill -0 "$bcw_probe_child" 2>/dev/null; do
+            sleep 1.5
+            if [ -f "$LOG_FILE" ]; then
+                local p1_tail=$(tail -n 35 "$LOG_FILE" 2>/dev/null)
+                local p1_done=$(echo "$p1_tail" | grep -oE '"done":[0-9]+' | tail -n 1 | awk -F: '{print $2}')
+                local p1_total=$(echo "$p1_tail" | grep -oE '"total":[0-9]+' | tail -n 1 | awk -F: '{print $2}')
+                if [ -n "$p1_done" ] && [ -n "$p1_total" ] && [ "$p1_total" -gt 0 ]; then
+                    local p1_sub=$(( p1_done * 100 / p1_total ))
+                    p1_pct=$(( 15 + p1_done * 19 / p1_total ))
+                    p1_phase="Фаза 1: Экспресс-тест DPI ($domain): $p1_done / $p1_total (${p1_sub}%)"
+                fi
+                write_status "running" "$p1_pct" "$p1_phase"
+            fi
+        done
 
+        wait "$bcw_probe_child"
         local probe_exit=$?
         # Ошибка прибора — не «0 стратегий». Не запускаем фазу 2 после
         # отказа prerequisite, иначе теряются причина и время пользователя.
@@ -1859,6 +1929,7 @@ EOF
 
             local adapt_cnt=$(grep -c '^curl_test_' "$adaptive_corpus" 2>/dev/null || echo 0)
             echo "[blockcheckw-helper] [Smart Scan] Generated $adapt_cnt targeted permutations for DPI vector matrix." >> "$LOG_FILE"
+            printf '[%s] == Фаза 2: адаптивный подбор (%s вариантов) ==\n' "$(date '+%H:%M:%S' 2>/dev/null)" "$adapt_cnt" >> "$LOG_FILE"
 
             BCW_REPORT_DIR="$report_run/adaptive" HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" ${isolate_opt:-} $profiles_opt -w "$workers" scan -d "$domain" -p "$protocols" --dns "$scan_dns" --timeout 600 --from-file "$adaptive_corpus" -o "$adaptive_output" --auto --progress >> "$LOG_FILE" 2>&1 &
             local bcw_child=$!
@@ -2047,6 +2118,7 @@ for _, s in ipairs(d.strategies or {}) do
 end
 CHKEOF
             if [ -s "$check_cand" ]; then
+                printf '[%s] == Проверка реальной передачи данных (check) ==\n' "$(date '+%H:%M:%S' 2>/dev/null)" >> "$LOG_FILE"
                 HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" ${isolate_opt:-} -w 1 check --from-file "$check_cand" -d "$domain" --dns "$scan_dns" --timeout 3 --idle-ms 1000 --deadline 90 --take 6 -o "$check_report" >> "$LOG_FILE" 2>&1
                 if [ -s "$check_report" ]; then
                     # Переставляем подтверждённые стратегии вперёд в scan.json
@@ -2303,6 +2375,7 @@ EOF
                 [ -n "$single_ok" ] || single_ok=0
                 [ -n "$single_total" ] || single_total=3
                 stab_single="$single_ok/$single_total"
+                printf '[%s] тест стабильности: %s\n' "$(date '+%H:%M:%S' 2>/dev/null)" "$stab_single" >> "$LOG_FILE"
             fi
 
             # Решение службы: когда Circular реально нужен, а когда это лишний риск.
@@ -2557,19 +2630,26 @@ cmd_status() {
         fi
     fi
 
-    lua - "$STATUS_FILE" "$LOG_FILE" "$OUTPUT_SCAN" "$is_running" "$lock_alive" << 'EOF'
+    local clean_log_tail=""
+    clean_log_tail=$(format_scan_log_tail "$LOG_FILE" 80 2>/dev/null || true)
+
+    lua - "$STATUS_FILE" "$LOG_FILE" "$OUTPUT_SCAN" "$is_running" "$lock_alive" "$clean_log_tail" << 'EOF'
 local json = require("luci.jsonc")
 local status_file = arg[1]
 local log_file = arg[2]
 local scan_file = arg[3]
 local is_running = (arg[4] == "true")
 local lock_alive = (arg[5] == "1")
+local fresh_log = arg[6] or ""
 
 local st = {}
 local sf = io.open(status_file, "r")
 if sf then
     st = json.parse(sf:read("*a")) or {}
     sf:close()
+end
+if fresh_log ~= "" then
+    st.log = fresh_log
 end
 
 if not st.status then

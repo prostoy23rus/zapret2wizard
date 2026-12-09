@@ -1,11 +1,10 @@
 {
-  "version": "0.48.14",
+  "version": "0.48.15",
   "release_date": "2026-12-09",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(scanner,tls): добавлен браузерный 2-пакетный TLS 1.3 ClientHello (X25519MLKEM768, >1400 Б) с флагом --tls-hello=browser|compact в Rust-сканере blockcheckw",
-    "feat(tspu3,evolve,circular): реализованы этапы 1 и 2 (техники tls_client_hello_clone, send:repeats=2, --payload=all badsum:pos=2:nodrop:repeats=2|4; transport_class sni/ipdrop/freeze; режим rotor, nld=3, коллектор yt_multinode и жадный set-cover в circular-builder.lua)",
-    "fix(evolve,ui): исправлено зависание опроса UI эволюции при транзиентных сбоях rpcd (evoPollRetry + прогресс по тестам стабильности)"
+    "feat(scan,ui): добавлен живой «📜 Журнал прогона» в обычный поиск стратегий по пресету (с автопрокруткой и сохранением на экране после завершения/перезагрузки)",
+    "feat(scan,helper): добавлена общая очистка лога format_scan_log_tail() (удаление ANSI, сырого JSON-отчёта и сворачивание ndjson-прогресса), живое обновление стадий в Фазе 1 через --progress и читаемые заголовки этапов"
   ]
 }

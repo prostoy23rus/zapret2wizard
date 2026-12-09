@@ -2301,6 +2301,27 @@ return view.extend({
 			])
 		]);
 
+		var scanLogStateEl = E('span', {
+			id: 'bcw-scan-logstate',
+			style: 'font-size: 11px; color: #00d1b2; font-weight: 600;'
+		}, '');
+
+		var scanLogPreEl = E('pre', {
+			id: 'bcw-scan-log',
+			style: 'max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 10px; background: #0c1016; border: 1px solid var(--bcw-border-divider); border-radius: 8px; font: 11px/1.45 ui-monospace, monospace; color: #cfe0ff; white-space: pre-wrap;'
+		}, '');
+
+		var scanLogWrapEl = E('div', {
+			id: 'bcw-scan-logwrap',
+			style: 'margin-top: 12px; display: none;'
+		}, [
+			E('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px;' }, [
+				E('div', { style: 'font-weight: bold; font-size: 13px;' }, '📜 Журнал прогона'),
+				scanLogStateEl
+			]),
+			scanLogPreEl
+		]);
+
 		var monitorCard = E('div', {
 			class: 'bcw-monitor-section',
 			style: 'display: none; margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08);'
@@ -2318,6 +2339,7 @@ return view.extend({
 				progressTextEl,
 				progressPercentEl
 			]),
+			scanLogWrapEl,
 			monitorSuccessAlertEl,
 			lineParamsBoxEl,
 			btnCopyDiagOnError
@@ -4848,6 +4870,12 @@ var lastScanPercent = 0;
 			progressBarEl.style.width = '10%';
 			progressPercentEl.textContent = '10%';
 			progressTextEl.textContent = 'Инициализация подбора стратегий...';
+			if (scanLogWrapEl) scanLogWrapEl.style.display = '';
+			if (scanLogStateEl) {
+				scanLogStateEl.textContent = '● идёт запись';
+				scanLogStateEl.style.color = '#00d1b2';
+			}
+			if (scanLogPreEl) scanLogPreEl.textContent = 'Запуск подбора стратегий…';
 
 			var helperArgs = [
 				'start_bg',
@@ -4921,9 +4949,9 @@ var lastScanPercent = 0;
 			});
 		}
 
-		function resetScanUI() {
+		function resetScanUI(keepMonitor) {
 			isRunning = false;
-			if (unifiedScanCard) unifiedScanCard.style.display = 'none';
+			if (unifiedScanCard && !keepMonitor) unifiedScanCard.style.display = 'none';
 			if (pollInterval) {
 				clearInterval(pollInterval);
 				pollInterval = null;
@@ -4947,7 +4975,7 @@ var lastScanPercent = 0;
 					if (st.status === 'done' || st.status === 'idle') {
 						var wasActive = activeScanInProgress;
 						activeScanInProgress = false;
-						resetScanUI();
+						resetScanUI(true);
 						getZapretInfo().then(function(info) {
 							zapretInfo = info || zapretInfo;
 							zapretServicesData = info.services || {};
@@ -5011,7 +5039,7 @@ var lastScanPercent = 0;
 						}
 					} else if (st.status === 'error') {
 						activeScanInProgress = false;
-						resetScanUI();
+						resetScanUI(true);
 						ui.addNotification(null, E('p', {}, st.phase || 'Ошибка сканирования. Проверьте домен и логи.'), 'danger');
 						refreshLogs();
 					}
@@ -5106,6 +5134,26 @@ var lastScanPercent = 0;
 				});
 			}
 
+			if (scanLogPreEl && st.log && String(st.log).trim() !== '') {
+				var nearBottom = (scanLogPreEl.scrollHeight - scanLogPreEl.scrollTop - scanLogPreEl.clientHeight) < 36;
+				scanLogPreEl.textContent = String(st.log).trim();
+				if (scanLogWrapEl) scanLogWrapEl.style.display = '';
+				if (nearBottom || (st.status === 'running' && scanLogPreEl.scrollTop === 0)) {
+					scanLogPreEl.scrollTop = scanLogPreEl.scrollHeight;
+				}
+			}
+			if (scanLogStateEl) {
+				if (st.status === 'running') {
+					scanLogStateEl.textContent = '● идёт запись';
+					scanLogStateEl.style.color = '#00d1b2';
+				} else if (st.status === 'done') {
+					scanLogStateEl.textContent = '✓ завершён';
+					scanLogStateEl.style.color = '#98c379';
+				} else if (st.status === 'error') {
+					scanLogStateEl.textContent = '✗ ошибка';
+					scanLogStateEl.style.color = '#ff3860';
+				}
+			}
 			if (activeLogTab === 'scanner' && st.log) {
 				consoleLogEl.textContent = st.log;
 				if (autoLogScroll) consoleLogEl.scrollTop = consoleLogEl.scrollHeight;
@@ -6439,6 +6487,7 @@ var lastScanPercent = 0;
 		// Initial check if background scan is already running or has previous diagnosis
 		if (statusData.status === 'running') {
 			activeScanInProgress = true;
+			if (unifiedScanCard) unifiedScanCard.style.display = 'block';
 			monitorCard.style.display = 'block';
 			btnStartScan.style.display = 'none';
 			btnStopScan.style.display = 'inline-flex';
@@ -6447,7 +6496,8 @@ var lastScanPercent = 0;
 			// Баннер мог отрисоваться раньше с красным «служба не готова»;
 			// во время подбора он должен быть нейтральным (служба остановлена намеренно).
 			renderRepairBanner();
-		} else if (statusData.status === 'done' && (statusData.isp || statusData.block_type)) {
+		} else if (statusData.status === 'done' && (statusData.isp || statusData.block_type || statusData.log)) {
+			if (unifiedScanCard) unifiedScanCard.style.display = 'block';
 			monitorCard.style.display = 'block';
 			updateProgressUI(statusData);
 		}

@@ -595,6 +595,60 @@ cmd_yt_multinode 4
         self.assertTrue(res["nodes"][0]["hard"])
         self.assertFalse(res["nodes"][1]["hard"])
 
+    def test_scan_live_run_log_and_ui_wiring(self):
+        status_f = self.work / "status.json"
+        log_f = self.work / "run.log"
+        scan_f = self.work / "missing_scan.json"
+        status_f.write_text(json.dumps({
+            "status": "running",
+            "percent": 22,
+            "phase": "Фаза 1",
+            "log": "stale log content",
+            "strategies": [],
+        }), encoding="utf-8")
+        log_f.write_text(
+            "=== Поиск стратегий · 09.12 02:45:00 ===\n"
+            "\x1b[32m  + HTTPS/TLS1.3: ok\x1b[0m\n"
+            '{"event":"neighbours","tables":["inet fw4"],"nfqws2_running":false}\n'
+            '{"event":"progress","phase":"tls13","done":5,"total":20,"elapsed":4.2}\n'
+            '{"event":"progress","phase":"tls13","done":12,"total":20,"elapsed":9.8}\n'
+            "  OK scan report: 2 strategies -> /tmp/scan.json\n"
+            "{\n"
+            '  "schema": 1,\n'
+            '  "outcome": "found",\n'
+            '  "huge_json_dump": true\n'
+            "}\n"
+            "[blockcheckw-helper] Finished successfully. Found 2 working strategies.\n",
+            encoding="utf-8",
+        )
+        script = f"""
+BCW_LIB_ONLY=1
+. "{HELPER}"
+STATUS_FILE="{status_f}"
+LOG_FILE="{log_f}"
+OUTPUT_SCAN="{scan_f}"
+ensure_json() {{ return 0; }}
+is_scanner_running() {{ return 0; }}
+cmd_status
+"""
+        r = subprocess.run([SH, "-c", script], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        st = json.loads(r.stdout.strip())
+        live_log = st["log"]
+        self.assertNotIn("stale log content", live_log)
+        self.assertNotIn("\x1b[", live_log)
+        self.assertNotIn("huge_json_dump", live_log)
+        self.assertNotIn('"event":"neighbours"', live_log)
+        self.assertIn("=== Поиск стратегий", live_log)
+        self.assertIn("+ HTTPS/TLS1.3: ok", live_log)
+        self.assertIn("  … прогресс (tls13): 12/20 (60%) · 9.8с", live_log)
+        self.assertNotIn("5/20 (25%)", live_log)
+        self.assertIn("[blockcheckw-helper] Finished successfully.", live_log)
+
+        js = MAINJS.read_text(encoding="utf-8")
+        for needle in ("bcw-scan-logwrap", "bcw-scan-log", "bcw-scan-logstate", "Журнал прогона", "resetScanUI(true)"):
+            self.assertIn(needle, js)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
