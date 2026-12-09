@@ -1,0 +1,41 @@
+# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.48.16`)
+
+Единая техническая сводка изменений с `v0.48.10` по `v0.48.16` для сопровождения кода, упаковки и регрессионного тестирования.
+
+## 1. Установщик, зависимости и жизненный цикл (`v0.48.10`–`v0.48.12`)
+
+- **Обход ограничения `uclient-fetch` (OpenWrt, `v0.48.10`):** ответ `github.com` содержит длинный HTTP-заголовок `Content-Security-Policy` (> 4 КБ), на котором встроенный `uclient-fetch`/`wget` обрывался. `install.sh` при запуске на живом роутере (`[ -z "$ROOT" ]`) автоматически доустанавливает `curl` и `ca-bundle` до загрузки `RELEASE-MANIFEST`, `.sig` и пакета; однокомандная установка использует `raw.githubusercontent.com/.../main/install.sh` с последующей проверкой подписи и `SHA-256`.
+- **Обязательный Lua-рантайм (`v0.48.11`):** `lua`, `luci-lib-jsonc`, `luci-lib-nixio` и `libuci-lua` закреплены во всех манифестах (`Makefile`, `packaging/dependencies.json`, `build-apk.sh`, `build-ipk.sh`, `build.py`), добавлена явная диагностика при отсутствии модулей в `cmd_test_impl`/`cmd_doctor`/`cmd_selftest` и `main.js`.
+- **Полное удаление и чистые умолчания (`v0.48.12`):**
+  - В `lifecycle.sh` исправлен deadlock при `apk del`: `bcw_lifecycle_remove` больше не захватывает повторно `bcw_policy.lock`, добавлена BusyBox-совместимая обёртка `bcw_lifecycle_run_bounded`.
+  - При удалении пакета очищаются конфиги, стратегии, списки доменов, временные файлы и кэш LuCI при сохранении бинарников в `/opt/zapret2`.
+  - После чистой установки пресеты отключены и не содержат устаревших стратегий до первого подбора; автоприменение, фильтр «Мёртвые кластеры googlevideo» и первичное определение ASN (`provider_detect`) включены сразу.
+
+## 2. Стабилизация «Эволюции» и памяти стратегий (`v0.48.13`)
+
+- **Опрос и защита фонового прогона:**
+  - В `main.js` исправлен `ReferenceError` в `refreshEvolution()`, а в `v0.48.14` добавлены `evoPollRetry` и `scheduleEvoPoll()` для переживания кратковременных сбоев `rpcd` / пустого stdout без остановки автоопроса.
+  - `_scan_status_stale()` не убивает живой прогон эволюции (`/tmp/bcw_evolve.running`), `cmd_evolve_start` проверяет `scan_busy` и отвязывается через `setsid`, а пробные применения не затирают `.last_good_config` и не плодят `.bak.*`.
+  - Добавлен тумблер ночного обучения (`cron_evolve`), пропуск выключенных пресетов в `cmd_evolve_nightly` и асинхронный `runLongHelper` для `catalog_fetch` / импорта.
+- **Память стратегий и `evolve.lua`:** исправлен порядок аргументов `mem filter` и атомарная запись в `strategy_memory.lua`; исправлено имя блоба `blob_tls_clienthello_www_google_com`, флаг `no_quarantine` для не-JSON отчётов и слияние `history`/экспорта по родственным ключам провайдера.
+
+## 3. TSPU 3.0 — Этапы 1 и 2 (`v0.48.14`)
+
+- **Браузерный 2-пакетный TLS 1.3 ClientHello в Rust-сканере (`src/config.rs`, `src/main.rs`, `src/network/http_client.rs`):**
+  - Глобальный флаг `--tls-hello=browser|compact` (по умолчанию `browser`), хранится через `AtomicBool` (без 64-битных атомиков — безопасно для `mips`/`mipsel`).
+  - `make_tls_config_with_hello()` ставит `rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768` первым для TLS 1.3, формируя ~1700-байтный 2-пакетный ClientHello (>1400 Б); режим `compact` и TLS 1.2 (включая DoH `fetch_https_body`) остаются компактными (<600 Б).
+- **Новые техники и классификация (`blockcheckw-helper`, `evolve.lua`):**
+  - В `generate_smart_probe_corpus` добавлено семейство `Family 12 TSPU 3.0`: `tls_client_hello_clone:blob=hs1/hs2`, `send:repeats=2`, `--payload=all` с дозированным `badsum:pos=2:nodrop:repeats=4|2` и data-phase split без фейков. В `evolve.lua` закреплён инвариант: `blob=hs*` генерируется/скрещивается только вместе с `tls_client_hello_clone:blob=hs*`.
+  - В `blockcheckw-helper` добавлены `_net_doh4()`, `_net_sni_vs_ipdrop()` (проба чужого SNI `www.cloudflare.com`), команда `transport_check` и поле `transport_class` (`sni`, `ipdrop`, `open`, `+freeze`) в `netcheck`.
+- **Мульти-узловой GGC и жадный `circular` (`dead_clusters.lua`, `circular-builder.lua`, `blockcheckw-helper`):**
+  - `dead_clusters.lua google_nodes` оставляет реальные `rrN---sn-*.googlevideo.com` с IP из префиксов Google ASN15169 (отсекая локальные ISP-кэши) и дедуплицирует по кластеру `sn-*`.
+  - `blockcheckw-helper yt_multinode [N]` собирает узлы (при отсутствии прямых Google-IP в `dead_ggc_hosts.txt` добирает из `YT_GOOGLE_GGC_FALLBACK_HOSTS`) и проверяет доступность по `/generate_204`.
+  - `circular-builder.lua` получил семейства `clone` / `send_echo` / `data_badsum`, анти-адаптивный режим `rotor` (`fails=1:time=30:retrans=2`), 8-й аргумент `nld` (`2|3`, в `cmd_start` для `youtube`/`googlevideo` передаётся `nld=3`) и жадный set-cover (`select_greedy_multinode`) для JSON-матриц с автоподнятием `nld=3`.
+
+## 4. Живой журнал прогона сканера и устойчивость helper (`v0.48.15`–`v0.48.16`)
+
+- **Живой «📜 Журнал прогона» в обычном поиске (`main.js`, `blockcheckw-helper`):**
+  - Под полосой прогресса добавлен `#bcw-scan-logwrap` (`#bcw-scan-log` + индикатор `#bcw-scan-logstate`) с умной автопрокруткой и сохранением карточки после завершения/ошибки (`resetScanUI(true)`) и при перезагрузке страницы (`unifiedScanCard`).
+  - `format_scan_log_tail()` обновляет `status.log` из `/tmp/blockcheckw_run.log` на каждом опросе `cmd_status`, убирает ANSI-коды, многострочные JSON-отчёты `{ "schema": 1 ... }` и строки `neighbours`, а NDJSON-прогресс сворачивает в одну обновляемую строку; Фаза 1 запускается в фоне с `--progress` (`15% → 34%`).
+- **Надёжность под `set -u` и `/proc` (`v0.48.16`):**
+  - `write_status()` использует безопасные умолчания `${1:-idle}` .. `${4:-}`, запись `$PID_FILE` защищена `[ -n "${PID_FILE:-}" ]`, а циклы ожидания Фазы 1 и 2 проверяют дочерний процесс через `_bcw_proc_alive()` (`/proc/$pid/status`, отсекая `State: Z` зомби без вызова `kill -0`, что также не конфликтует с mock `kill()` в `tools/test_engine_helper.sh`).

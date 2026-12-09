@@ -91,14 +91,16 @@ curl/wget, apk/opkg и чужие движки DPI (свои не считают
 
 ## CI
 
-`.github/workflows/build.yml` собирает `blockcheckw` для трёх целей со штатным stable `rust-std`
-(`aarch64_cortex-a53`, `arm_cortex-a7`, `x86_64`), а затем бандл, `.ipk` и `.apk` для каждой;
-артефакты прикрепляются к релизу и публикуются в ветку `feed`.
+`.github/workflows/build.yml` собирает `blockcheckw` для пяти релизных архитектур: три со штатным stable `rust-std` (`aarch64_cortex-a53`, `arm_cortex-a7`, `x86_64`) и две через `scanner-exotic`/`package-exotic` (`mipsel_24kc`, `mips_24kc`, `cross +nightly -Zbuild-std=std,panic_abort`), затем бандл, `.ipk` и `.apk` для каждой. Артефакты с `RELEASE-MANIFEST`, `.sig` и `SHA256SUMS` прикрепляются к релизу и публикуются в ветку `feed`.
+
+Примечания к пакетному жизненному циклу (`v0.48.10`–`v0.48.12`):
+- **Обязательный Lua-рантайм:** `lua`, `luci-lib-jsonc`, `luci-lib-nixio`, `libuci-lua` включены в зависимости APK/IPK/SDK (`packaging/dependencies.json`, `build-apk.sh`, `build-ipk.sh`, `Makefile`).
+- **Bootstrap на роутере (`install.sh`):** автоматически ставит `curl` + `ca-bundle` для скачивания подписанных ассетов с GitHub, обходя лимит 4 КБ на заголовки у `uclient-fetch`.
+- **Полное удаление:** при удалении пакета (`apk del` / `opkg remove`) конфиги, стратегии, списки доменов, временные файлы и кэш LuCI очищаются; бинарники в `/opt/zapret2` сохраняются.
 
 ## Сборка под mips / mipsel / mips64 / riscv64
 
-Для этих целей в Rust stable **нет готового `rust-std`** (`component 'rust-std' ... is unavailable`),
-поэтому обычный `cargo build --target` не работает и матрица CI ограничена `aarch64/armv7/x86_64`.
+Для этих целей в Rust stable **нет готового `rust-std`** (`component 'rust-std' ... is unavailable`), поэтому в локальном `cargo build --target` используется `cross +nightly -Zbuild-std=std,panic_abort` (в release-CI `mips_24kc` и `mipsel_24kc` уже собираются автоматически через `scanner-exotic`).
 Проверенный способ сборки под `mipsel-unknown-linux-musl` (Docker + `cross 0.2.5` + `nightly`):
 
 ```toml

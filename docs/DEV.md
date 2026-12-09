@@ -53,49 +53,40 @@ cargo check --target x86_64-unknown-linux-musl   # только при нали�
 Исходники монтируются с хоста: правишь код — `run` пересобирает инкрементально, образ пересобирать не нужно.
 Первая сборка внутри контейнера небыстрая (свой `target/` в docker volume).
 
-## Флоу коммита
+## Флоу коммита и документации
 
-1. Пишешь код
-2. `./scripts/ci-local.sh` — убеждаешься, что всё зелёное
-3. `git add` + `git commit` с conventional commit message
-4. `git push`
+1. Пишешь код (при изменениях для OpenWrt — проверяешь `busybox ash -n`, `tools/test_engine_helper.sh` под `set -u`, `tools/test_*.js`, `tools/test_*.py`; для Rust — следишь за отсутствием 64-битных атомиков ради `mips`/`mipsel` в `check-exotic`).
+2. Обновляешь `CHANGELOG.md`, `README.md`, `docs/CHANGES-2026-12.md` и профильные файлы `docs/`.
+3. Прогоняешь тесты локально (WSL) и, при наличии, на живом роутере.
+4. `git add` (без неотслеживаемых локальных отчётов) + `git commit` с conventional commit message (`feat`, `fix`, `docs`, `release`).
+5. `git push`
 
-## Conventional Commits
+## Релизный пайплайн (вручную по тегу)
 
-Release-please автоматически генерирует CHANGELOG.md и поднимает версию на основании коммитов:
-
-| Префикс         | Что делает                  | Пример                                    |
-|-----------------|-----------------------------|-------------------------------------------|
-| `fix:`          | patch bump (0.1.9 → 0.1.10) | `fix: корректный timeout при DNS resolve` |
-| `feat:`         | minor bump (0.1.9 → 0.2.0)  | `feat: добавлен autottl detection`        |
-| `feat(scope)!:` | major bump (0.1.9 → 1.0.0)  | `feat(core)!: новый формат конфига`       |
-| `chore:`        | без bump, без CHANGELOG     | `chore: обновлены зависимости`            |
-| `docs:`         | без bump, без CHANGELOG     | `docs: обновлён README`                   |
-
-**Важно:** `!` ставится **после** scope: `feat(core)!:`, а не `feat!(core):`.
-
-## Релизный пайплайн
+Релизы выпускаются вручную по тегам `vX.Y.Z` (без `release-please`). Перед тегом синхронизируются:
+- `openwrt/version.json` и `openwrt/luci-app-blockcheckw/root/usr/share/blockcheckw/version.json`
+- `openwrt/luci-app-blockcheckw/Makefile` (`PKG_VERSION`)
+- `CHANGELOG.md` и `README.md`
 
 ```
-push в main
-  └─ CI: fmt → test → clippy
-  └─ Release Please: парсит коммиты
-       └─ создаёт PR с CHANGELOG.md + version bump в Cargo.toml
-            └─ мерж PR → GitHub Release + tag
-                 └─ билд бинарей для всех архитектур
-                      └─ upload .tar.gz + SHA256SUMS в релиз
+push тега vX.Y.Z
+  ├─ CI (`.github/workflows/ci.yml`):
+  │    ├─ test: cargo fmt --check -> clippy (default + otel) -> cargo test
+  │    ├─ openwrt-scripts: busybox ash -n -> Helper unit tests (*.sh, *.js) -> Python regressions
+  │    ├─ check-exotic: cross +nightly check для mips / mipsel
+  │    └─ integration: privileged e2e_infra
+  └─ build (`.github/workflows/build.yml`):
+       ├─ scanner + package (aarch64_cortex-a53, arm_cortex-a7, x86_64)
+       ├─ scanner-exotic + package-exotic (mipsel_24kc, mips_24kc)
+       └─ publish release (RELEASE-MANIFEST + .sig + SHA256SUMS) + publish repo feed (apk + opkg)
 ```
 
-### Целевые архитектуры
+### Основные целевые архитектуры (CI + Release)
 
-| Архитектура | Target                         | Toolchain | UPX |
-|-------------|--------------------------------|-----------|-----|
-| x86_64      | x86_64-unknown-linux-musl      | stable    | +   |
-| x86         | i586-unknown-linux-musl        | stable    | +   |
-| arm64       | aarch64-unknown-linux-musl     | stable    | +   |
-| arm         | arm-unknown-linux-musleabi     | stable    | +   |
-| mips        | mips-unknown-linux-musl        | nightly   | +   |
-| mipsel      | mipsel-unknown-linux-musl      | nightly   | +   |
-| mips64      | mips64-unknown-linux-muslabi64 | nightly   | —   |
-| ppc         | powerpc-unknown-linux-musl     | nightly   | +   |
-| riscv64     | riscv64gc-unknown-linux-musl   | nightly   | +   |
+| Архитектура OpenWrt | Rust Target | Toolchain |
+|---|---|---|
+| `x86_64` | `x86_64-unknown-linux-musl` | stable (`musl-cross`) |
+| `aarch64_cortex-a53` | `aarch64-unknown-linux-musl` | stable (`musl-cross`) |
+| `arm_cortex-a7` | `armv7-unknown-linux-musleabihf` | stable (`musl-cross`) |
+| `mips_24kc` | `mips-unknown-linux-musl` | nightly (`-Zbuild-std`) |
+| `mipsel_24kc` | `mipsel-unknown-linux-musl` | nightly (`-Zbuild-std`) |

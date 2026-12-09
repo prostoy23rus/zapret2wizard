@@ -97,6 +97,8 @@ blockcheckw --upgrade
 | `--upgrade`                   | Обновление до последнего релиза                                                            |
 | `--auto`                      | Автоподтверждение всех промптов (для скриптов)                                             |
 | `--via <IP>`                  | Сканирование через удалённый шлюз (например, Tailscale IP роутера)                         |
+| `--tls-hello <profile>`       | Профиль TLS 1.3 ClientHello: `browser` (по умолчанию, 2-пакетный `X25519MLKEM768` >1400 Б) или `compact` (1 пакет) |
+| `--stream` / `--progress`     | Потоковая выдача подтверждённых стратегий (ndjson stdout) и прогресса по шагам (ndjson stderr) |
 
 `--workers` не может превышать `--profiles-per-instance`: план из K профилей не может
 обслужить больше K проб в полёте одновременно. По умолчанию `--profiles-per-instance` —

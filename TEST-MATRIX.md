@@ -1,4 +1,4 @@
-# Матрица проверок (актуально до 0.48.6+)
+# Матрица проверок (актуально до 0.48.16)
 
 Проверки выполнены на реальных роутерах после чистых пакетных установок.
 Тестовые данные не заменяют проверки на других провайдерах.
@@ -469,3 +469,13 @@ AS21017 отчёт добавлен в PROVIDER-MATRIX; в #17 запрошен�
 | Локальный прогон (JS 10 + Shell `sh`/`ash` 9×2 + Lua + Python 17 + Rust 406) | PASS (`0` падений) |
 | Routerich AX3000 (OpenWrt 25.12.6, `AS12389`, `v0.48.6-r3`) | `doctor ok`, `youtube_audit 4/4`, `test` `youtube`/`youtubei`/`discord`/`instagram`/`x` optimal; `browser_e2e`/`failure`/`longjobs` PASS |
 | Исправленные дефекты аудита (`AUD-01`..`AUD-16`) | `fakeroot` в `build-apk.sh`, верификатор в `build-ipk.sh`, `preset_youtubei` `client_probe_output` fallback (#21), arch-маппинг и interlock в `pkg_update`, `uclient-fetch` цикл в `install.sh`, `job_status` JSON/FD, `preset_twitch` `allow_4xx` (#17), UI откатов и `evolve.lua` lock/allowlist |
+
+
+## 0.48.10–0.48.16: TSPU 3.0, эволюция, живой журнал прогона и стабильность CI (2026-12-09)
+
+| Проверка | Результат |
+|---|---|
+| Rust CI (`fmt`, `clippy` default + `otel`, `357` lib + `41` bin + `10` integration тестов, PQ ClientHello `>1400` Б) | PASS |
+| OpenWrt offline-регрессии (`busybox ash -n`, `luac5.4`, `node --check`, 12 JS VM тестов, `test_engine_helper.sh` под `sh`/`ash`, Python 15+12+35+10+8+5+3+8) | PASS |
+| `Xiaomi Mi Router AX3000T / OpenWrt 25.12.6` (`aarch64_cortex-a53`, `AS25490`) | Живая проверка `transport_check`, `netcheck`, `yt_multinode` (4 узла Google `204`), Family 12 TSPU 3.0, жадного `circular-builder.lua` (`rotor` + `nld=3`), `evolve_start`/`evolve_stop`, чистого `blockcheckw-helper status` без JSON-отчёта и `--progress` в `blockcheckw` |
+| GitHub Actions на `bac5f9a` (`test`, `openwrt-scripts`, `check-exotic`, `integration`, 5× `scanner` + `package`) | PASS (все зелёные перед `v0.48.16`) |

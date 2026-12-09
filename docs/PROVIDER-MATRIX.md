@@ -30,14 +30,15 @@
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | Discord | degraded, 4 356 877 Б / 200 / 81 КБ/с | `hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000` |
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.5 / scanner 0.18.64 | unknown | X | degraded, 46 106 Б / 200 / 36 КБ/с | circular-профиль |
 | 2026-12-01 | AS12714 | MegaFon | netis NX32U | 25.12.6 | 0.44.11 / scanner 0.18.64 | unknown | Instagram | optimal, 2/2 (200 + 206) | `hostfakesplit:host=google.com:tcp_ts=-600000`; validation endpoints исправлены; dead_clusters включён |
+| 2026-12-09 | AS25490 | Ростелеком (ЮТК) | Xiaomi Mi Router AX3000T (aarch64_cortex-a53) | 25.12.6 | 0.48.14–0.48.16 / scanner 0.18.64 | sni_blocked | YouTube, YouTube API, Discord | optimal (`youtube` 958 КБ, `youtubei` OK) | `wssize:wsize=1:scale=6` + `multidisorder:pos=1,midsld,1220`; Discord 38 стратегий (`fake:tcp_seq=-10000:repeats=3` + `multisplit:pos=midsld`); `yt_multinode` 4 Google EU GGC (204) |
 
 > Примечание `AS21017`: перепроверено на `0.45.2` + `v0.18.64` (`seniaxls/zapret2wizard@v0.18.64-mipsel`), авто-применение Discord и X подтверждено.
 
-Источники: issue #15 (AS24955), issue #17 (AS21017), issue #18 (AS12714), live-проверка maintainer (AS12389).
+Источники: issue #15 (AS24955), issue #17 (AS21017), issue #18 (AS12714), live-проверки maintainer (`AS12389`, `AS25490`).
 
 ## Как добавить
 
-1. Обновитесь до актуальной версии (`0.48.6+`).
+1. Обновитесь до актуальной версии (`0.48.16+`).
 2. Прогоните проверки и подбор.
 3. «Диагностика → 📤 Отчёт для матрицы» или `blockcheckw-helper evidence --markdown`.
 4. Создайте issue по шаблону «Отчёт провайдера для матрицы».
