@@ -1,4 +1,6 @@
-# Quickstart: blockcheckw
+# Quickstart: CLI-сканер `blockcheckw`
+
+> **Для роутера OpenWrt с веб-интерфейсом LuCI:** используйте установку в одну команду из [README.md](../README.md#установка-в-одну-команду) — там `blockcheckw` и `nfqws2` уже входят в готовый пакет. Этот документ описывает автономное использование CLI-сканера на Linux.
 
 ## TL;DR
 
@@ -8,7 +10,7 @@ sudo -v && blockcheckw scan -d rutracker.org | blockcheckw check -d rutracker.or
 
 `scan` находит кандидатов, `check` проверяет их настоящей загрузкой и в конце печатает блок
 `Рабочие стратегии` — готовые строки `nfqws2 …` по протоколам. Прокси и `jq` не нужны.
-Подробности — [README](../README.md#tldr).
+Обзор всего проекта — в [README.md](../README.md).
 
 Pipe работает между любыми командами: `scan`, `universal`, `check`.
 Все параметры (`-w`, `-d`, `-p`, `--dns`) запоминаются между запусками — достаточно указать один раз.
@@ -31,37 +33,16 @@ Pipe работает между любыми командами: `scan`, `unive
 
 ## Установка
 
-### Вариант 1: скрипт (рекомендуется)
+### Установка бинарника из релизов
 
-Скрипт сам определит архитектуру, скачает нужный бинарь из GitHub Releases и проверит
-контрольную сумму:
+Скачайте архив/бандл под вашу архитектуру (`uname -m`) со [страницы релизов Zapret2Wizard](https://github.com/prostoy23rus/zapret2wizard/releases/latest) (исходный upstream-проект CLI-сканера — [rcd27/blockcheckw](https://github.com/rcd27/blockcheckw)).
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/rcd27/blockcheckw/main/scripts/install.sh | sudo bash
-```
-
-Или скачайте скрипт и запустите вручную:
+1. Откройте [страницу релизов](https://github.com/prostoy23rus/zapret2wizard/releases/latest)
+2. Скачайте архив под вашу архитектуру (`aarch64`, `armv7`, `x86_64`, `mips`, `mipsel`)
+3. Распакуйте бинарник `blockcheckw` и переместите в `PATH`:
 
 ```bash
-wget https://raw.githubusercontent.com/rcd27/blockcheckw/main/scripts/install.sh &&
-chmod +x install.sh &&
-sudo ./install.sh
-```
-
-По умолчанию ставится в `/usr/local/bin/blockcheckw`. Можно изменить:
-
-```bash
-sudo INSTALL_DIR=/opt/zapret2 ./install.sh
-```
-
-### Вариант 2: вручную
-
-1. Откройте [страницу релизов](https://github.com/rcd27/blockcheckw/releases/latest)
-2. Скачайте архив под вашу архитектуру (узнать: `uname -m`)
-3. Распакуйте и переместите:
-
-```bash
-tar xzf blockcheckw-linux-x86_64.tar.gz
+tar xzf blockcheckw-*.tar.gz
 sudo mv blockcheckw /usr/local/bin/
 sudo chmod +x /usr/local/bin/blockcheckw
 ```
@@ -178,7 +159,7 @@ blockcheckw -w 256 scan -d rutracker.org --from-file my_strategies.txt
 blockcheckw -w 256 scan -d rr3---sn-x.googlevideo.com --alive-via socks5://127.0.0.1:1080
 ```
 
-Вывод `block_type` (см. [README](../README.md#классификация-блокировки-block_type)):
+Вывод `block_type`:
 `not_blocked` / `throttled` / `sni_blocked` / `ip_blocked` / `syn_blocked` / `host_dead` / `dns_failed`.
 Плюс отдельный флаг `dns_spoofed: bool` (system-DNS отравлен; ортогонален `block_type`).
 Без `--alive-via` прямой SYN-дроп остаётся `ip_blocked`; с ним уточняется в
@@ -213,8 +194,7 @@ blockcheckw -w 256 scan -d rutracker.org | blockcheckw check -d rutracker.org --
   полной доставки (`passes_ok`/`passes_total`) — сколько раз из `M` проба уложилась в
   собственный разброс эталона объёма;
 - **подлинности (побочная)** — `--identity-path` (умолчание `/robots.txt`), один точный
-  замер. Это круг судеб `admits`: `Good` / `Grinding` / `Mirage` / `Trap` / `Dead`
-  (подробности — [README](../README.md#судьба-цели-observed-и-admits)). Только она может
+  замер. Это круг судеб `admits`: `Good` / `Grinding` / `Mirage` / `Trap` / `Dead`. Только она может
   дать `Mirage`. Порядок выдачи: частота полной доставки → медиана доли → ступень круга
   → простота тай-брейкером.
 
@@ -256,7 +236,7 @@ blockcheckw check --from-file 2026-03-22_18-02_report_vanilla.txt -d rutracker.o
 
 `2/3` в `passes_ok`/`passes_total` — не то же самое, что `3/3`: обе строки попадают в
 отчёт, `working` разводит их порознь, а решать, доверять ли частичной доставке, остаётся
-человеку (подробности и живой замер — [README](../README.md#две-оси-прошёл-ли-канал-и-подлинный-ли-ресурс)).
+человеку.
 
 **Как работает check:**
 
@@ -426,5 +406,6 @@ sysctl -p
 
 ## Ссылки
 
-- [zapret2](https://github.com/bol-van/zapret2) — оригинальный проект
-- [Релизы blockcheckw](https://github.com/rcd27/blockcheckw/releases)
+- [zapret2](https://github.com/bol-van/zapret2) — оригинальный движок `nfqws2`
+- [Релизы Zapret2Wizard](https://github.com/prostoy23rus/zapret2wizard/releases)
+- [rcd27/blockcheckw](https://github.com/rcd27/blockcheckw) — исходный upstream-сканер

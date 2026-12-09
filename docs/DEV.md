@@ -79,6 +79,9 @@ push тега vX.Y.Z
        ├─ scanner + package (aarch64_cortex-a53, arm_cortex-a7, x86_64)
        ├─ scanner-exotic + package-exotic (mipsel_24kc, mips_24kc)
        └─ publish release (RELEASE-MANIFEST + .sig + SHA256SUMS) + publish repo feed (apk + opkg)
+
+Приём геномов из LuCI (Cloudflare Worker relay → `repository_dispatch: genome-submit`):
+  └─ `.github/workflows/genome-intake.yml` → `scripts/merge_genome_catalog.py` → коммит в `genomes/<ASN>.json` и `genomes/index.json`
 ```
 
 ### Основные целевые архитектуры (CI + Release)

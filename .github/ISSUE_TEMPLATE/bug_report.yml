@@ -37,9 +37,9 @@ body:
   - type: input
     id: app_version
     attributes:
-      label: "Версия BlockcheckW"
-      description: "Версия из правого верхнего угла LuCI (например: v1.3.0)"
-      placeholder: "v1.3.0"
+      label: "Версия Zapret2Wizard"
+      description: "Версия из шапки LuCI (например: 0.48.18)"
+      placeholder: "0.48.18"
     validations:
       required: true
 
@@ -55,8 +55,8 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: "Логи службы (из вкладки 'Мониторинг и логи службы')"
-      description: "Скопируйте вывод из окна логов в LuCI интерфейсе"
+      label: "Логи и диагностика (из вкладки «Журнал» или «Диагностика»)"
+      description: "Скопируйте журнал из LuCI или вывод команд blockcheckw-helper doctor / selftest"
       render: shell
       placeholder: "[blockcheckw-helper] ..."
     validations:
@@ -67,6 +67,6 @@ body:
     attributes:
       label: "Ожидаемое поведение"
       description: "Как служба должна была сработать в этой ситуации?"
-      placeholder: "Стратегия должна была успешно примениться в /etc/config/zapret2 и видео должно открываться."
+      placeholder: "Стратегия должна была успешно примениться в /etc/config/zapret2wizard и сервис должен открываться."
     validations:
       required: false
