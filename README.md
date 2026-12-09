@@ -3,7 +3,7 @@
 **Простой обход блокировок YouTube, Discord, Twitch, X и Instagram на роутере OpenWrt.**
 Приложение работает на самом роутере, поэтому VPN и программы на телефонах, ноутбуках и телевизорах не нужны.
 
-[![Version](https://img.shields.io/badge/version-0.48.15-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.48.16-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -218,7 +218,7 @@ blockcheckw-helper pkg_update    # обновление подписанным �
 
 ## Что проверено
 
-### Версия 0.48.15
+### Версия 0.48.16
 
 - **Xiaomi Mi Router AX3000T / OpenWrt 25.12.6** (`aarch64_cortex-a53`, `AS25490`): живая проверка чистого **«📜 Журнал прогона»** (`blockcheckw-helper status` на реальном логе без сырого JSON-отчёта), поддержки `--progress` в `blockcheckw` и `nfqws2` + `inet zapret2wizard`, а также (`v0.48.14`) `transport_check`, `netcheck`, `yt_multinode` (4 Google-узла с кодом `204`), Family 12 TSPU 3.0, жадного `circular-builder.lua` (`rotor` + `nld=3`) и `evolve_start`/`evolve_stop`.
 
