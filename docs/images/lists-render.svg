@@ -1,22 +1,119 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
-<title id="title">Доменные списки и раздельные состояния сохранения и активации</title><desc id="desc">Продуктовая иллюстрация редактора. Файл, привязка, включение стратегии и работа службы различаются; фактический трафик не считается проверенным.</desc>
+<title id="title">Списки доменов и пользовательские пресеты (custom_*)</title>
+<desc id="desc">Схема вкладки «Списки доменов» в Zapret2Wizard v0.50.0: встроенные сервисы, создание независимых пресетов через «+ Создать пресет», глобальные исключения и атомарное сохранение.</desc>
 <defs>
- <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1119"/><stop offset="1" stop-color="#172633"/></linearGradient>
- <radialGradient id="halo"><stop stop-color="#22dbc2" stop-opacity=".23"/><stop offset="1" stop-color="#22dbc2" stop-opacity="0"/></radialGradient>
- <linearGradient id="surface" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#283c49"/><stop offset="1" stop-color="#15222e"/></linearGradient>
- <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#66f8d5"/><stop offset="1" stop-color="#0caeae"/></linearGradient>
- <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#447080"/><stop offset="1" stop-color="#223646"/></linearGradient>
+ <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1119"/><stop offset="1" stop-color="#142330"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#22dbc2" stop-opacity=".18"/><stop offset="1" stop-color="#22dbc2" stop-opacity="0"/></radialGradient>
+ <linearGradient id="surface" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#1e2f3e"/><stop offset="1" stop-color="#111a24"/></linearGradient>
  <pattern id="grid" width="56" height="56" patternUnits="userSpaceOnUse"><path d="M56 0H0V56" fill="none" stroke="#92d1d9" stroke-opacity=".045"/></pattern>
- <filter id="shadow" x="-35%" y="-40%" width="175%" height="200%"><feDropShadow dx="0" dy="22" stdDeviation="22" flood-color="#000b13" flood-opacity=".65"/></filter>
- <filter id="glow"><feGaussianBlur stdDeviation="5"/></filter>
- <style>text{font-family:Segoe UI,Arial,sans-serif;fill:#eef8fa} .eyebrow{font-size:19px;font-weight:700;letter-spacing:3px;fill:#49e5cb}.title{font-size:53px;font-weight:750;letter-spacing:-1px}.body{font-size:25px;fill:#b4cbd4}.muted{fill:#8eaab9}.aqua{fill:#55ead1}.amber{fill:#f7c878}.mono{font-family:Consolas,monospace}.panel{fill:url(#surface);stroke:#3a5668;stroke-width:1.5}.line{fill:none;stroke:#3c6c7d;stroke-width:2}.caption{font-size:18px;fill:#90aebb}</style>
- </defs>
-<rect width="1600" height="900" rx="28" fill="url(#canvas)"/><rect width="1600" height="900" rx="28" fill="url(#grid)"/>
+ <filter id="shadow" x="-25%" y="-30%" width="150%" height="170%"><feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#000b13" flood-opacity=".62"/></filter>
+ <style>
+  text { font-family: Segoe UI, -apple-system, Arial, sans-serif; fill: #eef8fa; }
+  .eyebrow { font-size: 18px; font-weight: 700; letter-spacing: 3px; fill: #49e5cb; }
+  .title { font-size: 50px; font-weight: 800; letter-spacing: -1px; }
+  .body { font-size: 23px; fill: #b4cbd4; }
+  .muted { fill: #8eaab9; }
+  .aqua { fill: #55ead1; }
+  .amber { fill: #f7c878; }
+  .green { fill: #3fb950; }
+  .mono { font-family: Consolas, ui-monospace, monospace; }
+  .panel { fill: url(#surface); stroke: #355062; stroke-width: 1.5; }
+  .caption { font-size: 17px; fill: #829eae; }
+ </style>
+</defs>
 
-<ellipse cx="1200" cy="450" rx="600" ry="450" fill="url(#halo)"/><text x="80" y="88" class="eyebrow">ДОМЕНЫ / ИСКЛЮЧЕНИЯ / СОСТОЯНИЯ</text><text x="78" y="163" class="title">Вы решаете, какой трафик обрабатывать</text><text x="80" y="217" class="body">Сохранённый список и активная стратегия — не одно и то же.</text>
-<g filter="url(#shadow)"><rect x="80" y="288" width="780" height="476" rx="24" class="panel"/><rect x="80" y="288" width="780" height="78" rx="24" fill="#283d4a"/><text x="112" y="339" font-size="26" font-weight="700">Списки доменов</text><text x="815" y="337" text-anchor="end" font-size="18" class="muted">показаны 4 из 8</text>
-<g transform="translate(108 389)"><rect width="724" height="65" rx="13" fill="#10232e"/><circle cx="26" cy="32" r="6" fill="#55e5c8"/><text x="48" y="41" font-size="23" font-weight="600">YouTube</text><text x="699" y="41" text-anchor="end" font-size="20" fill="#9fc4c9">Привязан к стратегии</text></g><g transform="translate(108 472)"><rect width="724" height="65" rx="13" fill="#10232e"/><circle cx="26" cy="32" r="6" fill="#55e5c8"/><text x="48" y="41" font-size="23" font-weight="600">Discord</text><text x="699" y="41" text-anchor="end" font-size="20" fill="#9fc4c9">Стратегия включена</text></g><g transform="translate(108 555)"><rect width="724" height="65" rx="13" fill="#10232e"/><circle cx="26" cy="32" r="6" fill="#f7c878"/><text x="48" y="41" font-size="23" font-weight="600">Свои домены</text><text x="699" y="41" text-anchor="end" font-size="20" fill="#f7c878">Список сохранён</text></g><g transform="translate(108 638)"><rect width="724" height="65" rx="13" fill="#10232e"/><circle cx="26" cy="32" r="6" fill="#55e5c8"/><text x="48" y="41" font-size="23" font-weight="600">Исключения</text><text x="699" y="41" text-anchor="end" font-size="20" fill="#9fc4c9">Не обрабатывать эти домены</text></g>
-<rect x="906" y="288" width="614" height="476" rx="24" class="panel"/><text x="938" y="339" font-size="26" font-weight="700">Свои домены</text><text x="938" y="382" font-size="21" class="muted">Один домен — одна строка</text><rect x="938" y="404" width="550" height="178" rx="13" fill="#0b1823" stroke="#3a596b"/><g class="mono" font-size="24"><text x="964" y="448">example.org</text><text x="964" y="491">docs.example.net</text><text x="964" y="534">media.example.org</text></g>
-<rect x="938" y="604" width="550" height="49" rx="12" fill="#133c3d"/><path d="m959 630 7 7 13-17" stroke="#66edca" stroke-width="3" fill="none"/><text x="993" y="636" class="aqua" font-size="21">Файл сохранён атомарно</text><text x="939" y="690" font-size="21" class="amber">Активация проверяется отдельно</text><text x="939" y="729" font-size="20" class="muted">При подборе — рестарт отложен</text></g>
-<text x="80" y="824" font-size="22" class="muted">Файл → привязка → включение → служба. Обработка конкретного домена требует отдельной проверки.</text><text x="80" y="867" class="caption">Продуктовая иллюстрация · демонстрационные домены; не точная копия экрана LuCI</text>
+<rect width="1600" height="900" rx="28" fill="url(#canvas)"/>
+<rect width="1600" height="900" rx="28" fill="url(#grid)"/>
+<ellipse cx="1180" cy="450" rx="580" ry="430" fill="url(#halo)"/>
+
+<text x="80" y="88" class="eyebrow">СПИСКИ ДОМЕНОВ · МОИ ПРЕСЕТЫ (custom_*) · ИСКЛЮЧЕНИЯ</text>
+<text x="78" y="156" class="title">Независимые пресеты для любых доменов</text>
+<text x="80" y="206" class="body">Каждый созданный пресет получает свой файл списка и собственную стратегию nfqws2.</text>
+
+<!-- Left sidebar panel -->
+<g filter="url(#shadow)">
+ <rect x="80" y="256" width="690" height="528" rx="22" class="panel"/>
+
+ <!-- Group 1: Built-in services -->
+ <text x="114" y="302" font-size="15" font-weight="700" letter-spacing="1.8" class="muted">ВСТРОЕННЫЕ СЕРВИСЫ</text>
+
+ <g transform="translate(108 318)">
+  <rect width="634" height="54" rx="12" fill="#10202b" stroke="#263b4b"/>
+  <circle cx="24" cy="27" r="6" fill="#3fb950"/>
+  <text x="44" y="34" font-size="21" font-weight="600">YouTube</text>
+  <text x="610" y="34" text-anchor="end" font-size="18" class="green">215 дом. · активна</text>
+ </g>
+ <g transform="translate(108 380)">
+  <rect width="634" height="54" rx="12" fill="#10202b" stroke="#263b4b"/>
+  <circle cx="24" cy="27" r="6" fill="#3fb950"/>
+  <text x="44" y="34" font-size="21" font-weight="600">Discord · Instagram · Twitch · X</text>
+  <text x="610" y="34" text-anchor="end" font-size="18" class="muted">отдельные списки и слоты</text>
+ </g>
+
+ <!-- Group 2: Custom presets -->
+ <text x="114" y="472" font-size="15" font-weight="700" letter-spacing="1.8" class="muted">МОИ ПРЕСЕТЫ ДОМЕНОВ</text>
+ <rect x="572" y="446" width="170" height="34" rx="9" fill="#1e6feb"/>
+ <text x="657" y="469" text-anchor="middle" font-size="17" font-weight="700">＋ Создать пресет</text>
+
+ <g transform="translate(108 492)">
+  <rect width="634" height="54" rx="12" fill="#10202b" stroke="#263b4b"/>
+  <circle cx="24" cy="27" r="6" fill="#69a7ff"/>
+  <text x="44" y="34" font-size="21" font-weight="600">Общие сайты (User)</text>
+  <text x="610" y="34" text-anchor="end" font-size="18" class="muted">zapret_hosts_user.txt</text>
+ </g>
+ <g transform="translate(108 554)">
+  <rect width="634" height="60" rx="12" fill="#162d47" stroke="#4c8dff" stroke-width="2"/>
+  <circle cx="24" cy="30" r="6" fill="#49e5cb"/>
+  <text x="44" y="37" font-size="21" font-weight="700">Telegram</text>
+  <rect x="160" y="16" width="178" height="28" rx="8" fill="#0d1c2e" stroke="#396694"/>
+  <text x="249" y="35" text-anchor="middle" font-size="15" class="mono aqua">custom_telegram</text>
+  <text x="610" y="37" text-anchor="end" font-size="18" class="aqua">выбран в редакторе</text>
+ </g>
+
+ <!-- Group 3: Global excludes -->
+ <text x="114" y="652" font-size="15" font-weight="700" letter-spacing="1.8" class="muted">ГЛОБАЛЬНЫЕ ИСКЛЮЧЕНИЯ</text>
+ <g transform="translate(108 668)">
+  <rect width="634" height="58" rx="12" fill="#10202b" stroke="#263b4b"/>
+  <circle cx="24" cy="29" r="6" fill="#f7c878"/>
+  <text x="44" y="36" font-size="21" font-weight="600">Исключения (не обходить)</text>
+  <text x="610" y="36" text-anchor="end" font-size="18" class="amber">банки, госсервисы, локальные</text>
+ </g>
+
+ <text x="114" y="758" font-size="18" class="muted">Синхронизировано между «Пультом», «Списками доменов» и «Эволюцией»</text>
+</g>
+
+<!-- Right editor panel -->
+<g filter="url(#shadow)">
+ <rect x="810" y="256" width="710" height="528" rx="22" class="panel"/>
+ <text x="844" y="306" font-size="26" font-weight="700">Telegram</text>
+ <text x="844" y="336" font-size="16" class="mono muted">/etc/zapret2wizard/ipset/zapret_hosts_custom_telegram.txt</text>
+ <rect x="1196" y="280" width="292" height="34" rx="17" fill="#133d33" stroke="#2f855a"/>
+ <text x="1342" y="303" text-anchor="middle" font-size="15.5" font-weight="600" class="green">BlockcheckW_Custom_telegram</text>
+
+ <!-- Textarea preview -->
+ <rect x="844" y="356" width="642" height="196" rx="14" fill="#0b1620" stroke="#314c5e"/>
+ <g class="mono" font-size="22">
+  <text x="870" y="400">web.telegram.org</text>
+  <text x="870" y="438">t.me</text>
+  <text x="870" y="476">core.telegram.org</text>
+  <text x="870" y="514">cdn-telegram.org</text>
+ </g>
+ <text x="1462" y="532" text-anchor="end" font-size="16" class="muted">по одному домену в строке</text>
+
+ <!-- Action buttons -->
+ <rect x="844" y="576" width="264" height="48" rx="11" fill="#009e86"/>
+ <text x="976" y="607" text-anchor="middle" font-size="19" font-weight="700">Сохранить и применить</text>
+
+ <rect x="1124" y="576" width="362" height="48" rx="11" fill="#172836" stroke="#3c5e74"/>
+ <text x="1305" y="607" text-anchor="middle" font-size="19" font-weight="600">Подобрать стратегию для списка</text>
+
+ <!-- Atomic save & safety strip -->
+ <rect x="844" y="646" width="642" height="52" rx="12" fill="#113537" stroke="#2c7574"/>
+ <path d="m866 673 7 7 13-17" stroke="#55ead1" stroke-width="3" fill="none"/>
+ <text x="896" y="679" font-size="18" class="aqua">Атомарная запись (revision-lock) + автоподбор SNI</text>
+ <text x="846" y="736" font-size="18" class="amber">Сохранение файла и включение стратегии проверяются раздельно —</text>
+ <text x="846" y="762" font-size="18" class="muted">пустой список остаётся пустым, а ошибка рестарта не затирает сохранённые домены.</text>
+</g>
+
+<text x="80" y="846" class="caption">Иллюстрация вкладки «Списки доменов» в v0.50.0 · пример пользовательского пресета</text>
 </svg>
