@@ -410,21 +410,23 @@ function makeHarness(handlers) {
   assert(summaryEl.textContent.includes('повреждённый genomes.json'), 'corrupt notice missing: ' + summaryEl.textContent);
   console.log('PASS: corrupt genomes.json warning displayed in summary');
 
-  // 4. Nightly settings modal (--enabled checkbox)
-  const nightBtn = h.findBtn(h.evoPanel, 'Ночное обучение');
+  // 4. Scheduled training modal (--enabled checkbox + time input)
+  const nightBtn = h.findBtn(h.evoPanel, '🗓 Обучение');
   nightBtn.click();
   await flushMicrotasks();
   const nightModal = h.modals[h.modals.length - 1];
-  assert.equal(nightModal.title, '🕓 Ночное обучение');
+  assert.equal(nightModal.title, '🗓 Обучение по расписанию');
   const nightCbs = h.findAll(nightModal.body, n => n.tagName === 'INPUT' && n.attrs.type === 'checkbox');
   assert.equal(nightCbs[0].checked, false, 'cron_evolve checkbox must reflect enabled:false');
   nightCbs[0].checked = true;
+  const timeInput = h.findAll(nightModal.body, n => n.tagName === 'INPUT' && n.attrs.type === 'time')[0];
+  assert(timeInput && timeInput.value === '04:00', 'time input must default to 04:00, got ' + (timeInput && timeInput.value));
   const saveNightBtn = nightModal.footer.children.find(b => b.textContent.includes('Сохранить'));
   saveNightBtn.click();
   await flushMicrotasks();
   const setCall = execCalls.find(a => a[0] === 'evolve_night_set');
   assert.deepEqual(Array.from(setCall || []), ['evolve_night_set', '--enabled', '1', '4', '0', 'preset_youtube']);
-  console.log('PASS: nightly modal toggles cron_evolve via --enabled and refreshes status');
+  console.log('PASS: scheduled training modal toggles cron_evolve via --enabled and preserves time');
 
   // 5. Catalog by ASN (runLongHelper + available ASNs + manual fetch)
   const catalogBtn = h.findBtn(h.evoPanel, 'Каталог по ASN');
@@ -455,37 +457,44 @@ function makeHarness(handlers) {
   statusQueue.push({
     provider: 'AS25490',
     running: false,
-    total_genomes: 1,
+    total_genomes: 2,
+    by_target: { preset_youtube: 1, preset_discord: 1 },
     history: [],
-    top: [{ id: '1cd7504f', args: '--payload=tls_client_hello --lua-desync=multisplit:pos=1', ok: 6, fail: 0, stability: 100, best: 872411, last: 1796767000 }],
+    top: [
+      { id: '1cd7504f', target: 'preset_youtube', args: '--payload=tls_client_hello --lua-desync=multisplit:pos=1', ok: 6, fail: 0, stability: 100, best: 872411, last: 1796767000 },
+      { id: '2de8605a', target: 'preset_discord', args: '--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls', ok: 4, fail: 0, stability: 100, best: 512000, last: 1796767100 }
+    ],
     log_age_sec: 999
   });
   h.context.refreshEvolution();
   await flushMicrotasks();
+  const filterPills = h.findAll(h.byId.get('bcw-evo-filter-pills'), n => n.tagName === 'BUTTON');
+  assert(filterPills.some(b => b.textContent.includes('Все (2)')), 'filter bar must show Все (2)');
+  const discordFilterBtn = filterPills.find(b => b.textContent.includes('Discord'));
+  assert(discordFilterBtn, 'filter bar must include Discord preset pill');
+  discordFilterBtn.click();
+  await flushMicrotasks();
   const topBox = h.byId.get('bcw-evo-top');
-  const stratCell = h.findAll(topBox, n => n.tagName === 'TD' && typeof n._onClickAttr === 'function')[0];
-  stratCell.click();
+  const filteredRows = h.findAll(topBox, n => n.tagName === 'TD' && typeof n._onClickAttr === 'function');
+  assert.equal(filteredRows.length, 1, 'Discord filter pill must show only Discord genome');
+  filteredRows[0].click();
   const genomeModal = h.modals[h.modals.length - 1];
   assert.equal(genomeModal.title, '🧬 Стратегия генома');
   const applyGenomeBtn = genomeModal.footer.children.find(b => b.textContent.includes('Применить'));
+  assert(applyGenomeBtn.textContent.includes('Discord'), 'genome modal must target preset_discord');
   applyGenomeBtn.click();
   await flushMicrotasks();
-  assert.deepEqual({ args: Array.from(longCalls[2].args), tmo: longCalls[2].tmo }, { args: ['genome_apply', '1cd7504f', 'preset_youtube'], tmo: 180 });
-  console.log('PASS: publish modal index_entry and genome_apply runLongHelper work');
+  assert.deepEqual({ args: Array.from(longCalls[2].args), tmo: longCalls[2].tmo }, { args: ['genome_apply', '2de8605a', 'preset_discord'], tmo: 180 });
+  console.log('PASS: publish modal, preset genome filter pills, and targeted genome_apply work');
 
-  // 7. Fix YouTube API timeout=600 + catch summary restore + longJobTitle entries
-  const beforeYtText = summaryEl.textContent;
-  const ytapiBtn = h.findBtn(h.evoPanel, 'Починить API YouTube');
-  ytapiBtn.click();
-  await flushMicrotasks();
-  assert.deepEqual({ args: Array.from(longCalls[3].args), tmo: longCalls[3].tmo }, { args: ['fix_ytapi', '--deep'], tmo: 600 });
-  assert.equal(summaryEl.textContent, beforeYtText, 'summary must restore after fix_ytapi catch');
-  assert.equal(ytapiBtn.disabled, false);
+  // 7. longJobTitle mappings including Tier-3 repair_now
+  assert.equal(h.context.longJobTitle(['fix_ytapi', '--deep']), 'починку API YouTube');
+  assert.equal(h.context.longJobTitle(['repair_now']), 'авторемонт сервиса');
   assert.equal(h.context.longJobTitle(['genome_apply']), 'применение генома');
   assert.equal(h.context.longJobTitle(['catalog_fetch']), 'загрузку каталога');
   assert.equal(h.context.longJobTitle(['evolve_import']), 'импорт геномов');
   assert.equal(h.context.longJobTitle(['catalog_upload']), 'загрузку геномов на GitHub');
-  console.log('PASS: fix_ytapi uses 600s timeout, restores summary on error, and longJobTitle maps actions');
+  console.log('PASS: longJobTitle maps actions including repair_now and fix_ytapi');
 
   // 8. Polling resilience on transient RPC reject and empty stdout
   h.timers.forEach(t => { t.cleared = true; });

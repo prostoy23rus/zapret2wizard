@@ -263,7 +263,7 @@ dns_doh_repair_dead_pins "rutracker.org"
         self.assertNotIn("btnGoodHistory", js)
         self.assertNotIn("showGoodHistoryModal", js)
         self.assertNotIn("label: '🕘 История'", js)
-        self.assertIn("label: '📋 Журнал'", js)
+        self.assertIn("label: '📜 Журнал'", js)
 
         start = js.index("function showRollbackModal()")
         end = js.index("function showCompareModal", start)

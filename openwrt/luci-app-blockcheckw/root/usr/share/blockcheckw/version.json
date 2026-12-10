@@ -1,11 +1,12 @@
 {
-  "version": "0.49.0",
-  "release_date": "2026-12-09",
+  "version": "0.50.0",
+  "release_date": "2026-12-10",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(dpi,lua): новый собственный Lua-движок zapret-wizard-dpi.lua (Этапы 1 и 2: temporal_choke, sni_shadow_overlap, tls_rec_poison, data_phase_shield, poly_rotor)",
-    "feat(scanner,helper,evolve,circular): интеграция Family 13, автозагрузка zapret-wizard-dpi.lua в init.d/engine.sh и Rust-сканере blockcheckw (src/config.rs), ортогональная классификация и эволюция",
-    "feat(evolve,catalog,ui): прямая кнопка «⬆ Загрузить на GitHub» и тумблер «Автозагрузка геномов на GitHub после эволюции» через Cloudflare Worker + GitHub Actions"
+    "feat(ui): полный редизайн интерфейса LuCI (пилюля Автопилота, центр уведомлений 🔔, 4 KPI-карточки, 5 вкладок с выделенными «📋 Списки доменов» и «🩺 Диагностика и Система», тёмная и светлая темы)",
+    "feat(presets,helper): независимые пользовательские пресеты custom_* через «＋ Создать пресет» (свой hostlist и секция BlockcheckW_Custom_<slug>), синхронная валидация цели + мгновенный сброс статуса в start_bg, мульти-домен и автоподбор SNI-пробы",
+    "feat(autopilot,init): 3-уровневое самовосстановление (фоновый сторож canary=1 каждые 60 с по умолчанию, live_health, авторемонт 2-го уровня при двойном сбое с cooldown 30 мин и кнопка «🚑 Починить сейчас» / repair_now)",
+    "feat(evolve,lua): «🗓 Обучение» с выбором произвольного времени (HH:MM) и атрибуция геномов по пресетам (by_target, фильтры по пресетам, прицельный genome_apply)"
   ]
 }

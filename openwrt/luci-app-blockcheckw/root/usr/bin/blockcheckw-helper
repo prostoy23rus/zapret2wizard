@@ -25,6 +25,8 @@ HISTORY_LIMIT=200
 
 VERSION_FILE="/usr/share/blockcheckw/version.json"
 REPO_RAW="https://raw.githubusercontent.com/prostoy23rus/zapret2wizard/main"
+LIVE_HEALTH_FILE="/tmp/bcw_live_health.json"
+NOTIF_FILE="/tmp/bcw_notifications.json"
 
 fetch_file() {
     # P0: source-branch bytes are never trusted for installation/update.
@@ -75,6 +77,35 @@ _add_domains_if_missing() {
         fi
     done
     chmod 644 "$file" 2>/dev/null
+}
+
+# Нормализация пользовательского домена/URL (для списка доменов и --probe-domain).
+_custom_domain_norm() {
+    printf '%s' "$1" \
+        | tr 'A-Z' 'a-z' \
+        | sed -e 's|^https*://||' -e 's|/.*$||' -e 's|:[0-9][0-9]*$||' -e 's|^\*\.||' \
+        | tr -d ' \t\r\n' \
+        | sed 's/\.$//'
+}
+
+# Добавляет произвольное число доменов (разделённых запятой, пробелом или переносом) в файл.
+_add_custom_domains_list() {
+    local file="$1"
+    local raw="$2"
+    [ -n "$raw" ] || return 0
+    touch "$file" 2>/dev/null || return 1
+    local norm_raw tok cd_clean esc_cd
+    norm_raw=$(printf '%s' "$raw" | tr ',;\t\r\n' '     ')
+    for tok in $norm_raw; do
+        cd_clean=$(_custom_domain_norm "$tok")
+        [ -n "$cd_clean" ] || continue
+        printf '%s' "$cd_clean" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' || continue
+        esc_cd=$(printf '%s' "$cd_clean" | sed 's/\./\\./g')
+        if ! grep -qiE "^[[:space:]]*${esc_cd}[[:space:]]*$" "$file" 2>/dev/null; then
+            printf '%s\n' "$cd_clean" >> "$file"
+        fi
+    done
+    chmod 644 "$file" 2>/dev/null || true
 }
 
 # One-time migration if zapret2wizard config does not exist
@@ -361,6 +392,14 @@ ensure_preset_hostlist() {
         preset_discord|discord) existing_key=discord; existing_section=list_hosts_discord ;;
         preset_youtubei|youtubei|ytapi) existing_key=ytapi; existing_section=ytapi_hostlist ;;
         builtin|general|preset_builtin|preset_user) existing_key=user; existing_section=list_hosts_user ;;
+        custom_*)
+            local c_slug="${tgt#custom_}"
+            case "$c_slug" in
+                ""|*[!a-z0-9_]*) return 1 ;;
+            esac
+            existing_key="$tgt"
+            existing_section="list_hosts_$tgt"
+            ;;
     esac
     if [ -n "$existing_key" ]; then
         existing_file="$ipset_dir/zapret_hosts_$existing_key.txt"
@@ -443,17 +482,20 @@ ensure_preset_hostlist() {
                 "proton.me" "protonmail.com" "t.me"
             _uci_set_list_if_missing list_hosts_user "$u_file"
             ;;
+        custom_*)
+            local c_slug="${tgt#custom_}"
+            local c_file="$ipset_dir/zapret_hosts_custom_${c_slug}.txt"
+            [ -f "$c_file" ] || touch "$c_file" 2>/dev/null || return 1
+            if [ -n "$custom_dom" ]; then
+                _add_custom_domains_list "$c_file" "$custom_dom"
+            fi
+            _uci_set_list_if_missing "list_hosts_$tgt" "$c_file"
+            ;;
         *)
             local u_file="$ipset_dir/zapret_hosts_user.txt"
             touch "$u_file" 2>/dev/null
             if [ -n "$custom_dom" ]; then
-                local cd_clean=$(echo "$custom_dom" | tr 'A-Z' 'a-z' | sed -e 's|^https*://||' -e 's|/.*||' | tr -d '[:space:]')
-                if [ -n "$cd_clean" ]; then
-                    local esc_cd=$(echo "$cd_clean" | sed 's/\./\\./g')
-                    if ! grep -qiE "^[[:space:]]*${esc_cd}[[:space:]]*$" "$u_file" 2>/dev/null; then
-                        echo "$cd_clean" >> "$u_file"
-                    fi
-                fi
+                _add_custom_domains_list "$u_file" "$custom_dom"
             fi
             _uci_set_list_if_missing list_hosts_user "$u_file"
             ;;
@@ -1430,6 +1472,8 @@ ACCEPTJSON
 cmd_start() {
     local target="youtube"
     local domain=""
+    local probe_domain=""
+    local probe_fixed=0
     local mode="smart"
     local do_circular="1"
     local auto_apply="1"
@@ -1439,7 +1483,8 @@ cmd_start() {
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --target) target="$2"; shift 2 ;;
-            --domain) domain="$2"; shift 2 ;;
+            --domain|--domains) domain="$2"; shift 2 ;;
+            --probe-domain) probe_domain="$2"; shift 2 ;;
             --mode) mode="$2"; shift 2 ;;
             --circular) do_circular="$2"; shift 2 ;;
             --auto-apply) auto_apply="$2"; shift 2 ;;
@@ -1450,13 +1495,36 @@ cmd_start() {
     done
 
     case "$target" in
-        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general) ;;
-        *) echo '{"error":"поддерживаются YouTube, Discord, Instagram, YouTube API, X, Twitch и встроенные хосты"}'; return 1 ;;
+        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general|tcp16|domains|custom|custom_*|test_strategy) ;;
+        *) echo '{"error":"Неизвестная цель сканирования"}'; return 1 ;;
     esac
 
-    # Clean domain if user entered multiple or dirty string
-    if [ -n "$domain" ]; then
-        domain=$(echo "$domain" | tr ',' ' ' | awk '{print $1}')
+    # Нормализуем список пользовательских доменов (сохраняя все валидные, а не только первый).
+    local custom_domains_raw="$domain"
+    local custom_domains_valid=""
+    if [ -n "$custom_domains_raw" ]; then
+        local _tok _cd _norm_raw
+        _norm_raw=$(printf '%s' "$custom_domains_raw" | tr ',;\t\r\n' '     ')
+        for _tok in $_norm_raw; do
+            _cd=$(_custom_domain_norm "$_tok")
+            [ -n "$_cd" ] || continue
+            if _hl_valid "$_cd"; then
+                case " $custom_domains_valid " in
+                    *" $_cd "*) ;;
+                    *) custom_domains_valid="${custom_domains_valid:+$custom_domains_valid }$_cd" ;;
+                esac
+            fi
+        done
+        domain=$(printf '%s' "$custom_domains_valid" | awk '{print $1}')
+    fi
+    if [ -n "$probe_domain" ]; then
+        local _pd=$(_custom_domain_norm "$probe_domain")
+        if _hl_valid "$_pd"; then
+            probe_domain="$_pd"
+            probe_fixed=1
+        else
+            probe_domain=""
+        fi
     fi
 
     # Раньше сканер падал с общим «предполётная проверка не прошла»: проверяем
@@ -1518,11 +1586,37 @@ cmd_start() {
             protocols="tls12,tls13"
             ;;
         builtin|general)
-            domain=$(get_preset_param "builtin" "domain")
-            [ -n "$domain" ] || domain="rutracker.org"
+            if [ -n "$probe_domain" ]; then
+                domain="$probe_domain"
+            else
+                domain=$(get_preset_param "builtin" "domain")
+                [ -n "$domain" ] || domain="rutracker.org"
+            fi
+            protocols="http,tls12,tls13"
+            ;;
+        custom_*)
+            if [ -n "$probe_domain" ]; then
+                domain="$probe_domain"
+            else
+                local _uci_pd=$(uci -q get "zapret2wizard.$target.probe_domain" 2>/dev/null || true)
+                _uci_pd=$(_custom_domain_norm "$_uci_pd")
+                if [ -n "$_uci_pd" ] && _hl_valid "$_uci_pd"; then
+                    domain="$_uci_pd"
+                    probe_fixed=1
+                elif [ -n "$domain" ]; then
+                    : # keep first domain from args
+                else
+                    domain=$(target_domain "$target")
+                fi
+            fi
             protocols="http,tls12,tls13"
             ;;
         domains|custom)
+            if [ -n "$probe_domain" ]; then
+                domain="$probe_domain"
+            elif [ -z "$domain" ]; then
+                domain=$(target_domain "domains")
+            fi
             [ -n "$domain" ] || domain="rutracker.org"
             protocols="http,tls12,tls13"
             ;;
@@ -1536,6 +1630,17 @@ cmd_start() {
             ;;
     esac
 
+    ensure_all_hostlists
+    ensure_preset_hostlist "$target" "${custom_domains_valid:-$domain}"
+
+    if [ -z "$domain" ]; then
+        domain=$(target_domain "$target")
+    fi
+    if [ -z "$domain" ]; then
+        echo '{"error":"В пресете нет ни одного домена для проверки. Добавьте хотя бы один домен."}'
+        return 1
+    fi
+
     rm -f "$OUTPUT_VANILLA" "$OUTPUT_SCAN" "$OUTPUT_CIRCULAR" "$TURBO_FILE" "$LOG_FILE" /tmp/blockcheckw_apply_result.json
     {
         printf '=== Поиск стратегий · %s ===\n' "$(date '+%d.%m %H:%M:%S' 2>/dev/null)"
@@ -1543,9 +1648,6 @@ cmd_start() {
         printf '  протоколы: %s · потоков: %s · автоприменение: %s\n' "$protocols" "$workers" "$([ "$auto_apply" = 1 ] && echo 'да' || echo 'нет')"
     } > "$LOG_FILE"
     SCAN_TARGET="$target"
-
-    ensure_all_hostlists
-    ensure_preset_hostlist "$target" "$domain"
 
     write_status "running" 10 "Инициализация сканирования ($domain)"
 
@@ -1747,6 +1849,36 @@ cmd_start() {
             else
                 echo "[blockcheckw-helper] YouTube: база $domain блокирована (код ${base_code:-000}) — сканирую базу" >> "$LOG_FILE"
             fi
+        elif [ "$probe_fixed" != "1" ]; then
+            case "$target" in
+                domains|custom|custom_*|builtin|general)
+                    # Автовыбор первого SNI-заблокированного домена из списка (служба остановлена).
+                    local _hlf _cand_list="" _c _pcode _tested=0
+                    _hlf=$(_hostlist_path "$target")
+                    if [ -n "$custom_domains_valid" ]; then
+                        _cand_list="$custom_domains_valid"
+                    elif [ -n "$_hlf" ] && [ -f "$_hlf" ]; then
+                        _cand_list=$(grep -v '^[[:space:]]*#' "$_hlf" 2>/dev/null | tr '\n' ' ')
+                    fi
+                    if [ -n "$_cand_list" ]; then
+                        for _c in $_cand_list; do
+                            _c=$(_custom_domain_norm "$_c")
+                            _hl_valid "$_c" || continue
+                            _tested=$((_tested + 1))
+                            [ "$_tested" -le 6 ] || break
+                            _pcode=$(curl -4 -k -s -o /dev/null --connect-timeout 2 -m 4 -w '%{http_code}' "https://$_c/" 2>/dev/null || echo "000")
+                            if [ "$_pcode" = "000" ] || [ -z "$_pcode" ]; then
+                                if [ "$_c" != "$domain" ]; then
+                                    echo "[blockcheckw-helper] Автовыбор домена для пробы: $_c (блокирован по SNI, в отличие от $domain)" >> "$LOG_FILE"
+                                    domain="$_c"
+                                    echo "$domain" > "$SCAN_LOCK/domain" 2>/dev/null || true
+                                fi
+                                break
+                            fi
+                        done
+                    fi
+                    ;;
+            esac
         fi
 
             # Сторож: если процесс подбора умрёт (перезагрузка страницы, kill), служба
@@ -2861,11 +2993,22 @@ cmd_start_bg() {
     # Быстрая синхронная проверка: UI сразу получает понятную причину.
     # Несовместимый/чужой nfqws2 (issue #6) — не тупик: запускаем штатное
     # восстановление движка и просим UI дождаться его и повторить подбор.
-    local _bg_pause="" _bg_prev="" _bg_arg
+    local _bg_pause="" _bg_tgt="" _bg_prev="" _bg_arg
     for _bg_arg in "$@"; do
-        [ "$_bg_prev" = "--pause-others" ] && [ "$_bg_arg" = "1" ] && _bg_pause="--pause-others"
+        case "$_bg_prev" in
+            --pause-others) [ "$_bg_arg" = "1" ] && _bg_pause="--pause-others" ;;
+            --target) _bg_tgt="$_bg_arg" ;;
+        esac
         _bg_prev="$_bg_arg"
     done
+    case "${_bg_tgt:-preset_youtube}" in
+        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general|tcp16|domains|custom|custom_*|test_strategy) ;;
+        *)
+            printf '{"ok":false,"error":"Неизвестная цель сканирования: %s"}\n' "$_bg_tgt"
+            set +x
+            return 1
+            ;;
+    esac
     if ! scan_preflight --no-reply $_bg_pause; then
         case "$BCW_PREFLIGHT_CODE" in
             engine)
@@ -2886,6 +3029,13 @@ cmd_start_bg() {
         esac
         return 0
     fi
+
+    # Сразу сбрасываем статус и лог перед запуском фона, чтобы опрос UI
+    # никогда не показывал итоги прошлой сессии, даже если фон не успел стартануть.
+    : > "$LOG_FILE"
+    rm -f "$OUTPUT_VANILLA" "$OUTPUT_SCAN" "$OUTPUT_CIRCULAR" "$TURBO_FILE" /tmp/blockcheckw_apply_result.json
+    SCAN_TARGET="${_bg_tgt:-preset_youtube}"
+    write_status "running" 5 "Подготовка сканирования (${SCAN_TARGET})..."
 
     local quoted=""
     local a
@@ -3160,6 +3310,12 @@ client_probe_output() {
         preset_twitch|twitch) host="www.twitch.tv"; url="https://www.twitch.tv/"; min=30000 ;;
         preset_x|x) host="x.com"; url="https://x.com/"; min=10000 ;;
         builtin|general) host="rutracker.org"; url="https://rutracker.org/"; min=0 ;;
+        domains|custom|custom_*)
+            host=$(target_domain "$target")
+            [ -n "$host" ] || host="rutracker.org"
+            url="https://$host/"
+            min=0
+            ;;
         *) host="$target"; url="https://$target/"; min=1000 ;;
     esac
     command -v nft >/dev/null 2>&1 || { echo '{"ok":false,"error":"nft missing"}'; return 1; }
@@ -3279,6 +3435,12 @@ client_probe_netns() {
         preset_twitch|twitch) host="www.twitch.tv"; url="https://www.twitch.tv/"; min=30000 ;;
         preset_x|x) host="x.com"; url="https://x.com/"; min=10000 ;;
         builtin|general) host="rutracker.org"; url="https://rutracker.org/"; min=0 ;;
+        domains|custom|custom_*)
+            host=$(target_domain "$target")
+            [ -n "$host" ] || host="rutracker.org"
+            url="https://$host/"
+            min=0
+            ;;
         *) host="$target"; url="https://$target/"; min=1000 ;;
     esac
     command -v ip >/dev/null 2>&1 || { echo '{"ok":false,"error":"ip missing"}'; return 1; }
@@ -3752,8 +3914,8 @@ cmd_apply_impl() {
         return 1
     fi
     case "$target" in
-        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general) ;;
-        *) echo '{"success":false,"error":"поддерживаются только YouTube, Discord, Instagram, YouTube API, X, Twitch и встроенные хосты"}'; return 1 ;;
+        preset_youtube|youtube|preset_discord|discord|preset_instagram|instagram|preset_youtubei|youtubei|ytapi|preset_x|x|preset_twitch|twitch|builtin|general|tcp16|domains|custom|custom_*) ;;
+        *) echo '{"success":false,"error":"Неизвестная цель применения стратегии"}'; return 1 ;;
     esac
 
     # Backup zapret2 config
@@ -3832,7 +3994,31 @@ cmd_apply_impl() {
             port="80,443"
             l7="tls http"
             hostlist="list_hosts_user"
-            test_url="https://rutracker.org"
+            local _gdom=$(target_domain "builtin")
+            test_url="https://${_gdom:-rutracker.org}"
+            ;;
+        custom_*)
+            local _cslug="${target#custom_}"
+            case "$_cslug" in
+                ""|*[!a-z0-9_]*) echo '{"success":false,"error":"Некорректный идентификатор пресета"}'; return 1 ;;
+            esac
+            ensure_preset_hostlist "$target"
+            base_sec="BlockcheckW_Custom_${_cslug}"
+            port="80,443"
+            l7="tls http"
+            hostlist="list_hosts_${target}"
+            local _cdom=$(target_domain "$target")
+            [ -n "$_cdom" ] || { echo '{"success":false,"error":"В пресете нет ни одного домена для проверки"}'; return 1; }
+            test_url="https://$_cdom"
+            ;;
+        domains|custom)
+            ensure_preset_hostlist "builtin"
+            base_sec="BlockcheckW_Custom"
+            port="80,443"
+            l7="tls http"
+            hostlist="list_hosts_user"
+            local _udom=$(target_domain "domains")
+            test_url="https://${_udom:-rutracker.org}"
             ;;
         *)
             local safe_t=$(echo "$target" | tr -c 'a-zA-Z0-9_' '_')
@@ -4105,6 +4291,8 @@ cmd_activate() {
         preset_instagram|instagram) base_sec="BlockcheckW_Instagram" ;;
         tcp16) base_sec="BlockcheckW_TCP16" ;;
         builtin|general) base_sec="BlockcheckW_General" ;;
+        custom_*) base_sec="BlockcheckW_Custom_${target#custom_}" ;;
+        domains|custom) base_sec="BlockcheckW_Custom" ;;
         *)
             if [ -n "$target" ]; then
                 base_sec="BlockcheckW_$(echo "$target" | tr -c 'a-zA-Z0-9_' '_')"
@@ -4181,6 +4369,14 @@ cmd_delete_strategy() {
 cmd_test_impl() {
     local target_or_url="${1:-preset_youtube}"
     local custom_url="$2"
+    if [ -z "$custom_url" ]; then
+        case "$target_or_url" in
+            custom_*|domains|custom)
+                local _td=$(target_domain "$target_or_url")
+                [ -n "$_td" ] && custom_url="https://$_td"
+                ;;
+        esac
+    fi
     if ! command -v lua >/dev/null 2>&1 || ! lua -e 'require("luci.jsonc")' >/dev/null 2>&1; then
         local pkg_cmd="opkg update && opkg install"
         command -v apk >/dev/null 2>&1 && pkg_cmd="apk update && apk add"
@@ -4401,7 +4597,30 @@ target_domain() {
         preset_x|x) echo "x.com" ;;
         preset_instagram|instagram) echo "www.instagram.com" ;;
         preset_youtubei|youtubei|ytapi) echo "youtubei.googleapis.com" ;;
-        builtin|general) echo "rutracker.org" ;;
+        builtin|general)
+            local _pd=$(uci -q get zapret2wizard.main.builtin_probe_domain 2>/dev/null || true)
+            [ -n "$_pd" ] && { echo "$_pd"; return 0; }
+            echo "rutracker.org"
+            ;;
+        custom_*)
+            local _slug="${1#custom_}" _pd="" _hlf="/etc/zapret2wizard/ipset/zapret_hosts_custom_${_slug}.txt"
+            _pd=$(uci -q get "zapret2wizard.$1.probe_domain" 2>/dev/null || true)
+            _pd=$(_custom_domain_norm "$_pd")
+            if [ -n "$_pd" ]; then echo "$_pd"; return 0; fi
+            if [ -f "$_hlf" ]; then
+                grep -Ev '^[[:space:]]*(#|$)' "$_hlf" 2>/dev/null | head -n 1 | tr -d ' \t\r\n'
+                return 0
+            fi
+            echo ""
+            ;;
+        domains|custom)
+            local _hlf="/etc/zapret2wizard/ipset/zapret_hosts_user.txt"
+            if [ -f "$_hlf" ]; then
+                local _d=$(grep -Ev '^[[:space:]]*(#|$)' "$_hlf" 2>/dev/null | head -n 1 | tr -d ' \t\r\n')
+                [ -n "$_d" ] && { echo "$_d"; return 0; }
+            fi
+            echo "rutracker.org"
+            ;;
         *) echo "" ;;
     esac
 }
@@ -4816,6 +5035,14 @@ cmd_toggle_service() {
         preset_x|x) base_sec="BlockcheckW_X" ;;
         preset_instagram|instagram) base_sec="BlockcheckW_Instagram" ;;
         builtin|general|user) base_sec="BlockcheckW_General" ;;
+        custom_*)
+            local _cslug="${target#custom_}"
+            case "$_cslug" in
+                ""|*[!a-z0-9_]*) printf '{"success":false,"error":"Unknown target: %s"}\n' "$target"; return 1 ;;
+            esac
+            base_sec="BlockcheckW_Custom_${_cslug}"
+            ;;
+        domains|custom) base_sec="BlockcheckW_Custom" ;;
         *) printf '{"success":false,"error":"Unknown target: %s"}\n' "$target"; return 1 ;;
     esac
 
@@ -6696,6 +6923,7 @@ _info_sec_key() {
         BlockcheckW_X) echo x ;;
         BlockcheckW_Instagram) echo instagram ;;
         BlockcheckW_General) echo builtin ;;
+        BlockcheckW_Custom_*) echo "custom_${1#BlockcheckW_Custom_}" ;;
         BlockcheckW_User*) echo user ;;
         YTApi) echo youtubei ;;
         *) echo custom ;;
@@ -6736,8 +6964,12 @@ _info_json_shell() {
     local hl_json=$(_hl_info_json)
     hl_json=${hl_json#[}; hl_json=${hl_json%]}
     local nft_ok=false; nft list table inet zapret2wizard >/dev/null 2>&1 && nft_ok=true
-    printf '{"zapret2_running":"%s","nft_table":%s,"version":"%s","services":{%s},"all_strategies":[%s],"hostlists":[%s]}\n' \
-        "$running" "$nft_ok" "$ver" "$svc" "$strat" "$hl_json"
+    local c_en c_iv
+    c_en=$(uci -q get zapret2wizard.main.canary 2>/dev/null || echo 1)
+    c_iv=$(uci -q get zapret2wizard.main.canary_interval 2>/dev/null || echo 60)
+    local c_en_j=true; [ "$c_en" = "0" ] && c_en_j=false
+    printf '{"zapret2_running":"%s","nft_table":%s,"version":"%s","canary_enabled":%s,"canary_interval":%s,"services":{%s},"all_strategies":[%s],"hostlists":[%s]}\n' \
+        "$running" "$nft_ok" "$ver" "$c_en_j" "${c_iv:-60}" "$svc" "$strat" "$hl_json"
 }
 
 # ASN провайдера (для каталога геномов).
@@ -7390,6 +7622,13 @@ _strategy_section() {
         preset_youtubei|youtubei|ytapi) echo "YTApi" ;;
         tcp16) echo "BlockcheckW_TCP16" ;;
         builtin|general|domains) echo "BlockcheckW_General" ;;
+        custom_*)
+            case "${1#custom_}" in
+                ""|*[!a-z0-9_]*) echo "" ;;
+                *) echo "BlockcheckW_Custom_${1#custom_}" ;;
+            esac
+            ;;
+        custom) echo "BlockcheckW_Custom" ;;
         *) echo "" ;;
     esac
 }
@@ -7448,12 +7687,13 @@ cmd_evolve_stop() {
 }
 
 cmd_evolve_status() {
+    local target_filter="${1:-}"
     local evo="/usr/share/zapret2wizard/evolve.lua"
     local genomes="/etc/zapret2wizard/genomes.json"
     local provider=$(evolve_provider)
     [ -n "$provider" ] || provider="default"
     local out
-    out=$(lua "$evo" status "$genomes" "$provider" 2>/dev/null)
+    out=$(lua "$evo" status "$genomes" "$provider" "$target_filter" 2>/dev/null)
     [ -n "$out" ] || out='{"provider":"default","running":false,"history":[],"top":[]}'
     # Возраст журнала: UI продолжает опрос, пока журнал свежий, даже если
     # маркер PID по какой-то причине не читается (страховка от зависшего UI).
@@ -7682,13 +7922,25 @@ cmd_evolve_night_get() {
 }
 
 cmd_evolve_night_set() {
-    local set_en="" h m targets
-    if [ "${1:-}" = "--enabled" ]; then
-        set_en="${2:-1}"
-        shift 2
+    local set_en="" h="" m="" targets=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --enabled) set_en="${2:-1}"; shift 2 ;;
+            --time)
+                case "${2:-}" in
+                    *:*) h="${2%%:*}"; m="${2#*:}" ;;
+                esac
+                shift 2
+                ;;
+            *) break ;;
+        esac
+    done
+    if [ -z "$h" ] && [ "$#" -ge 2 ]; then
+        h="$1"; m="$2"; shift 2
     fi
-    h="$1"; m="$2"; shift 2
     targets="$*"
+    h=$(printf '%s' "$h" | sed 's/^0*\([0-9]\)/\1/')
+    m=$(printf '%s' "$m" | sed 's/^0*\([0-9]\)/\1/')
     case "$h" in ""|*[!0-9]*) h=6 ;; esac
     case "$m" in ""|*[!0-9]*) m=10 ;; esac
     [ "$h" -ge 0 ] && [ "$h" -le 23 ] || { echo '{"success":false,"error":"час вне диапазона"}'; return 1; }
@@ -7866,6 +8118,10 @@ cmd_evolve() (
         preset_x|x) domain="x.com" ;;
         preset_instagram|instagram) domain="www.instagram.com" ;;
         builtin|general) domain="rutracker.org" ;;
+        custom_*|domains|custom)
+            domain=$(target_domain "$target")
+            [ -n "$domain" ] || { echo '{"success":false,"error":"в пресете нет доменов для эволюции"}'; return 1; }
+            ;;
     esac
 
     local evo="/usr/share/zapret2wizard/evolve.lua"
@@ -8211,7 +8467,7 @@ LUA
     fi
 
     local stats
-    stats=$(lua "$evo" update "$genomes" "$provider" "$corpus.candidates" "$scan" "$verified" 2>/dev/null)
+    stats=$(lua "$evo" update "$genomes" "$provider" "$corpus.candidates" "$scan" "$verified" "$target" 2>/dev/null)
     echo "  память: $stats"
 
     local stats_file="/tmp/bcw_evolve_stats.txt"
@@ -8220,6 +8476,7 @@ LUA
         echo "crossed=$gen_crossed"
         echo "exploit=$gen_exploit"
         echo "stable=$stable_count"
+        echo "target=$target"
         echo "applied=$best_args"
     } > "$stats_file"
     lua "$evo" history "$genomes" "$provider" "$stats_file" >/dev/null 2>&1 || true
@@ -8317,6 +8574,16 @@ cmd_info() {
         if not res.version then res.version = "0.15.12" end
 
         res.hostlists = json.parse(os.getenv("BCW_HOSTLISTS_JSON") or "[]") or {}
+        local hl_counts = {}
+        for _, hl in ipairs(res.hostlists) do
+            if type(hl) == "table" and hl.key then
+                hl_counts[hl.key] = hl.domains_count or 0
+            end
+        end
+        local canary_raw = uci:get(cfg, "main", "canary")
+        res.canary_enabled = (canary_raw ~= "0" and canary_raw ~= 0)
+        res.canary_interval = tonumber(uci:get(cfg, "main", "canary_interval") or "60") or 60
+        res.builtin_probe_domain = uci:get(cfg, "main", "builtin_probe_domain") or "rutracker.org"
 
         local all_strats = {}
         uci:foreach(cfg, "strategy", function(s)
@@ -8368,6 +8635,30 @@ cmd_info() {
             test_strategy = { base = "BlockcheckW_General", name = "Тест стратегии" }
         }
 
+        local custom_presets = {}
+        uci:foreach(cfg, "custom_preset", function(cs)
+            local cid = cs[".name"]
+            if cid and cid:match("^custom_[a-z0-9_]+$") then
+                local slug = cid:gsub("^custom_", "")
+                local cname = (cs.name and cs.name ~= "") and cs.name or cid
+                local cicon = (cs.icon and cs.icon ~= "") and cs.icon or "🌐"
+                local cprobe = cs.probe_domain or ""
+                local base = "BlockcheckW_Custom_" .. slug
+                targets[cid] = { base = base, name = cname, custom = true, icon = cicon, probe_domain = cprobe }
+                table.insert(custom_presets, {
+                    id = cid,
+                    slug = slug,
+                    name = cname,
+                    icon = cicon,
+                    probe_domain = cprobe,
+                    file = "/etc/zapret2wizard/ipset/zapret_hosts_custom_" .. slug .. ".txt",
+                    domains_count = hl_counts[cid] or 0,
+                    base_section = base
+                })
+            end
+        end)
+        res.custom_presets = custom_presets
+
         for key, info in pairs(targets) do
             local base = info.base
             local fallback = info.fallback
@@ -8418,7 +8709,10 @@ cmd_info() {
                     script = active.script,
                     is_circular = active.is_circular,
                     versions_count = #vers,
-                    versions = vers
+                    versions = vers,
+                    custom = info.custom or false,
+                    icon = info.icon,
+                    probe_domain = info.probe_domain
                 }
             else
                 res.services[key] = {
@@ -8429,7 +8723,10 @@ cmd_info() {
                     script = "",
                     is_circular = false,
                     versions_count = 0,
-                    versions = {}
+                    versions = {},
+                    custom = info.custom or false,
+                    icon = info.icon,
+                    probe_domain = info.probe_domain
                 }
             end
 
@@ -9891,6 +10188,13 @@ _hostlist_path() {
         twitch|preset_twitch) echo "/etc/zapret2wizard/ipset/zapret_hosts_twitch.txt" ;;
         user|general|builtin) echo "/etc/zapret2wizard/ipset/zapret_hosts_user.txt" ;;
         exclude|user_exclude|user-exclude|preset_user_exclude) echo "/etc/zapret2wizard/ipset/zapret_hosts_user_exclude.txt" ;;
+        custom_*)
+            local _slug="${1#custom_}"
+            case "$_slug" in
+                ""|*[!a-z0-9_]*) echo "" ;;
+                *) echo "/etc/zapret2wizard/ipset/zapret_hosts_custom_${_slug}.txt" ;;
+            esac
+            ;;
         *) echo "" ;;
     esac
 }
@@ -9936,6 +10240,33 @@ _hl_info_json() {
         [ "$first" = 1 ] || printf ','
         first=0
         printf '{"key":"%s","name":"%s","file":"%s","exists":%s,"domains_count":%s,"uci_configured":%s,"attached":%s,"enabled":%s,"service_running":%s,"runtime_verified":false}' "$key" "$name" "$file" "$exists" "$count" "$cfg" "$attached" "$enabled" "$running"
+    done
+    local pkey pname picon pprobe
+    for pkey in $(uci -q show zapret2wizard 2>/dev/null | sed -n 's/^zapret2wizard\.\(custom_[a-z0-9_]*\)=custom_preset$/\1/p'); do
+        file=$(_hostlist_path "$pkey")
+        [ -n "$file" ] || continue
+        pname=$(uci -q get "zapret2wizard.$pkey.name" 2>/dev/null || echo "$pkey")
+        picon=$(uci -q get "zapret2wizard.$pkey.icon" 2>/dev/null || echo "🌐")
+        pprobe=$(uci -q get "zapret2wizard.$pkey.probe_domain" 2>/dev/null || true)
+        exists=false; [ -f "$file" ] && [ ! -L "$file" ] && exists=true
+        count=$(_hl_count "$file" 2>/dev/null) || count=null
+        attached=false; enabled=false; cfg=false
+        for sec in $(uci -q show zapret2wizard 2>/dev/null | sed -n 's/^zapret2wizard\.\([^=]*\)=strategy$/\1/p'); do
+            refs="$(uci -q get "zapret2wizard.$sec.hostlist") $(uci -q get "zapret2wizard.$sec.hostlist_exclude")"
+            for ref in $refs; do
+                path=$(uci -q get "zapret2wizard.$ref.path")
+                [ "$path" = "$file" ] || continue
+                cfg=true; attached=true
+                case "$(uci -q get "zapret2wizard.$sec.enabled")" in 0) ;; *) enabled=true ;; esac
+            done
+        done
+        pname=$(printf '%s' "$pname" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g')
+        picon=$(printf '%s' "$picon" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g')
+        pprobe=$(printf '%s' "$pprobe" | tr -d ' \t\r\n"\\')
+        [ "$first" = 1 ] || printf ','
+        first=0
+        printf '{"key":"%s","name":"%s","icon":"%s","probe_domain":"%s","custom":true,"file":"%s","exists":%s,"domains_count":%s,"uci_configured":%s,"attached":%s,"enabled":%s,"service_running":%s,"runtime_verified":false}' \
+            "$pkey" "$pname" "$picon" "$pprobe" "$file" "$exists" "$count" "$cfg" "$attached" "$enabled" "$running"
     done
     printf ']'
 }
@@ -10113,11 +10444,6 @@ EOF
     _hl_result
 )
 
-# Тестовый режим: source helper без запуска диспетчера.
-if [ "${BCW_LIB_ONLY:-0}" = "1" ]; then
-    return 0 2>/dev/null || exit 0
-fi
-
 # ============================================================
 #  Классификатор «КЛАСС ТСПУ» (порт saitkul/tspu-class-test v2.5).
 #  Прогоняет каталог из 34 стратегий через сканер и печатает вердикт
@@ -10263,14 +10589,397 @@ cmd_tspu_class_report() {
 }
 
 # ============================================================
-#  Мониторинг доступности: фоновый контроль живости текущей стратегии.
-#  Каждые N секунд один запрос через живой Zapret2; история
-#  ОК/СБОЙ в /tmp/bcw_canary.log (ротация 256 КБ -> старый файл).
-#  Во время подбора/классификации проверки пропускаются.
+#  Мои пресеты доменов: пользовательские группы с отдельным
+#  списком хостов и отдельной стратегией BlockcheckW_Custom_<slug>.
+# ============================================================
+_custom_preset_slug() {
+    case "$1" in
+        custom_*)
+            local s="${1#custom_}"
+            case "$s" in
+                ""|*[!a-z0-9_]*) return 1 ;;
+                *)
+                    [ "${#s}" -le 24 ] || return 1
+                    printf '%s\n' "$s"
+                    return 0
+                    ;;
+            esac
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+_slugify_preset_name() {
+    lua - "$1" << 'LUA' 2>/dev/null
+local raw = tostring(arg[1] or ""):lower()
+local tr = {
+    ["а"]="a",["б"]="b",["в"]="v",["г"]="g",["д"]="d",["е"]="e",["ё"]="e",
+    ["ж"]="zh",["з"]="z",["и"]="i",["й"]="y",["к"]="k",["л"]="l",["м"]="m",
+    ["н"]="n",["о"]="o",["п"]="p",["р"]="r",["с"]="s",["т"]="t",["у"]="u",
+    ["ф"]="f",["х"]="h",["ц"]="ts",["ч"]="ch",["ш"]="sh",["щ"]="sch",
+    ["ъ"]="",["ы"]="y",["ь"]="",["э"]="e",["ю"]="yu",["я"]="ya"
+}
+local out = {}
+local i = 1
+while i <= #raw do
+    local b = raw:byte(i)
+    if b < 128 then
+        local c = raw:sub(i, i)
+        if c:match("[a-z0-9]") then out[#out + 1] = c else out[#out + 1] = "_" end
+        i = i + 1
+    else
+        local ch = raw:sub(i, i + 1)
+        if tr[ch] ~= nil then
+            out[#out + 1] = tr[ch]
+            i = i + 2
+        else
+            local c2 = b < 224 and 2 or (b < 240 and 3 or 4)
+            out[#out + 1] = "_"
+            i = i + c2
+        end
+    end
+end
+local s = table.concat(out):gsub("_+", "_"):gsub("^_+", ""):gsub("_+$", "")
+s = s:sub(1, 24):gsub("_+$", "")
+if s == "" or not s:match("^[a-z0-9]") then
+    s = "p_" .. tostring(os.time()):sub(-6)
+end
+print(s)
+LUA
+}
+
+cmd_custom_preset_list() {
+    local hl_json=$(_hl_info_json)
+    BCW_HL="$hl_json" lua - << 'LUA' 2>/dev/null
+local json = require("luci.jsonc")
+local ok_u, uci_mod = pcall(require, "uci")
+local list = {}
+local hl_by_key = {}
+for _, h in ipairs(json.parse(os.getenv("BCW_HL") or "[]") or {}) do
+    if h.key then hl_by_key[h.key] = h end
+end
+if ok_u then
+    local uci = uci_mod.cursor()
+    uci:foreach("zapret2wizard", "custom_preset", function(s)
+        local id = s[".name"]
+        if id and id:match("^custom_[a-z0-9_]+$") then
+            local slug = id:gsub("^custom_", "")
+            local sec = "BlockcheckW_Custom_" .. slug
+            local st = uci:get_all("zapret2wizard", sec)
+            local hl = hl_by_key[id] or {}
+            table.insert(list, {
+                id = id,
+                slug = slug,
+                name = (s.name and s.name ~= "") and s.name or id,
+                icon = (s.icon and s.icon ~= "") and s.icon or "🌐",
+                probe_domain = s.probe_domain or "",
+                file = "/etc/zapret2wizard/ipset/zapret_hosts_custom_" .. slug .. ".txt",
+                domains_count = hl.domains_count or 0,
+                section = sec,
+                enabled = st and (st.enabled == "1" or st.enabled == 1) or false,
+                script = st and st.script or "",
+                is_circular = st and st.script and (st.script:find("circular") ~= nil) or false
+            })
+        end
+    end)
+end
+print(json.stringify({ ok = true, presets = list }))
+LUA
+}
+
+cmd_custom_preset_create() {
+    local name="" slug="" icon="🌐" domains="" probe_domain=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --name) name="$2"; shift 2 ;;
+            --slug) slug="$2"; shift 2 ;;
+            --icon) icon="$2"; shift 2 ;;
+            --domains) domains="$2"; shift 2 ;;
+            --probe-domain) probe_domain="$2"; shift 2 ;;
+            *) shift ;;
+        esac
+    done
+    name=$(printf '%s' "$name" | tr '\n\r\t' '   ' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    [ -n "$name" ] || { echo '{"ok":false,"error":"укажите название пресета"}'; return 1; }
+    if [ -z "$slug" ]; then
+        slug=$(_slugify_preset_name "$name")
+    else
+        slug=$(printf '%s' "$slug" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9_]/_/g; s/__*/_/g; s/^_//; s/_$//' | cut -c1-24)
+    fi
+    [ -n "$slug" ] || slug="p_$(date +%s | tail -c 6)"
+    local base_slug="$slug" idx=2 id="custom_$slug"
+    while uci -q get "zapret2wizard.$id" >/dev/null 2>&1; do
+        slug="${base_slug}_${idx}"
+        slug=$(printf '%s' "$slug" | cut -c1-24 | sed 's/_$//')
+        id="custom_$slug"
+        idx=$((idx + 1))
+    done
+
+    local ipset_dir="/etc/zapret2wizard/ipset"
+    mkdir -p "$ipset_dir" 2>/dev/null || true
+    local file="$ipset_dir/zapret_hosts_custom_${slug}.txt"
+    : > "$file" 2>/dev/null || { echo '{"ok":false,"error":"не удалось создать файл списка"}'; return 1; }
+    if [ -n "$domains" ]; then
+        _add_custom_domains_list "$file" "$domains"
+    fi
+    chmod 644 "$file" 2>/dev/null || true
+
+    if [ -n "$probe_domain" ]; then
+        probe_domain=$(_custom_domain_norm "$probe_domain")
+        _hl_valid "$probe_domain" || probe_domain=""
+    fi
+
+    uci set "zapret2wizard.$id=custom_preset"
+    uci set "zapret2wizard.$id.name=$name"
+    uci set "zapret2wizard.$id.icon=${icon:-🌐}"
+    [ -n "$probe_domain" ] && uci set "zapret2wizard.$id.probe_domain=$probe_domain"
+    uci set "zapret2wizard.list_hosts_${id}=list"
+    uci set "zapret2wizard.list_hosts_${id}.path=$file"
+    uci commit zapret2wizard 2>/dev/null || true
+
+    local cnt=0
+    cnt=$(_hl_count "$file" 2>/dev/null) || cnt=0
+    lua - "$id" "$slug" "$name" "${icon:-🌐}" "$probe_domain" "$file" "${cnt:-0}" << 'LUA' 2>/dev/null
+local j = require("luci.jsonc")
+print(j.stringify({
+    ok = true,
+    preset = {
+        id = arg[1],
+        slug = arg[2],
+        name = arg[3],
+        icon = arg[4],
+        probe_domain = arg[5],
+        file = arg[6],
+        domains_count = tonumber(arg[7]) or 0,
+        custom = true
+    }
+}))
+LUA
+}
+
+cmd_custom_preset_update() {
+    local id="" name="" icon="" probe_domain="" set_probe=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --id|--target) id="$2"; shift 2 ;;
+            --name) name="$2"; shift 2 ;;
+            --icon) icon="$2"; shift 2 ;;
+            --probe-domain) probe_domain="$2"; set_probe=1; shift 2 ;;
+            *) shift ;;
+        esac
+    done
+    if [ "$id" = "builtin" ] || [ "$id" = "general" ] || [ "$id" = "user" ]; then
+        if [ "$set_probe" = "1" ]; then
+            probe_domain=$(_custom_domain_norm "$probe_domain")
+            if [ -n "$probe_domain" ] && _hl_valid "$probe_domain"; then
+                uci set "zapret2wizard.main.builtin_probe_domain=$probe_domain"
+            else
+                uci -q delete "zapret2wizard.main.builtin_probe_domain" || true
+            fi
+            uci commit zapret2wizard 2>/dev/null || true
+        fi
+        printf '{"ok":true,"id":"builtin"}\n'
+        return 0
+    fi
+    local slug
+    slug=$(_custom_preset_slug "$id") || { echo '{"ok":false,"error":"некорректный id пресета"}'; return 1; }
+    uci -q get "zapret2wizard.$id" >/dev/null 2>&1 || { echo '{"ok":false,"error":"пресет не найден"}'; return 1; }
+    if [ -n "$name" ]; then
+        name=$(printf '%s' "$name" | tr '\n\r\t' '   ' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        [ -n "$name" ] && uci set "zapret2wizard.$id.name=$name"
+    fi
+    [ -n "$icon" ] && uci set "zapret2wizard.$id.icon=$icon"
+    if [ "$set_probe" = "1" ]; then
+        probe_domain=$(_custom_domain_norm "$probe_domain")
+        if [ -n "$probe_domain" ] && _hl_valid "$probe_domain"; then
+            uci set "zapret2wizard.$id.probe_domain=$probe_domain"
+        else
+            uci -q delete "zapret2wizard.$id.probe_domain" || true
+        fi
+    fi
+    uci commit zapret2wizard 2>/dev/null || true
+    printf '{"ok":true,"id":"%s"}\n' "$id"
+}
+
+cmd_custom_preset_delete() {
+    local id=""
+    case "${1:-}" in
+        --id|--target) id="${2:-}" ;;
+        *) id="${1:-}" ;;
+    esac
+    local slug
+    slug=$(_custom_preset_slug "$id") || { echo '{"ok":false,"error":"можно удалить только пользовательский пресет custom_*"}'; return 1; }
+    local base_sec="BlockcheckW_Custom_${slug}"
+    local was_enabled=0 pkg s
+    for pkg in zapret2wizard zapret2; do
+        [ -f "/etc/config/$pkg" ] || continue
+        [ "$(uci -q get "$pkg.$base_sec.enabled" 2>/dev/null)" = "1" ] && was_enabled=1
+        uci -q delete "$pkg.$base_sec" || true
+        for s in $(uci -q show "$pkg" 2>/dev/null | sed -n "s/^$pkg\.\(${base_sec}_[0-9]*\)=strategy$/\1/p"); do
+            [ "$(uci -q get "$pkg.$s.enabled" 2>/dev/null)" = "1" ] && was_enabled=1
+            uci -q delete "$pkg.$s" || true
+        done
+        uci -q delete "$pkg.list_hosts_${id}" || true
+        uci -q delete "$pkg.$id" || true
+        uci -q commit "$pkg" 2>/dev/null || true
+    done
+    rm -f "/etc/zapret2wizard/ipset/zapret_hosts_custom_${slug}.txt" "/tmp/bcw_canary_fails.${id}" "/tmp/bcw_heal_cd.${id}" 2>/dev/null || true
+    if [ "$was_enabled" = "1" ] && _svc_running; then
+        restart_dpi_service
+    fi
+    printf '{"ok":true,"deleted":"%s"}\n' "$id"
+}
+
+# ============================================================
+#  Мониторинг доступности и Автопилот (3 уровня самовосстановления):
+#  Уровень 1 (1-3 с): circular/poly_rotor внутри nfqws2.
+#  Уровень 2 (60 с): фоновый canary опрашивает все включённые пресеты,
+#    обновляет /tmp/bcw_live_health.json + /tmp/bcw_notifications.json
+#    и запускает авторемонт после 2 сбоев подряд (с cooldown 30 мин).
+#  Уровень 3 (0 с): ручная кнопка «🚑 Починить сейчас» -> repair_now.
 # ============================================================
 CANARY_PIDF="/tmp/bcw_canary.pid"
 CANARY_STATUS="/tmp/bcw_canary.status"
 CANARY_LOG="/tmp/bcw_canary.log"
+
+bcw_notify_push() {
+    local level="${1:-info}" target="${2:-system}" title="${3:-Событие}" detail="${4:-}"
+    local nf="${NOTIF_FILE:-/tmp/bcw_notifications.json}"
+    lua - "$nf" "$level" "$target" "$title" "$detail" << 'LUA' 2>/dev/null || true
+local json = require("luci.jsonc")
+local path, level, target, title, detail = arg[1], arg[2], arg[3], arg[4], arg[5] or ""
+local items = {}
+local f = io.open(path, "r")
+if f then
+    local ok, d = pcall(json.parse, f:read("*a"))
+    f:close()
+    if ok and type(d) == "table" then
+        items = type(d.items) == "table" and d.items or d
+    end
+end
+if type(items) ~= "table" then items = {} end
+local ts = os.time()
+local id = tostring(ts) .. "_" .. tostring(math.random(1000, 9999))
+table.insert(items, 1, {
+    id = id,
+    ts = ts,
+    level = level,
+    target = target,
+    title = title,
+    detail = detail,
+    read = false
+})
+while #items > 40 do table.remove(items) end
+local tmp = path .. ".tmp"
+local out = io.open(tmp, "w")
+if out then
+    out:write(json.stringify({ items = items }))
+    out:close()
+    os.rename(tmp, path)
+end
+LUA
+}
+
+cmd_notifications_get() {
+    local nf="${NOTIF_FILE:-/tmp/bcw_notifications.json}"
+    if [ -s "$nf" ]; then
+        lua - "$nf" << 'LUA' 2>/dev/null
+local json = require("luci.jsonc")
+local f = io.open(arg[1], "r")
+local d = f and json.parse(f:read("*a")) or {}
+if f then f:close() end
+local items = type(d.items) == "table" and d.items or (type(d) == "table" and d or {})
+local unread = 0
+for _, it in ipairs(items) do
+    if type(it) == "table" and it.read ~= true then unread = unread + 1 end
+end
+print(json.stringify({ ok = true, unread = unread, items = items }))
+LUA
+    else
+        echo '{"ok":true,"unread":0,"items":[]}'
+    fi
+}
+
+cmd_notifications_read() {
+    local nf="${NOTIF_FILE:-/tmp/bcw_notifications.json}"
+    [ -s "$nf" ] || { echo '{"ok":true,"unread":0}'; return 0; }
+    lua - "$nf" << 'LUA' 2>/dev/null
+local json = require("luci.jsonc")
+local path = arg[1]
+local f = io.open(path, "r")
+local d = f and json.parse(f:read("*a")) or {}
+if f then f:close() end
+local items = type(d.items) == "table" and d.items or {}
+for _, it in ipairs(items) do
+    if type(it) == "table" then it.read = true end
+end
+local tmp = path .. ".tmp"
+local out = io.open(tmp, "w")
+if out then out:write(json.stringify({ items = items })); out:close(); os.rename(tmp, path) end
+print(json.stringify({ ok = true, unread = 0 }))
+LUA
+}
+
+cmd_notifications_clear() {
+    local nf="${NOTIF_FILE:-/tmp/bcw_notifications.json}"
+    printf '{"items":[]}\n' > "$nf" 2>/dev/null || true
+    echo '{"ok":true,"unread":0,"items":[]}'
+}
+
+cmd_live_health() {
+    local lh="${LIVE_HEALTH_FILE:-/tmp/bcw_live_health.json}"
+    local c_en=$(uci -q get zapret2wizard.main.canary 2>/dev/null || echo 1)
+    local c_iv=$(uci -q get zapret2wizard.main.canary_interval 2>/dev/null || echo 60)
+    local alive=0
+    canary_alive && alive=1
+    lua - "$lh" "$alive" "$c_en" "$c_iv" << 'LUA' 2>/dev/null
+local json = require("luci.jsonc")
+local path, alive, cen, civ = arg[1], arg[2] == "1", arg[3] ~= "0", tonumber(arg[4]) or 60
+local data = { updated_at = 0, wan_ok = true, services = {}, ytapi = nil, dead_ggc = {} }
+local f = io.open(path, "r")
+if f then
+    local ok, parsed = pcall(json.parse, f:read("*a"))
+    f:close()
+    if ok and type(parsed) == "table" then data = parsed end
+end
+data.ok = true
+data.canary_alive = alive
+data.canary_enabled = cen
+data.canary_interval = civ
+data.services = data.services or {}
+print(json.stringify(data))
+LUA
+}
+
+cmd_canary_config_set() {
+    local en="" iv=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --enabled) en="$2"; shift 2 ;;
+            --interval) iv="$2"; shift 2 ;;
+            *) shift ;;
+        esac
+    done
+    if [ -n "$en" ]; then
+        case "$en" in 0) en=0 ;; *) en=1 ;; esac
+        uci -q set "zapret2wizard.main.canary=$en"
+    fi
+    if [ -n "$iv" ]; then
+        case "$iv" in *[!0-9]*) iv=60 ;; esac
+        [ "$iv" -lt 30 ] && iv=30
+        [ "$iv" -gt 3600 ] && iv=3600
+        uci -q set "zapret2wizard.main.canary_interval=$iv"
+    fi
+    uci -q commit zapret2wizard 2>/dev/null || true
+    local cur_en=$(uci -q get zapret2wizard.main.canary 2>/dev/null || echo 1)
+    local cur_iv=$(uci -q get zapret2wizard.main.canary_interval 2>/dev/null || echo 60)
+    if [ "$cur_en" = "0" ]; then
+        canary_stop_silent
+    elif [ ! -e /var/run/bcw_service.stopped ] && _svc_running; then
+        cmd_canary_start preset_youtube "$cur_iv" >/dev/null 2>&1 || true
+    fi
+    printf '{"ok":true,"enabled":%s,"interval":%s}\n' "$([ "$cur_en" = "0" ] && echo false || echo true)" "${cur_iv:-60}"
+}
 
 canary_alive() {
     [ -f "$CANARY_PIDF" ] && kill -0 "$(cat "$CANARY_PIDF" 2>/dev/null)" 2>/dev/null
@@ -10300,9 +11009,9 @@ cmd_canary_start() {
 cmd_canary_start_locked() {
     [ ! -e /var/run/bcw_service.stopped ] || return 1
     local target="${1:-preset_youtube}"
-    local interval="${2:-300}"
-    case "$interval" in *[!0-9]*) interval=300 ;; esac
-    [ "$interval" -lt 60 ] && interval=60
+    local interval="${2:-60}"
+    case "$interval" in *[!0-9]*) interval=60 ;; esac
+    [ "$interval" -lt 30 ] && interval=30
     [ "$interval" -gt 3600 ] && interval=3600
     local domain=$(target_domain "$target")
     [ -n "$domain" ] || domain="www.youtube.com"
@@ -10317,7 +11026,7 @@ cmd_canary_start_locked() {
     sleep 1
     if canary_alive; then
         printf '{"ok":true,"started":true,"domain":"%s","interval":%s}\n' "$domain" "$interval"
-        history_add "canary" "$domain" "мониторинг доступности запущен (каждые ${interval} с)" >/dev/null 2>&1 || true
+        history_add "canary" "$domain" "сторож доступности запущен (каждые ${interval} с)" >/dev/null 2>&1 || true
     else
         printf '{"ok":false,"error":"не удалось запустить мониторинг доступности"}\n'
         head -n 3 /tmp/bcw_canary_run.log 2>/dev/null
@@ -10347,8 +11056,10 @@ cmd_canary_status() {
     local okn=$(echo "$oks" | tr -dc '0-9')
     local failn=$(echo "$fails" | tr -dc '0-9')
     local skipn=$(echo "$skips" | tr -dc '0-9')
-    printf '{"alive":%s,"last_result":"%s","last":"%s","domain":"%s","ok":%s,"fail":%s,"skip":%s}\n' \
-        "$(canary_alive && echo 1 || echo 0)" "$last_result" "$last" "$dom" \
+    local c_en=$(uci -q get zapret2wizard.main.canary 2>/dev/null || echo 1)
+    local c_iv=$(uci -q get zapret2wizard.main.canary_interval 2>/dev/null || echo 60)
+    printf '{"alive":%s,"enabled":%s,"interval":%s,"last_result":"%s","last":"%s","domain":"%s","ok":%s,"fail":%s,"skip":%s}\n' \
+        "$(canary_alive && echo 1 || echo 0)" "$([ "$c_en" = "0" ] && echo false || echo true)" "${c_iv:-60}" "$last_result" "$last" "$dom" \
         "${okn:-0}" "${failn:-0}" "${skipn:-0}"
 }
 
@@ -10358,6 +11069,52 @@ cmd_canary_log() {
     else
         echo "Проверок ещё не было."
     fi
+}
+
+_canary_auto_heal() {
+    local tgt="$1"
+    local now=$(date +%s 2>/dev/null || echo 0)
+    local cd_file="/tmp/bcw_heal_cd.${tgt}"
+    local prev=0
+    [ -f "$cd_file" ] && prev=$(cat "$cd_file" 2>/dev/null || echo 0)
+    case "$prev" in *[!0-9]*) prev=0 ;; esac
+    if [ $((now - prev)) -lt 1800 ]; then
+        return 0
+    fi
+    scan_busy && return 0
+    echo "$now" > "$cd_file"
+    history_add "autopilot" "$(metric_target_key "$tgt")" "Автопилот обнаружил 2 сбоя подряд — запущен ремонт" >/dev/null 2>&1 || true
+    bcw_notify_push "warn" "$tgt" "Автопилот: обнаружен сбой ($tgt)" "Две проверки подряд не прошли — запущено автоматическое восстановление." >/dev/null 2>&1 || true
+    case "$tgt" in
+        preset_youtubei|youtubei|ytapi)
+            local _api_out
+            _api_out=$(cmd_fix_ytapi --deep 2>/dev/null | tail -n 1)
+            case "$_api_out" in
+                *'"success":true'*)
+                    bcw_notify_push "ok" "preset_youtube" "Авторемонт API YouTube завершён" "Профиль YTApi автоматически восстановлен." >/dev/null 2>&1 || true
+                    history_add "autopilot" "youtubei" "API YouTube (youtubei) автоматически восстановлен" >/dev/null 2>&1 || true
+                    ;;
+                *)
+                    bcw_notify_push "error" "preset_youtube" "Не удалось автопочинить API YouTube" "Попробуйте ручной подбор или «Починить сейчас» в панели." >/dev/null 2>&1 || true
+                    ;;
+            esac
+            ;;
+        preset_youtube)
+            if dead_clusters_enabled 2>/dev/null; then
+                cmd_dead_clusters_cron_run >/dev/null 2>&1 || true
+            fi
+            (
+                /usr/bin/blockcheckw-helper evolve --target preset_youtube --count 6 --verify 0 --tests 2 --sleep 2 --confirm 0 >>/tmp/bcw_evolve.log 2>&1
+                bcw_notify_push "info" "preset_youtube" "Автопереобучение YouTube завершено" "Результаты записаны в журнал эволюции." >/dev/null 2>&1 || true
+            ) &
+            ;;
+        *)
+            (
+                /usr/bin/blockcheckw-helper evolve --target "$tgt" --count 6 --verify 0 --tests 2 --sleep 2 --confirm 0 >>/tmp/bcw_evolve.log 2>&1
+                bcw_notify_push "info" "$tgt" "Автопереобучение ($tgt) завершено" "Результаты записаны в память геномов." >/dev/null 2>&1 || true
+            ) &
+            ;;
+    esac
 }
 
 cmd_canary_run() {
@@ -10371,28 +11128,153 @@ cmd_canary_run() {
         : > "$CANARY_LOG"
         echo "$(date '+%Y-%m-%d %H:%M:%S') — (старые записи в $CANARY_LOG.old)" >> "$CANARY_LOG"
     fi
-    echo "$(date '+%Y-%m-%d %H:%M:%S') — мониторинг доступности запущен: домен $dom, проверка каждые ${iv} с" >> "$CANARY_LOG"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') — сторож доступности запущен: опрос всех включённых пресетов каждые ${iv} с" >> "$CANARY_LOG"
     local lastres="старт"
+    local lh="${LIVE_HEALTH_FILE:-/tmp/bcw_live_health.json}"
     while true; do
         # Во время подбора/классификации замер ничего не говорит о нашей стратегии
         if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null; then
             echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: идёт подбор" >> "$CANARY_LOG"
             lastres="пропуск"
+        elif [ -f /tmp/bcw_evolve.running ] && kill -0 "$(cat /tmp/bcw_evolve.running 2>/dev/null)" 2>/dev/null; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: идёт эволюция" >> "$CANARY_LOG"
+            lastres="пропуск"
         elif tspu_running; then
             echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: идёт классификация" >> "$CANARY_LOG"
             lastres="пропуск"
-        elif _svc_running; then
-            local r
-            r=$(curl -4 -k -s -o /dev/null --max-time 6 -w "%{http_code}|%{time_total}" "https://$dom/generate_204" 2>/dev/null)
-            local code=$(echo "$r" | cut -d"|" -f1)
-            local tt=$(echo "$r" | cut -d"|" -f2)
-            if [ -n "$code" ] && [ "$code" != "000" ]; then
-                echo "$(date '+%Y-%m-%d %H:%M:%S') — ОК (код=$code, ${tt:-?} с)" >> "$CANARY_LOG"
-                lastres="ОК"
+        elif _svc_running && [ ! -e /var/run/bcw_service.stopped ]; then
+            # 0. Проверка интернета (WAN guard), чтобы при обрыве провайдера не ломать конфиг.
+            local wan_code
+            wan_code=$(curl -4 -k -s -o /dev/null --connect-timeout 2 --max-time 4 -w '%{http_code}' 'https://ya.ru/' 2>/dev/null || echo "000")
+            if [ -z "$wan_code" ] || [ "$wan_code" = "000" ]; then
+                wan_code=$(curl -4 -k -s -o /dev/null --connect-timeout 2 --max-time 4 -w '%{http_code}' 'https://captive.apple.com/hotspot-detect.html' 2>/dev/null || echo "000")
+            fi
+            if [ -z "$wan_code" ] || [ "$wan_code" = "000" ]; then
+                echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: нет доступа к WAN" >> "$CANARY_LOG"
+                lastres="пропуск"
+                printf '{"updated_at":%s,"wan_ok":false,"services":{}}\n' "$(date +%s)" > "$lh.tmp" 2>/dev/null && mv -f "$lh.tmp" "$lh" 2>/dev/null || true
             else
-                echo "$(date '+%Y-%m-%d %H:%M:%S') — СБОЙ (сайт не открылся)" >> "$CANARY_LOG"
-                lastres="СБОЙ"
-                history_add "canary" "$dom" "СБОЙ — стратегия не отвечает" >/dev/null 2>&1 || true
+                local targets_check="preset_youtube preset_discord preset_instagram preset_x preset_twitch builtin"
+                local cp_id
+                for cp_id in $(uci -q show zapret2wizard 2>/dev/null | sed -n 's/^zapret2wizard\.\(custom_[a-z0-9_]*\)=custom_preset$/\1/p'); do
+                    targets_check="$targets_check $cp_id"
+                done
+
+                local pkg=$(_strategy_pkg)
+                local lines_tmp="/tmp/bcw_lh_rows.$$"
+                : > "$lines_tmp"
+                local yt_ok=1 yt_code="000" yt_tt="0"
+                local tgt sec tdom r code tt fcnt cfile state_str heal_tgt=""
+                for tgt in $targets_check; do
+                    sec=$(_strategy_section "$tgt")
+                    [ -n "$sec" ] || continue
+                    [ "$(uci -q get "$pkg.$sec.enabled" 2>/dev/null)" = "1" ] || continue
+                    tdom=$(target_domain "$tgt")
+                    [ -n "$tdom" ] || continue
+                    r=$(curl -4 -k -s -o /dev/null --connect-timeout 3 --max-time 6 -w "%{http_code}|%{time_total}" "https://$tdom/" 2>/dev/null || echo "000|0")
+                    code=$(printf '%s' "$r" | cut -d'|' -f1)
+                    tt=$(printf '%s' "$r" | cut -d'|' -f2)
+                    cfile="/tmp/bcw_canary_fails.${tgt}"
+                    fcnt=$(cat "$cfile" 2>/dev/null || echo 0)
+                    case "$fcnt" in *[!0-9]*) fcnt=0 ;; esac
+                    if [ -n "$code" ] && [ "$code" != "000" ]; then
+                        if [ "$fcnt" -ge 2 ]; then
+                            bcw_notify_push "ok" "$tgt" "Сервис снова работает ($tdom)" "HTTP $code · ${tt:-0} с" >/dev/null 2>&1 || true
+                        fi
+                        fcnt=0
+                        echo 0 > "$cfile" 2>/dev/null || true
+                        state_str="ok"
+                        if [ "$tgt" = "preset_youtube" ]; then
+                            yt_ok=1; yt_code="$code"; yt_tt="$tt"
+                        fi
+                    else
+                        fcnt=$((fcnt + 1))
+                        echo "$fcnt" > "$cfile" 2>/dev/null || true
+                        state_str="fail"
+                        if [ "$fcnt" -ge 2 ] && [ -z "$heal_tgt" ]; then
+                            heal_tgt="$tgt"
+                            state_str="repairing"
+                        fi
+                        if [ "$tgt" = "preset_youtube" ]; then
+                            yt_ok=0; yt_code="000"; yt_tt="${tt:-0}"
+                        fi
+                    fi
+                    printf '%s|%s|%s|%s|%s|%s\n' "$tgt" "$tdom" "${code:-000}" "${tt:-0}" "$fcnt" "$state_str" >> "$lines_tmp"
+                done
+
+                # YouTube API (youtubei) в фоне — не даём приложению отвалиться
+                local api_ok="true" api_code="000" api_tt="0"
+                if [ "$(uci -q get "$pkg.BlockcheckW_YouTube.enabled" 2>/dev/null)" = "1" ]; then
+                    local ar=$(curl -4 -k -s -o /dev/null --connect-timeout 3 --max-time 6 -w "%{http_code}|%{time_total}" "https://youtubei.googleapis.com/" 2>/dev/null || echo "000|0")
+                    api_code=$(printf '%s' "$ar" | cut -d'|' -f1)
+                    api_tt=$(printf '%s' "$ar" | cut -d'|' -f2)
+                    local afail_f="/tmp/bcw_canary_fails.ytapi"
+                    local afcnt=$(cat "$afail_f" 2>/dev/null || echo 0)
+                    case "$afcnt" in *[!0-9]*) afcnt=0 ;; esac
+                    if [ -n "$api_code" ] && [ "$api_code" != "000" ]; then
+                        api_ok="true"
+                        echo 0 > "$afail_f" 2>/dev/null || true
+                    else
+                        api_ok="false"
+                        afcnt=$((afcnt + 1))
+                        echo "$afcnt" > "$afail_f" 2>/dev/null || true
+                        if [ "$afcnt" -ge 2 ] && [ -z "$heal_tgt" ]; then
+                            heal_tgt="preset_youtubei"
+                        fi
+                    fi
+                fi
+
+                local dead_cnt=0 dead_en="false"
+                dead_clusters_enabled 2>/dev/null && dead_en="true"
+                [ -f /etc/zapret2wizard/dead_ggc.txt ] && dead_cnt=$(grep -cvE '^[[:space:]]*(#|$)' /etc/zapret2wizard/dead_ggc.txt 2>/dev/null || echo 0)
+
+                if [ "$yt_ok" = "1" ] && [ "$yt_code" != "000" ]; then
+                    echo "$(date '+%Y-%m-%d %H:%M:%S') — ОК (код=$yt_code, ${yt_tt:-?} с)" >> "$CANARY_LOG"
+                    lastres="ОК"
+                else
+                    echo "$(date '+%Y-%m-%d %H:%M:%S') — СБОЙ (сайт не открылся)" >> "$CANARY_LOG"
+                    lastres="СБОЙ"
+                    history_add "canary" "$dom" "СБОЙ — стратегия не отвечает" >/dev/null 2>&1 || true
+                fi
+
+                lua - "$lines_tmp" "$lh" "$api_ok" "$api_code" "$api_tt" "$dead_en" "${dead_cnt:-0}" << 'LUA' 2>/dev/null || true
+local json = require("luci.jsonc")
+local rows_path, lh_path, api_ok, api_code, api_tt, dead_en, dead_cnt =
+    arg[1], arg[2], arg[3] == "true", arg[4], tonumber(arg[5]) or 0, arg[6] == "true", tonumber(arg[7]) or 0
+local services = {}
+local f = io.open(rows_path, "r")
+if f then
+    for line in f:lines() do
+        local tgt, tdom, code, tt, fails, st = line:match("^([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)$")
+        if tgt then
+            services[tgt] = {
+                ok = (code ~= "000" and code ~= ""),
+                domain = tdom,
+                code = code,
+                time_s = tonumber(tt) or 0,
+                fails = tonumber(fails) or 0,
+                state = st
+            }
+        end
+    end
+    f:close()
+end
+local payload = {
+    updated_at = os.time(),
+    wan_ok = true,
+    services = services,
+    ytapi = { ok = api_ok, code = api_code, time_s = api_tt },
+    dead_ggc = { enabled = dead_en, blocked_count = dead_cnt }
+}
+local tmp = lh_path .. ".tmp"
+local out = io.open(tmp, "w")
+if out then out:write(json.stringify(payload)); out:close(); os.rename(tmp, lh_path) end
+LUA
+                rm -f "$lines_tmp" 2>/dev/null || true
+
+                if [ -n "$heal_tgt" ]; then
+                    _canary_auto_heal "$heal_tgt"
+                fi
             fi
         else
             echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: служба не запущена" >> "$CANARY_LOG"
@@ -10407,6 +11289,71 @@ cmd_canary_run() {
         done
     done
 }
+
+# Уровень 3 (по требованию пользователя): «🚑 Починить сейчас» для выбранного пресета.
+cmd_repair_now() {
+    local target="${1:-preset_youtube}"
+    if scan_busy; then
+        echo '{"ok":false,"error":"Сейчас идёт другой подбор или эволюция — дождитесь завершения"}'
+        return 1
+    fi
+    local actions="" repaired=0 overall_ok=true msg=""
+    if [ "$target" = "preset_youtube" ] || [ "$target" = "youtube" ]; then
+        target="preset_youtube"
+        local web_res=$(cmd_test "preset_youtube" "" 2>/dev/null | tail -n 1)
+        local api_code=$(curl -4 -k -s -o /dev/null --connect-timeout 3 --max-time 6 -w "%{http_code}" "https://youtubei.googleapis.com/" 2>/dev/null || echo "000")
+        if [ -z "$api_code" ] || [ "$api_code" = "000" ]; then
+            actions="${actions:+$actions, }починка API YouTube (YTApi)"
+            cmd_fix_ytapi --deep >/dev/null 2>&1 && repaired=1 || true
+        fi
+        if dead_clusters_enabled 2>/dev/null; then
+            actions="${actions:+$actions, }обновление мёртвых GGC-подсетей"
+            cmd_dead_clusters_cron_run >/dev/null 2>&1 && repaired=1 || true
+        fi
+        if ! printf '%s' "$web_res" | grep -q '"all_ok":true'; then
+            actions="${actions:+$actions, }быстрая эволюция видео-стратегии"
+            cmd_evolve --target preset_youtube --count 6 --verify 0 --tests 2 --sleep 2 --confirm 0 >>/tmp/bcw_evolve.log 2>&1 && repaired=1 || overall_ok=false
+        fi
+        if [ -z "$actions" ]; then
+            msg="YouTube, API (youtubei) и GGC-подсети в порядке — ремонт не потребовался."
+        else
+            msg="Выполнено: $actions."
+        fi
+    else
+        local t_res=$(cmd_test "$target" "" 2>/dev/null | tail -n 1)
+        if printf '%s' "$t_res" | grep -q '"all_ok":true'; then
+            msg="Сервис отвечает нормально — стратегия работает, ремонт не потребовался."
+        else
+            actions="перезапуск службы и быстрая эволюция"
+            restart_dpi_service
+            wait_dpi_ready 15 >/dev/null 2>&1 || true
+            t_res=$(cmd_test "$target" "" 2>/dev/null | tail -n 1)
+            if printf '%s' "$t_res" | grep -q '"all_ok":true'; then
+                msg="После перезапуска сервиса доступ восстановлен."
+                repaired=1
+            else
+                cmd_evolve --target "$target" --count 6 --verify 0 --tests 2 --sleep 2 --confirm 0 >>/tmp/bcw_evolve.log 2>&1 && repaired=1 || overall_ok=false
+                msg="Выполнено: быстрая эволюция стратегии для $target."
+            fi
+        fi
+    fi
+    history_add "repair_now" "$(metric_target_key "$target")" "$msg" >/dev/null 2>&1 || true
+    bcw_notify_push "$([ "$overall_ok" = "true" ] && echo ok || echo warn)" "$target" "Проверка и ремонт: $target" "$msg" >/dev/null 2>&1 || true
+    lua - "$overall_ok" "$target" "$repaired" "$msg" << 'LUA' 2>/dev/null
+local j = require("luci.jsonc")
+print(j.stringify({
+    ok = (arg[1] == "true"),
+    target = arg[2],
+    repaired = (arg[3] == "1"),
+    message = arg[4]
+}))
+LUA
+}
+
+# Тестовый режим: source helper без запуска диспетчера.
+if [ "${BCW_LIB_ONLY:-0}" = "1" ]; then
+    return 0 2>/dev/null || exit 0
+fi
 
 # Ограничиваем /tmp/blockcheckw_run.log: при интенсивном подборе он рос
 # без предела. Ротация только при новом вызове, один старый файл.
@@ -10430,6 +11377,16 @@ case "$1" in
     canary_status) cmd_canary_status ;;
     canary_log) shift; cmd_canary_log "$@" ;;
     canary_run) shift; cmd_canary_run "$@" ;;
+    canary_config_set) shift; cmd_canary_config_set "$@" ;;
+    live_health) cmd_live_health ;;
+    notifications_get) cmd_notifications_get ;;
+    notifications_read) cmd_notifications_read ;;
+    notifications_clear) cmd_notifications_clear ;;
+    repair_now) shift; cmd_repair_now "$@" ;;
+    custom_preset_list) cmd_custom_preset_list ;;
+    custom_preset_create) shift; cmd_custom_preset_create "$@" ;;
+    custom_preset_update) shift; cmd_custom_preset_update "$@" ;;
+    custom_preset_delete) shift; cmd_custom_preset_delete "$@" ;;
     start_bg) shift; cmd_start_bg "$@" ;;
     status) cmd_status ;;
     stop) cmd_stop ;;
@@ -10511,7 +11468,7 @@ optimize_dns) cmd_optimize_dns ;;
     yt_multinode) shift; cmd_yt_multinode "$@" ;;
     autosetup) shift; cmd_autosetup "$@" ;;
     evolve) shift; cmd_evolve "$@" ;;
-    evolve_status) cmd_evolve_status ;;
+    evolve_status) shift; cmd_evolve_status "$@" ;;
     evolve_start) shift; cmd_evolve_start "$@" ;;
     evolve_stop) cmd_evolve_stop ;;
     evolve_suggestion) cmd_evolve_suggestion ;;

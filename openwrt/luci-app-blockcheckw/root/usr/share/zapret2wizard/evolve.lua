@@ -422,6 +422,31 @@ local function sibling_providers(db, provider)
     return out
 end
 
+local function merge_targets_map(dst, src)
+    if type(src) ~= "table" then return end
+    dst.targets = type(dst.targets) == "table" and dst.targets or {}
+    for tkey, tv in pairs(src) do
+        if type(tv) == "table" then
+            local cur = dst.targets[tkey]
+            if not cur then
+                dst.targets[tkey] = {
+                    ok = tv.ok or 0,
+                    fail = tv.fail or 0,
+                    best = tv.best or 0,
+                    stability = tv.stability or 0,
+                    last = tv.last or 0,
+                }
+            else
+                cur.ok = math.max(cur.ok or 0, tv.ok or 0)
+                cur.fail = math.min(cur.fail or 0, tv.fail or 0)
+                cur.best = math.max(cur.best or 0, tv.best or 0)
+                cur.stability = math.max(cur.stability or 0, tv.stability or 0)
+                cur.last = math.max(cur.last or 0, tv.last or 0)
+            end
+        end
+    end
+end
+
 local function merged_genomes(db, provider)
     local prov = db.providers[provider] or { genomes = {} }
     db.providers[provider] = prov
@@ -441,6 +466,10 @@ local function merged_genomes(db, provider)
                         mine.fail = math.min(mine.fail or 0, g.fail or 0)
                         mine.stability = math.max(mine.stability or 0, g.stability or 0)
                         mine.best = math.max(mine.best or 0, g.best or 0)
+                        if (not mine.target or mine.target == "") and g.target and g.target ~= "" then
+                            mine.target = g.target
+                        end
+                        merge_targets_map(mine, g.targets)
                     end
                 end
             end
@@ -467,6 +496,10 @@ local function adopt_merged(db, provider)
             mine.fail = math.min(mine.fail or 0, g.fail or 0)
             mine.stability = math.max(mine.stability or 0, g.stability or 0)
             mine.best = math.max(mine.best or 0, g.best or 0)
+            if (not mine.target or mine.target == "") and g.target and g.target ~= "" then
+                mine.target = g.target
+            end
+            merge_targets_map(mine, g.targets)
         end
     end
     return added
@@ -558,6 +591,8 @@ local function mode_update()
     local candidates_path = arg[4]
     local scan_path = arg[5]
     local verified_path = arg[6]
+    local target_name = arg[7] or ""
+    if target_name == "nil" then target_name = "" end
 
     genomes_lock(genomes_path)
     local db = read_json(genomes_path) or { providers = {} }
@@ -611,6 +646,10 @@ local function mode_update()
             end
             g.last = now_ts()
             g.scan_ok = scan_ok[args] and true or false
+            if target_name ~= "" then
+                g.target = target_name
+                g.targets = type(g.targets) == "table" and g.targets or {}
+            end
             local v = verified_map[c.id]
             if v then
                 local pre_total = (g.ok or 0) + (g.fail or 0)
@@ -629,6 +668,19 @@ local function mode_update()
                     learned = learned + 1
                 else
                     g.fail = (g.fail or 0) + 1
+                end
+                if target_name ~= "" then
+                    local tg = g.targets[target_name] or { ok = 0, fail = 0, best = 0, stability = 0, last = 0 }
+                    tg.last = g.last
+                    if v.ok then
+                        tg.ok = (tg.ok or 0) + 1
+                        if (v.bytes or 0) > (tg.best or 0) then tg.best = v.bytes end
+                    else
+                        tg.fail = (tg.fail or 0) + 1
+                    end
+                    local tr = (tg.ok or 0) + (tg.fail or 0)
+                    if tr > 0 then tg.stability = math.floor((tg.ok or 0) * 100 / tr) end
+                    g.targets[target_name] = tg
                 end
             elseif not scan_ok[args] then
                 g.fail = (g.fail or 0) + 1
@@ -744,6 +796,7 @@ local function mode_history()
 
     prov.history[#prov.history + 1] = {
         ts = now_ts(),
+        target = (st.target and st.target ~= "") and st.target or nil,
         generated = tonumber(st.generated) or 0,
         crossed = tonumber(st.crossed) or 0,
         exploit = tonumber(st.exploit) or 0,
@@ -773,6 +826,8 @@ end
 local function mode_status()
     local genomes_path = arg[2]
     local provider = arg[3] or "default"
+    local filter_target = arg[4] or ""
+    if filter_target == "all" or filter_target == "nil" then filter_target = "" end
 
     local db = read_json(genomes_path) or { providers = {} }
     local corrupt = READ_CORRUPT
@@ -797,23 +852,54 @@ local function mode_status()
         pf:close()
     end
 
+    local by_target = {}
     local top = {}
     for id, g in pairs(merged) do
         if g.args then
-            local exact_score = genome_score(g)
-            top[#top + 1] = {
-                id = hash(g.args),
-                args = g.args,
-                ok = g.ok or 0,
-                fail = g.fail or 0,
-                runs = g.runs,
-                okruns = g.okruns,
-                best = g.best or 0,
-                stability = effective_stability(g),
-                score = math.floor(exact_score),
-                last = g.last or 0,
-                _score = exact_score,
-            }
+            local tlist = {}
+            local tseen = {}
+            if type(g.target) == "string" and g.target ~= "" then
+                tseen[g.target] = true
+                tlist[#tlist + 1] = g.target
+            end
+            if type(g.targets) == "table" then
+                for tk in pairs(g.targets) do
+                    if type(tk) == "string" and tk ~= "" and not tseen[tk] then
+                        tseen[tk] = true
+                        tlist[#tlist + 1] = tk
+                    end
+                end
+            end
+            if #tlist == 0 then
+                by_target["_untagged"] = (by_target["_untagged"] or 0) + 1
+            else
+                for _, tk in ipairs(tlist) do
+                    by_target[tk] = (by_target[tk] or 0) + 1
+                end
+            end
+            local matches = (filter_target == "")
+            if not matches then
+                if tseen[filter_target] then matches = true
+                elseif filter_target == "_untagged" and #tlist == 0 then matches = true end
+            end
+            if matches then
+                local exact_score = genome_score(g)
+                top[#top + 1] = {
+                    id = hash(g.args),
+                    args = g.args,
+                    target = (type(g.target) == "string" and g.target ~= "") and g.target or nil,
+                    targets = (#tlist > 0) and tlist or nil,
+                    ok = g.ok or 0,
+                    fail = g.fail or 0,
+                    runs = g.runs,
+                    okruns = g.okruns,
+                    best = g.best or 0,
+                    stability = effective_stability(g),
+                    score = math.floor(exact_score),
+                    last = g.last or 0,
+                    _score = exact_score,
+                }
+            end
         end
     end
     -- Ранжируем по единой нижней границе Вильсона и стабильности (ok и fail).
@@ -824,7 +910,7 @@ local function mode_status()
     end)
 
     local top_n = {}
-    for i = 1, math.min(#top, 10) do
+    for i = 1, math.min(#top, 30) do
         top[i]._score = nil
         top[i].runs = nil
         top[i].okruns = nil
@@ -895,6 +981,8 @@ local function mode_status()
         last_run = last_run,
         next_run = next_run,
         nightly_enabled = nightly_enabled and has_cron,
+        schedule = { enabled = nightly_enabled and has_cron, hour = nh, minute = nm },
+        by_target = by_target,
         total_genomes = #top,
         corrupt = corrupt or nil,
         history = hist_n,

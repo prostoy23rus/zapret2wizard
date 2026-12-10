@@ -3,7 +3,7 @@
 **Простой обход блокировок YouTube, Discord, Twitch, X и Instagram на роутере OpenWrt.**
 Приложение работает на самом роутере, поэтому VPN и программы на телефонах, ноутбуках и телевизорах не нужны.
 
-[![Version](https://img.shields.io/badge/version-0.49.0-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.50.0-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -42,7 +42,7 @@ sh /tmp/zapret2wizard-install.sh
 После установки пресеты по умолчанию выключены и очищены от старых стратегий до первого подбора, провайдер (ASN) определяется автоматически, а автоприменение и защита «Мёртвые кластеры googlevideo» уже включены:
 
 1. Откройте LuCI: **Службы → Zapret2Wizard** (адрес: `http://<ip-роутера>/cgi-bin/luci/admin/services/blockcheckw`).
-2. Вкладка **Сканер**: выберите сервис и нажмите **«Подобрать»** — сканер сам найдёт рабочие варианты, проверит лучшую стратегию реальной загрузкой и автоматически включит её (ручной выбор и отложенное применение также доступны, если отключить тумблер автоприменения).
+2. Вкладка **«🎛 Пульт и Сканер»**: выберите сервис (или создайте свой пресет кнопкой **«＋ Создать пресет»**) и нажмите **«⚡ Запустить поиск»** — сканер сам найдёт рабочие варианты, проверит лучшую стратегию реальной загрузкой и автоматически включит её (ручной выбор и отложенное применение также доступны, если отключить тумблер автоприменения).
 3. Если нужно дообучить или сравнить комбинации под провайдера, откройте **Эволюция** и запустите подбор (при необходимости включите **«Спросить перед применением»**).
 4. Проверьте YouTube и другие сервисы на телефоне или компьютере.
 
@@ -214,14 +214,21 @@ blockcheckw-helper yt_multinode [N]         # сбор и проверка ре�
 blockcheckw-helper autosetup     # подбор YouTube и Discord с нуля
 blockcheckw-helper evolve        # синтез новых комбинаций (--no-apply — без переключения)
 blockcheckw-helper catalog_upload # отправить подтверждённые геномы в общий каталог GitHub
+blockcheckw-helper custom_preset_list # список пользовательских пресетов custom_*
+blockcheckw-helper live_health   # состояние автопилота, YouTube API и GGC-подсетей
+blockcheckw-helper repair_now [пресет] # мгновенная диагностика и ремонт пресета
 blockcheckw-helper evidence --markdown  # отчёт для матрицы провайдеров
 blockcheckw-helper toggle <сервис>      # включить/выключить обход для сервиса
 blockcheckw-helper pkg_update    # обновление подписанным пакетом
 ```
 
-`class` показывает реакцию сети на пробы — это ориентир, а не точное определение оборудования провайдера. Разбор техник: [docs/ANALYSIS-2026-11.md](<./docs/ANALYSIS-2026-11.md>), журнал изменений подсистем (`0.48.10`–`0.49.0`): [docs/CHANGES-2026-12.md](<./docs/CHANGES-2026-12.md>).
+`class` показывает реакцию сети на пробы — это ориентир, а не точное определение оборудования провайдера. Разбор техник: [docs/ANALYSIS-2026-11.md](<./docs/ANALYSIS-2026-11.md>), журнал изменений подсистем (`0.48.10`–`0.50.0`): [docs/CHANGES-2026-12.md](<./docs/CHANGES-2026-12.md>).
 
 ## Что проверено
+
+### Версия 0.50.0
+
+- **Xiaomi Mi Router AX3000T / OpenWrt 25.12.6** (`aarch64_cortex-a53`, `AS25490`): живая проверка обновлённого LuCI-интерфейса в Google Chrome (`0` ошибок консоли, `page-errors` и HTTP `>= 400`) по всем 5 вкладкам («🎛 Пульт и Сканер», «🧬 Эволюция», «📋 Списки доменов», «📜 Журнал», «🩺 Диагностика и Система»), центр уведомлений `🔔`, переключение светлой/тёмной тем (в т.ч. поверх темы `footstrap`), автопилот (`canary_status` `alive: 1`, `live_health`: `YouTube`/`Discord`/`Instagram` HTTP `200`, `ytapi` `HTTP 405`), а также полный цикл создания, чтения и удаления пользовательского пресета `custom_*`.
 
 ### Версия 0.49.0
 

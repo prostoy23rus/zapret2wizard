@@ -69,6 +69,7 @@ function longJobTitle(args) {
 		youtube_audit: 'проверку YouTube',
 		strategy_compare: 'сравнение стратегий',
 		fix_ytapi: 'починку API YouTube',
+		repair_now: 'авторемонт сервиса',
 		install_engine: 'установку движка',
 		genome_apply: 'применение генома',
 		catalog_fetch: 'загрузку каталога',
@@ -807,50 +808,50 @@ return view.extend({
 			'.bcw-wrapper[data-theme="light"], body[data-bcw-theme="light"] {\n' +
 			'  --bcw-font-sans: var(--fs-font-sans, "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);\n' +
 			'  --bcw-font-mono: var(--fs-font-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace);\n' +
-			'  --bcw-bg-card: var(--fs-panel, #ffffff);\n' +
-			'  --bcw-bg-card-sub: var(--fs-panel2, #f6f8fa);\n' +
-			'  --bcw-bg-card-inner: var(--fs-panel2, #f6f8fa);\n' +
-			'  --bcw-border-card: var(--fs-border, #d0d7de);\n' +
-			'  --bcw-border-sub: var(--fs-border, #e1e4e8);\n' +
-			'  --bcw-border-divider: var(--fs-hairline-color, rgba(0, 0, 0, 0.08));\n' +
-			'  --bcw-text-title: var(--fs-text, #1f2328);\n' +
-			'  --bcw-text-main: var(--fs-dim, #33383d);\n' +
-			'  --bcw-text-muted: var(--fs-faint, #656d76);\n' +
-			'  --bcw-accent: var(--fs-accent, #0969da);\n' +
-			'  --bcw-accent-soft: var(--fs-accent-soft, rgba(9, 105, 218, 0.1));\n' +
-			'  --bcw-on-accent: var(--fs-on-accent, #ffffff);\n' +
-			'  --bcw-good: var(--fs-good, #1a7f37);\n' +
-			'  --bcw-good-soft: var(--fs-good-soft, rgba(26, 127, 55, 0.1));\n' +
-			'  --bcw-on-good: var(--fs-on-good, #ffffff);\n' +
-			'  --bcw-warn: var(--fs-warn, #946300);\n' +
-			'  --bcw-warn-soft: var(--fs-warn-soft, rgba(148, 99, 0, 0.1));\n' +
-			'  --bcw-danger: var(--fs-danger, #cf222e);\n' +
-			'  --bcw-danger-soft: var(--fs-danger-soft, rgba(207, 34, 46, 0.1));\n' +
-			'  --bcw-on-danger: var(--fs-on-danger, #ffffff);\n' +
-			'  --bcw-track: var(--fs-track, #eaeef2);\n' +
+			'  --bcw-bg-card: #ffffff;\n' +
+			'  --bcw-bg-card-sub: #f6f8fa;\n' +
+			'  --bcw-bg-card-inner: #f6f8fa;\n' +
+			'  --bcw-border-card: #d0d7de;\n' +
+			'  --bcw-border-sub: #e1e4e8;\n' +
+			'  --bcw-border-divider: rgba(0, 0, 0, 0.08);\n' +
+			'  --bcw-text-title: #1f2328;\n' +
+			'  --bcw-text-main: #33383d;\n' +
+			'  --bcw-text-muted: #57606a;\n' +
+			'  --bcw-accent: #0969da;\n' +
+			'  --bcw-accent-soft: rgba(9, 105, 218, 0.1);\n' +
+			'  --bcw-on-accent: #ffffff;\n' +
+			'  --bcw-good: #1a7f37;\n' +
+			'  --bcw-good-soft: rgba(26, 127, 55, 0.1);\n' +
+			'  --bcw-on-good: #ffffff;\n' +
+			'  --bcw-warn: #946300;\n' +
+			'  --bcw-warn-soft: rgba(148, 99, 0, 0.1);\n' +
+			'  --bcw-danger: #cf222e;\n' +
+			'  --bcw-danger-soft: rgba(207, 34, 46, 0.1);\n' +
+			'  --bcw-on-danger: #ffffff;\n' +
+			'  --bcw-track: #eaeef2;\n' +
 			'  --bcw-radius-lg: var(--fs-radius-lg, 12px);\n' +
 			'  --bcw-radius: var(--fs-radius, 10px);\n' +
 			'  --bcw-radius-sm: var(--fs-radius-sm, 8px);\n' +
 			'  --bcw-radius-pill: 999px;\n' +
-			'  --bcw-btn-bg: var(--fs-panel2, #f6f8fa);\n' +
-			'  --bcw-btn-color: var(--bcw-text-title);\n' +
-			'  --bcw-btn-border: var(--fs-border, #d0d7de);\n' +
+			'  --bcw-btn-bg: #f6f8fa;\n' +
+			'  --bcw-btn-color: #1f2328;\n' +
+			'  --bcw-btn-border: #d0d7de;\n' +
 			'  --bcw-btn-hover-bg: #eaeef2;\n' +
-			'  --bcw-btn-hover-color: var(--bcw-accent);\n' +
+			'  --bcw-btn-hover-color: #0969da;\n' +
 			'  --bcw-tile-bg: #ffffff;\n' +
-			'  --bcw-tile-border: var(--fs-border, #d0d7de);\n' +
-			'  --bcw-tile-color: var(--bcw-text-main);\n' +
+			'  --bcw-tile-border: #d0d7de;\n' +
+			'  --bcw-tile-color: #24292f;\n' +
 			'  --bcw-tile-hover-bg: #f3f6fc;\n' +
-			'  --bcw-tile-active-bg: var(--bcw-accent-soft);\n' +
-			'  --bcw-tile-active-color: var(--bcw-accent);\n' +
+			'  --bcw-tile-active-bg: rgba(9, 105, 218, 0.1);\n' +
+			'  --bcw-tile-active-color: #0969da;\n' +
 			'  --bcw-code-bg: #f6f8fa;\n' +
 			'  --bcw-code-color: #116329;\n' +
-			'  --bcw-code-border: var(--fs-border, #d0d7de);\n' +
+			'  --bcw-code-border: #d0d7de;\n' +
 			'  --bcw-chk-bg: #ffffff;\n' +
 			'  --bcw-chk-border: #8c959f;\n' +
 			'  --bcw-select-bg: #ffffff;\n' +
 			'  --bcw-select-color: #1f2328;\n' +
-			'  --bcw-select-border: var(--fs-border, #d0d7de);\n' +
+			'  --bcw-select-border: #d0d7de;\n' +
 			'  --bcw-hint-bg: rgba(9, 105, 218, 0.06);\n' +
 			'  --bcw-hint-border: rgba(9, 105, 218, 0.22);\n' +
 			'  --bcw-hint-item-bg: #ffffff;\n' +
@@ -966,6 +967,25 @@ return view.extend({
 			'.bcw-wrapper[data-theme="light"] [style*="color: #abb2bf"], .bcw-wrapper[data-theme="light"] [style*="color:#abb2bf"] { color: var(--bcw-text-main) !important; }\n' +
 			'.bcw-wrapper[data-theme="light"] [style*="color: #e5e9f0"], .bcw-wrapper[data-theme="light"] [style*="color:#e5e9f0"] { color: var(--bcw-text-title) !important; }\n' +
 			'.bcw-wrapper[data-theme="light"] [style*="background: #252830"], .bcw-wrapper[data-theme="light"] [style*="background: #282c34"], .bcw-wrapper[data-theme="light"] [style*="background: rgba(255,255,255,0.03)"], .bcw-wrapper[data-theme="light"] [style*="background: rgba(0,0,0,0.25)"], .bcw-wrapper[data-theme="light"] [style*="background: rgba(0, 0, 0, 0.25)"] { background: var(--bcw-bg-card-sub) !important; border-color: var(--bcw-border-sub) !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-services-hub-card, .bcw-wrapper[data-theme="light"] .bcw-tiles-grid { background: #ffffff !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-tile-btn { background: #ffffff !important; color: #1f2328 !important; border-color: #e1e4e8 !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-tile-btn:hover { background: #f3f6fc !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-tile-btn.active { background: #eaf2ff !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-tile-name { color: #1f2328 !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-tile-meta { color: #57606a !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-tile-icon { background: #f6f8fa !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-btn-secondary, .bcw-wrapper[data-theme="light"] .bcw-header-btn, .bcw-wrapper[data-theme="light"] .bcw-btn-sm:not(.cbi-button-negative):not(.cbi-button-action) { background: #f6f8fa !important; color: #1f2328 !important; border-color: #d0d7de !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-btn-secondary:hover, .bcw-wrapper[data-theme="light"] .bcw-header-btn:hover { background: #eaeef2 !important; color: #0969da !important; border-color: #0969da !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-btn-danger-outline { color: #cf222e !important; border-color: rgba(207, 34, 46, 0.35) !important; background: #fff5f5 !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] select, .bcw-wrapper[data-theme="light"] input[type="text"], .bcw-wrapper[data-theme="light"] input[type="url"], .bcw-wrapper[data-theme="light"] input[type="time"], .bcw-wrapper[data-theme="light"] textarea { background-color: #ffffff !important; color: #1f2328 !important; border-color: #d0d7de !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] select option { background: #ffffff !important; color: #1f2328 !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-group-hdr { background: #f6f8fa !important; color: #57606a !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-hl-row { background: transparent !important; color: #1f2328 !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-hl-row.active { background: rgba(9, 105, 218, 0.1) !important; color: #0969da !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-filter-pill { background: #f6f8fa !important; color: #24292f !important; border-color: #d0d7de !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-filter-pill.active { background: #0969da !important; color: #ffffff !important; border-color: #0969da !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-main-tab:not(.active) { background: transparent !important; color: #24292f !important; }\n' +
+			'.bcw-wrapper[data-theme="light"] .bcw-main-tab:not(.active):hover { background: #f3f6fc !important; color: #1f2328 !important; }\n' +
 			'\n' +
 			'/* Modal Theme Support */\n' +
 			'body[data-bcw-theme="light"] #modal_overlay .modal { background: #ffffff !important; color: #24292f !important; border: 1px solid #d0d7de !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15) !important; }\n' +
@@ -1019,11 +1039,47 @@ return view.extend({
 		]);
 		container.appendChild(styleSheet);
 		var tabStyles = E('style');
-		tabStyles.textContent = '.bcw-main-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px; }\n' +
-			'.bcw-main-tab { min-height: 38px; padding: 0 16px; border-radius: 8px; border: 1px solid #383e4a; background: transparent; color: inherit; cursor: pointer; font-size: 13px; font-weight: 600; font-family: inherit; }\n' +
-			'.bcw-main-tab:hover { border-color: #3273dc; }\n' +
-			'.bcw-main-tab.active { background: #3273dc; border-color: #3273dc; color: #fff; }\n' +
-			'@media (max-width: 720px) { .bcw-main-tab { flex: 1 1 calc(33.3% - 6px); padding: 0 6px; font-size: 12px; } }\n';
+		tabStyles.textContent = [
+			'.bcw-main-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 14px;padding:6px;background:var(--bcw-bg-card);border:1px solid var(--bcw-border-card);border-radius:12px;}',
+			'.bcw-main-tab{min-height:36px;padding:0 14px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--bcw-text-main);cursor:pointer;font-size:13px;font-weight:600;font-family:inherit;display:inline-flex;align-items:center;gap:6px;transition:all .15s ease;}',
+			'.bcw-main-tab:hover{background:var(--bcw-bg-card-sub);color:var(--bcw-text-title);}',
+			'.bcw-main-tab.active{background:var(--bcw-accent);border-color:var(--bcw-accent);color:var(--bcw-on-accent);box-shadow:0 2px 10px rgba(86,157,245,.28);}',
+			'.bcw-wrapper[data-theme="light"] .bcw-main-tab.active{color:#fff;}',
+			'@media(max-width:720px){.bcw-main-tab{flex:1 1 calc(50% - 6px);justify-content:center;padding:0 8px;font-size:12px;}}',
+			'.bcw-autopilot-pill{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--bcw-border-sub);background:var(--bcw-bg-card-sub);color:var(--bcw-text-main);cursor:pointer;transition:all .15s ease;}',
+			'.bcw-autopilot-pill.ok{background:var(--bcw-good-soft);color:var(--bcw-good);border-color:color-mix(in srgb,var(--bcw-good) 35%,transparent);}',
+			'.bcw-autopilot-pill.warn{background:var(--bcw-warn-soft);color:var(--bcw-warn);border-color:color-mix(in srgb,var(--bcw-warn) 40%,transparent);}',
+			'.bcw-autopilot-pill.err{background:var(--bcw-danger-soft);color:var(--bcw-danger);border-color:color-mix(in srgb,var(--bcw-danger) 40%,transparent);}',
+			'.bcw-notif-wrap{position:relative;display:inline-flex;}',
+			'.bcw-notif-btn{position:relative;min-width:34px;padding:0 10px;}',
+			'.bcw-notif-badge{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#e5605c;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.35);}',
+			'.bcw-notif-popover{position:absolute;right:0;top:40px;width:360px;max-width:92vw;max-height:420px;display:flex;flex-direction:column;background:var(--bcw-bg-card);border:1px solid var(--bcw-border-card);border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.45);z-index:9500;overflow:hidden;}',
+			'.bcw-notif-hdr{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--bcw-border-divider);font-weight:700;font-size:13px;color:var(--bcw-text-title);}',
+			'.bcw-notif-list{overflow-y:auto;max-height:340px;padding:6px;}',
+			'.bcw-notif-item{display:flex;gap:10px;padding:9px 10px;border-radius:8px;border-bottom:1px solid var(--bcw-border-divider);font-size:12px;line-height:1.4;}',
+			'.bcw-notif-item:last-child{border-bottom:0;}',
+			'.bcw-notif-item.unread{background:var(--bcw-accent-soft);}',
+			'.bcw-group-hdr{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--bcw-text-muted);background:var(--bcw-bg-card-sub);border-bottom:1px solid var(--bcw-border-divider);}',
+			'.bcw-live-chip{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;white-space:nowrap;border:1px solid var(--bcw-border-divider);color:var(--bcw-text-muted);}',
+			'.bcw-live-chip.ok{background:rgba(53,192,122,.12);color:#35c07a;border-color:rgba(53,192,122,.35);}',
+			'.bcw-live-chip.warn{background:rgba(240,177,63,.12);color:#f0b13f;border-color:rgba(240,177,63,.35);}',
+			'.bcw-live-chip.err{background:rgba(229,96,92,.12);color:#e5605c;border-color:rgba(229,96,92,.35);}',
+			'.bcw-console-grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start;}',
+			'@media(max-width:980px){.bcw-console-grid{grid-template-columns:1fr;}}',
+			'.bcw-ws-box{background:var(--bcw-bg-card);border:1px solid var(--bcw-border-card);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;}',
+			'.bcw-yt-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;background:rgba(0,209,178,.08);border:1px solid rgba(0,209,178,.28);font-size:12px;}',
+			'.bcw-pill-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px;}',
+			'.bcw-filter-pill{padding:5px 11px;border-radius:999px;border:1px solid var(--bcw-border-sub);background:var(--bcw-bg-card-sub);color:var(--bcw-text-main);font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;}',
+			'.bcw-filter-pill:hover{border-color:var(--bcw-accent);color:var(--bcw-text-title);}',
+			'.bcw-filter-pill.active{background:var(--bcw-accent);border-color:var(--bcw-accent);color:var(--bcw-on-accent);}',
+			'.bcw-wrapper[data-theme="light"] .bcw-filter-pill.active{color:#fff;}',
+			'.bcw-hl-layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:16px;align-items:start;}',
+			'@media(max-width:860px){.bcw-hl-layout{grid-template-columns:1fr;}}',
+			'.bcw-hl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:1px solid var(--bcw-border-divider);cursor:pointer;font-size:12.5px;}',
+			'.bcw-hl-row:hover{background:var(--bcw-bg-card-sub);}',
+			'.bcw-hl-row.active{background:var(--bcw-accent-soft);box-shadow:inset 3px 0 0 var(--bcw-accent);font-weight:600;}',
+			'.bcw-diag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;}'
+		].join('\n');
 		container.appendChild(tabStyles);
 
 
@@ -1235,31 +1291,133 @@ return view.extend({
 			'Списки доменов'
 		]);
 
+		// Центр уведомлений и живой статус автопилота
+		var liveHealthData = { canary_enabled: (zapretInfo.canary_enabled !== false), canary_interval: zapretInfo.canary_interval || 60, services: {} };
+		var notifState = { unread: 0, items: [], open: false };
+
+		var autopilotPillEl = E('span', {
+			id: 'bcw-autopilot-pill',
+			class: 'bcw-autopilot-pill ' + (isServiceRunning ? 'ok' : 'err'),
+			title: 'Фоновый сторож доступности (проверка каждые 60 с)',
+			click: function() { switchMainTab('diagnostics'); }
+		}, [
+			E('span', { class: 'bcw-status-dot' }),
+			E('span', {}, isServiceRunning ? 'Автопилот активен' : 'Служба остановлена')
+		]);
+
+		var notifBadgeEl = E('span', { class: 'bcw-notif-badge', style: 'display:none;' }, '0');
+		var notifListEl = E('div', { class: 'bcw-notif-list' }, [
+			E('div', { style: 'padding:14px;font-size:12px;color:var(--bcw-text-muted);text-align:center;' }, 'Событий пока нет')
+		]);
+		var notifPopoverEl = E('div', { class: 'bcw-notif-popover', style: 'display:none;' }, [
+			E('div', { class: 'bcw-notif-hdr' }, [
+				E('span', {}, '🔔 События автопилота'),
+				E('button', {
+					class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+					style: 'height:24px;padding:0 8px;font-size:11px;',
+					click: function(e) {
+						e.stopPropagation();
+						fs.exec(HELPER_BIN, ['notifications_clear']).then(function() {
+							notifState.items = [];
+							notifState.unread = 0;
+							renderNotificationsPopover();
+						}).catch(function() {});
+					}
+				}, 'Очистить')
+			]),
+			notifListEl
+		]);
+		var btnNotifEl = E('button', {
+			type: 'button',
+			class: 'bcw-header-item bcw-header-btn bcw-notif-btn',
+			title: 'Уведомления и действия автопилота',
+			click: function(e) {
+				e.stopPropagation();
+				notifState.open = !notifState.open;
+				notifPopoverEl.style.display = notifState.open ? 'flex' : 'none';
+				if (notifState.open && notifState.unread > 0) {
+					fs.exec(HELPER_BIN, ['notifications_read']).then(function() {
+						notifState.unread = 0;
+						notifState.items.forEach(function(it) { it.read = true; });
+						renderNotificationsPopover();
+					}).catch(function() {});
+				}
+			}
+		}, [E('span', {}, '🔔'), notifBadgeEl]);
+		var notifWrapEl = E('div', { class: 'bcw-notif-wrap' }, [btnNotifEl, notifPopoverEl]);
+		try {
+			document.addEventListener('click', function(ev) {
+				if (notifState.open && notifWrapEl && !notifWrapEl.contains(ev.target)) {
+					notifState.open = false;
+					notifPopoverEl.style.display = 'none';
+				}
+			});
+		} catch (e) {}
+
+		function renderNotificationsPopover() {
+			if (notifBadgeEl) {
+				notifBadgeEl.textContent = String(notifState.unread || 0);
+				notifBadgeEl.style.display = (notifState.unread > 0) ? 'inline-flex' : 'none';
+			}
+			if (!notifListEl) return;
+			notifListEl.innerHTML = '';
+			if (!notifState.items || !notifState.items.length) {
+				notifListEl.appendChild(E('div', { style: 'padding:16px;font-size:12px;color:var(--bcw-text-muted);text-align:center;' }, 'Пока всё спокойно — новых инцидентов нет.'));
+				return;
+			}
+			notifState.items.forEach(function(it) {
+				var dot = it.level === 'ok' ? '🟢' : (it.level === 'warn' ? '🟡' : (it.level === 'error' ? '🔴' : '🔵'));
+				var dt = new Date((it.ts || 0) * 1000);
+				var tm = ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2);
+				notifListEl.appendChild(E('div', { class: 'bcw-notif-item' + (it.read ? '' : ' unread') }, [
+					E('span', { style: 'font-size:13px;line-height:1.2;' }, dot),
+					E('div', { style: 'min-width:0;flex:1;' }, [
+						E('div', { style: 'font-weight:600;color:var(--bcw-text-title);display:flex;justify-content:space-between;gap:6px;' }, [
+							E('span', {}, it.title || 'Событие'),
+							E('span', { style: 'font-size:11px;color:var(--bcw-text-muted);font-weight:400;' }, tm)
+						]),
+						it.detail ? E('div', { style: 'color:var(--bcw-text-main);margin-top:2px;' }, it.detail) : null
+					].filter(Boolean))
+				]));
+			});
+		}
+
+		function refreshNotifications() {
+			return fs.exec(HELPER_BIN, ['notifications_get']).then(function(res) {
+				var d = parseHelperJson(res);
+				if (d && d.ok) {
+					notifState.unread = d.unread || 0;
+					notifState.items = Array.isArray(d.items) ? d.items : [];
+					renderNotificationsPopover();
+				}
+			}).catch(function() {});
+		}
+
 		var headerRightActions = E('div', {
 			class: 'bcw-header-actions',
 			style: 'display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'
 		}, [
-			zapretBadgeEl,
+			notifWrapEl,
 			themeSelectEl,
-			btnSvcStart,
-			btnSvcStop,
 			btnSvcRestart,
-			btnDiagnostics,
-			btnRollback,
-			btnCheckUpdate,
-			btnFeedback,
-			btnUninstall
+			isServiceRunning ? btnSvcStop : btnSvcStart,
+			btnRollback
 		]);
 
-		var headerCard = E('div', { class: 'bcw-card', style: 'padding: 14px 18px;' }, [
+		var headerCard = E('div', { class: 'bcw-card', style: 'padding: 14px 18px; overflow: visible;' }, [
 			E('div', { style: 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;' }, [
-				E('div', {}, [
-					E('h2', { class: 'bcw-header-title', style: 'margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px;' }, [
-						'Zapret2Wizard'
+				E('div', { style: 'display:flex; flex-wrap:wrap; align-items:center; gap:10px;' }, [
+					E('div', {}, [
+						E('h2', { class: 'bcw-header-title', style: 'margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px;' }, [
+							'⚡ Zapret2Wizard',
+							curVer ? E('span', { class: 'bcw-chip', style: 'font-size:11px;' }, 'v' + curVer.replace(/^v/, '')) : null
+						].filter(Boolean)),
+						E('div', { class: 'bcw-header-sub', style: 'font-size: 12px; opacity: 0.8; margin-top: 2px;' }, [
+							'Автономный обход DPI с самовосстановлением'
+						])
 					]),
-					E('div', { class: 'bcw-header-sub', style: 'font-size: 12.5px; opacity: 0.8; margin-top: 2px;' }, [
-						'Автономный обход DPI для домашней сети'
-					])
+					autopilotPillEl,
+					zapretBadgeEl
 				]),
 				headerRightActions
 			])
@@ -1269,15 +1427,19 @@ return view.extend({
 		mainLayout.appendChild(headerCard);
 		// Статус службы мог измениться после подбора (она останавливается на время скана).
 		// Обновляем бейдж и, если служба поднялась, перечитываем данные страницы.
+		function applyServiceBadgeState(running) {
+			if (!zapretBadgeEl) return;
+			zapretBadgeEl.className = 'bcw-header-item bcw-status-pill ' + (running ? 'online' : 'offline');
+			zapretBadgeEl.textContent = '';
+			zapretBadgeEl.appendChild(E('span', { class: 'bcw-status-dot' }));
+			zapretBadgeEl.appendChild(E('span', {}, running ? 'Zapret2Wizard активен' : 'Zapret2Wizard остановлен'));
+			zapretBadgeEl.title = running ? 'Служба активна и фильтрует трафик' : 'Служба остановлена — нажмите, чтобы запустить';
+		}
 		function refreshServiceBadge(reloadOnStart) {
 		    getZapretInfo().then(function(info) {
 		        var running = (info.zapret2_running === 'running');
 		        var wasOnline = zapretBadgeEl.classList.contains('online');
-		        zapretBadgeEl.className = 'bcw-header-item bcw-status-pill ' + (running ? 'online' : 'offline');
-		        zapretBadgeEl.textContent = '';
-		        zapretBadgeEl.appendChild(E('span', { class: 'bcw-status-dot' }));
-		        zapretBadgeEl.appendChild(E('span', {}, running ? 'Zapret2Wizard активен' : 'Zapret2Wizard остановлен'));
-		        zapretBadgeEl.title = running ? 'Служба активна и фильтрует трафик' : 'Служба остановлена — нажмите, чтобы запустить';
+		        applyServiceBadgeState(running);
 		        // Скан на время останавливает службу, потом поднимает её. Раньше
 		        // здесь был location.reload() — страница мигала и теряла прокрутку
 		        // прямо во время подбора. Обновляемся тихо, без перезагрузки.
@@ -1419,35 +1581,111 @@ return view.extend({
 			return hh + ':' + mm + (kb > 0 ? ' · ' + kb + ' КБ' : '');
 		}
 		var providerStatEl = E('div', { class: 'v', title: (statusData && statusData.isp) ? statusData.isp : '' }, 'не определён');
+		var providerSubEl = E('div', { style: 'font-size:11.5px;color:var(--bcw-text-muted);margin-top:3px;' }, blockTypeHuman(statusData && statusData.block_type));
 		var enabledCountValEl = E('div', { class: 'v' }, '0 из 0');
+		var enabledSubValEl = E('div', { style: 'font-size:11.5px;color:var(--bcw-text-muted);margin-top:3px;' }, 'Сторож: проверка каждые 60 с');
 		var totalDomainsValEl = E('div', { class: 'v' }, '0');
+		var totalDomainsSubEl = E('div', { style: 'font-size:11.5px;color:var(--bcw-text-muted);margin-top:3px;' }, 'в активных списках');
+		var engineStatValEl = E('div', { class: 'v' }, isServiceRunning ? 'nfqws2 активен' : 'nfqws2 остановлен');
+		var scheduleSubValEl = E('div', { style: 'font-size:11.5px;color:var(--bcw-text-muted);margin-top:3px;' }, '🗓 Обучение: загрузка…');
+
 		function refreshStatsCounts() {
-			var enabledCount = 0, totalDomains = 0;
+			var enabledCount = 0, liveOk = 0, totalTargets = 0, totalDomains = 0;
 			var svcAll = (zapretInfo && zapretInfo.services) || {};
-			Object.keys(svcAll).forEach(function(k) { if (svcAll[k] && svcAll[k].enabled) enabledCount++; });
+			var counted = {};
+			var keys = ['preset_youtube', 'preset_discord', 'preset_instagram', 'preset_x', 'preset_twitch', 'builtin'];
+			((zapretInfo && zapretInfo.custom_presets) || []).forEach(function(cp) {
+				if (cp && cp.id) keys.push(cp.id);
+			});
+			keys.forEach(function(k) {
+				if (counted[k]) return;
+				counted[k] = true;
+				totalTargets++;
+				var s = svcAll[k] || svcAll[k.replace(/^preset_/, '')];
+				if (s && s.enabled) {
+					enabledCount++;
+					var lh = liveHealthData && liveHealthData.services ? liveHealthData.services[k] : null;
+					if (!lh || lh.ok) liveOk++;
+				}
+			});
 			((zapretInfo && zapretInfo.hostlists) || []).forEach(function(h) {
 				if (h && h.key !== 'exclude' && h.domains_count && h.enabled !== false && h.attached !== false) totalDomains += h.domains_count;
 			});
-			enabledCountValEl.textContent = enabledCount + ' из ' + Object.keys(svcAll).length;
+			enabledCountValEl.textContent = enabledCount + ' из ' + totalTargets + (enabledCount > 0 ? (' · живых ' + liveOk) : '');
 			totalDomainsValEl.textContent = String(totalDomains);
+			engineStatValEl.textContent = isServiceRunning ? '✓ nfqws2 активен' : '⏹ Остановлен';
 		}
 		refreshStatsCounts();
+
+		function refreshLiveHealth() {
+			return fs.exec(HELPER_BIN, ['live_health']).then(function(res) {
+				var d = parseHelperJson(res);
+				if (!d) return;
+				liveHealthData = d;
+				var svcs = d.services || {};
+				var total = 0, okN = 0, repairN = 0, failN = 0;
+				Object.keys(svcs).forEach(function(k) {
+					total++;
+					var it = svcs[k] || {};
+					if (it.state === 'repairing') repairN++;
+					else if (it.ok) okN++;
+					else failN++;
+				});
+				if (autopilotPillEl) {
+					var cls = 'bcw-autopilot-pill ';
+					var label = '';
+					if (!isServiceRunning) {
+						cls += 'err'; label = 'Служба остановлена';
+					} else if (!d.canary_enabled) {
+						cls += ''; label = 'Сторож выключен';
+					} else if (d.wan_ok === false) {
+						cls += 'warn'; label = 'Нет доступа к WAN';
+					} else if (repairN > 0) {
+						cls += 'warn'; label = 'Авторемонт сервиса…';
+					} else if (failN > 0) {
+						cls += 'warn'; label = 'Сбой у ' + failN + ' из ' + total;
+					} else if (total > 0) {
+						var ago = d.updated_at ? Math.max(0, Math.floor(Date.now() / 1000) - d.updated_at) : null;
+						cls += 'ok';
+						label = 'Автопилот: ' + okN + '/' + total + ' OK' + (ago !== null && ago < 300 ? (' · ' + ago + ' с назад') : '');
+					} else {
+						cls += 'ok'; label = 'Автопилот активен (60 с)';
+					}
+					autopilotPillEl.className = cls;
+					autopilotPillEl.innerHTML = '';
+					autopilotPillEl.appendChild(E('span', { class: 'bcw-status-dot' }));
+					autopilotPillEl.appendChild(E('span', {}, label));
+				}
+				if (enabledSubValEl) {
+					var iv = d.canary_interval || 60;
+					enabledSubValEl.textContent = d.canary_enabled ? ('Сторож активен · раз в ' + iv + ' с') : 'Фоновый сторож выключен';
+				}
+				refreshStatsCounts();
+				if (typeof renderTargetTiles === 'function') renderTargetTiles();
+				if (typeof updateYtAutoStrip === 'function') updateYtAutoStrip();
+			}).catch(function() {});
+		}
+
 		var statsStrip = E('div', { class: 'bcw-stats' }, [
 			E('div', { class: 'bcw-stat' }, [
-				E('div', { class: 'k' }, 'Провайдер'),
-				providerStatEl
+				E('div', { class: 'k' }, 'Провайдер и DPI'),
+				providerStatEl,
+				providerSubEl
 			]),
 			E('div', { class: 'bcw-stat' }, [
-				E('div', { class: 'k' }, 'Блокировка'),
-				E('div', { class: 'v' }, blockTypeHuman(statusData && statusData.block_type))
-			]),
-			E('div', { class: 'bcw-stat' }, [
-				E('div', { class: 'k' }, 'Сервисов включено'),
-				enabledCountValEl
+				E('div', { class: 'k' }, 'Живых сервисов'),
+				enabledCountValEl,
+				enabledSubValEl
 			]),
 			E('div', { class: 'bcw-stat' }, [
 				E('div', { class: 'k' }, 'Доменов под обходом'),
-				totalDomainsValEl
+				totalDomainsValEl,
+				totalDomainsSubEl
+			]),
+			E('div', { class: 'bcw-stat' }, [
+				E('div', { class: 'k' }, 'Движок и обучение'),
+				engineStatValEl,
+				scheduleSubValEl
 			])
 		]);
 		mainLayout.appendChild(statsStrip);
@@ -1603,39 +1841,74 @@ return view.extend({
 
 		renderRepairBanner();
 
-		// Target Selection Section (Tiles Grid)
-		// tcp16 — служебная техника для проверки DPI-лимита ~16 КБ. В интерфейсе
-		// её нет намеренно: пресет остаётся доступен бэкенду
-		// (blockcheckw-helper start --target tcp16) и внутренним вызовам.
-		var quickChipsList = [
-			{ id: 'builtin', icon: '🌐', name: 'Встроенные хосты' },
-			{ id: 'preset_youtube', icon: '📺', name: 'YouTube' },
-			{ id: 'preset_discord', icon: '💬', name: 'Discord' },
-			{ id: 'preset_instagram', icon: '📸', name: 'Instagram' },
-			{ id: 'preset_youtubei', icon: '🧩', name: 'YouTube API' },
-			{ id: 'preset_x', icon: '𝕏', name: 'X (Twitter)' },
-			{ id: 'preset_twitch', icon: '🎮', name: 'Twitch' },
-			{ id: 'domains', icon: '🎯', name: 'Свои домены' },
-			{ id: 'test_strategy', icon: '🧪', name: 'Тест стратегии' }
+		// Встроенные сервисы, пользовательские пресеты доменов и инструменты
+		var BUILTIN_CHIPS = [
+			{ id: 'preset_youtube', icon: '📺', name: 'YouTube', group: 'builtin' },
+			{ id: 'preset_discord', icon: '💬', name: 'Discord', group: 'builtin' },
+			{ id: 'preset_instagram', icon: '📸', name: 'Instagram', group: 'builtin' },
+			{ id: 'preset_x', icon: '𝕏', name: 'X (Twitter)', group: 'builtin' },
+			{ id: 'preset_twitch', icon: '🎮', name: 'Twitch', group: 'builtin' }
 		];
+		var STARTER_USER_CHIPS = [
+			{ id: 'builtin', icon: '🌐', name: 'Общие сайты', group: 'user', builtinUser: true }
+		];
+		var TOOL_CHIPS = [
+			{ id: 'test_strategy', icon: '🧪', name: 'Тест стратегии', group: 'tool' }
+		];
+		var quickChipsList = [];
+
+		function syncCustomPresetsIntoDefs() {
+			if (PRESET_DEFS['builtin']) {
+				PRESET_DEFS['builtin'].name = 'Общие сайты';
+				PRESET_DEFS['builtin'].label = 'Общие сайты';
+			}
+			Object.keys(PRESET_DEFS).forEach(function(k) {
+				if (k.indexOf('custom_') === 0) delete PRESET_DEFS[k];
+			});
+			quickChipsList = BUILTIN_CHIPS.concat(STARTER_USER_CHIPS);
+			var customList = (zapretInfo && Array.isArray(zapretInfo.custom_presets)) ? zapretInfo.custom_presets : [];
+			customList.forEach(function(cp) {
+				if (!cp || !cp.id) return;
+				var cname = cp.name || cp.id;
+				var cicon = cp.icon || '🌐';
+				PRESET_DEFS[cp.id] = {
+					name: cname,
+					label: cname,
+					icon: cicon,
+					domain: cp.probe_domain || '',
+					domainsText: (cp.domains_count || 0) + ' доменов · отдельный пресет',
+					test_url: cp.probe_domain ? ('https://' + cp.probe_domain) : '',
+					key: cp.id,
+					port: '80,443',
+					custom: true
+				};
+				quickChipsList.push({ id: cp.id, icon: cicon, name: cname, group: 'user', custom: true });
+			});
+			quickChipsList = quickChipsList.concat(TOOL_CHIPS);
+		}
+		syncCustomPresetsIntoDefs();
 
 		var chipButtonsMap = {};
 		var tilesGridEl = E('div', { class: 'bcw-tiles-grid' });
 
-		// Счётчики доменов и статусы для строк сервисов (вариант «Пульт»)
 		var hlCounts = {};
-		((zapretInfo && zapretInfo.hostlists) || []).forEach(function(h) {
-			if (h && h.key) hlCounts[h.key] = h.domains_count;
-		});
+		function refreshHlCountsMap() {
+			hlCounts = {};
+			((zapretInfo && zapretInfo.hostlists) || []).forEach(function(h) {
+				if (h && h.key) hlCounts[h.key] = h.domains_count;
+			});
+		}
+		refreshHlCountsMap();
 		function rowKeyOf(id) {
 			if (id === 'builtin') return 'builtin';
+			if (String(id).indexOf('custom_') === 0) return id;
 			return String(id).replace(/^preset_/, '');
 		}
-		// Ключ списка доменов отличается от ключа сервиса (у builtin это user).
 		function rowHostlistKey(id) {
 			if (id === 'builtin') return 'user';
 			if (id === 'preset_youtubei') return 'ytapi';
 			if (id === 'domains' || id === 'test_strategy') return null;
+			if (String(id).indexOf('custom_') === 0) return id;
 			return String(id).replace(/^preset_/, '');
 		}
 		function openStrategyEditor(targetId, current, name) {
@@ -1698,16 +1971,14 @@ return view.extend({
 			var key = rowKeyOf(ch.id);
 			var svc = (zapretInfo && zapretInfo.services) ? zapretInfo.services[key] : null;
 			if (ch.id === 'domains' || ch.id === 'test_strategy') return null;
-			if (!svc) return { cls: 'mute', text: 'не настроен' };
-			if (!svc.script || !String(svc.script).trim()) return { cls: 'mute', text: 'не настроен' };
+			if (!svc || !svc.script || !String(svc.script).trim()) return { cls: 'mute', text: 'не настроен' };
 			if (svc.enabled) {
-				// «защищён» — только если служба работает И правила применены
-				if (!isServiceRunning) return { cls: 'warn', text: 'настроен · служба выкл.' };
-				var nftMissing = doctorInfo && (doctorInfo.checks || []).some(function(c) {
-					return c && c.name && c.name.indexOf('nft-') === 0 && !c.ok;
-				});
-				if ((statusData && statusData.nft_table === false) || nftMissing) {
-					return { cls: 'warn', text: 'настроен · нет правил' };
+				if (!isServiceRunning) return { cls: 'warn', text: 'служба выкл.' };
+				var lh = (liveHealthData && liveHealthData.services) ? liveHealthData.services[ch.id] : null;
+				if (lh) {
+					if (lh.state === 'repairing') return { cls: 'warn', text: '🔧 чинится' };
+					if (lh.ok) return { cls: 'ok', text: '✓ ' + (lh.code || '200') + ' · ' + (lh.time_s ? lh.time_s.toFixed(1) + 'с' : 'OK') };
+					return { cls: 'err', text: '⚠ сбой' };
 				}
 				return { cls: 'ok', text: 'защищён' };
 			}
@@ -1752,42 +2023,193 @@ return view.extend({
 			}, [E('span', { class: 'bcw-switch-dot' })]);
 		}
 
-		function renderTargetTiles() {
-			tilesGridEl.innerHTML = '';
-		quickChipsList.forEach(function(ch) {
-			var chip = rowChipOf(ch);
-			var children = [
-				E('div', { class: 'bcw-tile-icon' }, ch.icon),
-				E('div', { class: 'bcw-tile-text' }, [
-					E('div', { class: 'bcw-tile-name' }, ch.name),
-					E('div', { class: 'bcw-tile-meta' }, rowMetaOf(ch))
-				])
-			];
-			var right = E('span', { style: 'margin-left:auto; display:inline-flex; align-items:center; gap:6px;' });
-			// Фиксированная ширина бейджа и карандаша: кнопки не гуляют по строке.
-			right.appendChild(chip
-				? E('span', { class: 'bcw-chip ' + chip.cls, style: 'min-width:88px; justify-content:center; text-align:center;' }, chip.text)
-				: E('span', { style: 'min-width:88px;' }));
-			var svcForEdit = (zapretInfo && zapretInfo.services) ? zapretInfo.services[rowKeyOf(ch.id)] : null;
-			right.appendChild(E('span', {
-				style: 'width:24px; text-align:center; cursor:pointer;padding:2px 0;border:1px solid var(--bcw-border-sub);border-radius:6px;font-size:12px;color:var(--bcw-text-muted);',
-				title: 'Изменить стратегию nfqws2',
-				click: function(e) {
-					e.stopPropagation();
-					openStrategyEditor(ch.id, svcForEdit ? svcForEdit.script : '', ch.name);
+		function showCreatePresetModal(onCreated) {
+			var nameInp = E('input', {
+				type: 'text',
+				class: 'cbi-input-text',
+				placeholder: 'Например: Telegram Web, AI-сервисы, Стриминг',
+				style: 'width:100%;height:36px;padding:0 10px;box-sizing:border-box;'
+			});
+			var iconSel = E('select', { class: 'cbi-input-select', style: 'height:36px;' }, [
+				E('option', { value: '✈️' }, '✈️ Telegram / Мессенджеры'),
+				E('option', { value: '🤖' }, '🤖 AI / ChatGPT / Claude'),
+				E('option', { value: '🌐', selected: 'selected' }, '🌐 Сайты и порталы'),
+				E('option', { value: '🎬' }, '🎬 Стриминг / Кино'),
+				E('option', { value: '🎮' }, '🎮 Игры / Лаунчеры'),
+				E('option', { value: '💼' }, '💼 Работа / Инструменты')
+			]);
+			var domainsTa = E('textarea', {
+				rows: 5,
+				spellcheck: 'false',
+				placeholder: 'web.telegram.org\nt.me\ncdn-telegram.org\ncomments.app',
+				style: 'width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;background:#14161a;color:#e5e9f0;border:1px solid #383e4a;border-radius:6px;padding:8px;'
+			});
+			var statusMsg = E('div', { style: 'font-size:12px;color:#e5c07b;margin-top:8px;' }, '');
+			var createBtn = E('button', {
+				class: 'cbi-button cbi-button-action',
+				click: function() {
+					var nm = (nameInp.value || '').trim();
+					if (!nm) { statusMsg.textContent = '⚠ Введите название пресета'; nameInp.focus(); return; }
+					var parsedDom = parseDomainTokens(domainsTa.value || '');
+					if (!parsedDom.domains.length) { statusMsg.textContent = '⚠ Укажите хотя бы один валидный домен (например web.telegram.org)'; domainsTa.focus(); return; }
+					createBtn.disabled = true;
+					statusMsg.textContent = '⏳ Создаю пресет…';
+					fs.exec(HELPER_BIN, [
+						'custom_preset_create',
+						'--name', nm,
+						'--icon', iconSel.value || '🌐',
+						'--domains', parsedDom.domains.join(' ')
+					]).then(function(res) {
+						var out = parseHelperJson(res);
+						if (!out || !out.ok || !out.preset) {
+							createBtn.disabled = false;
+							statusMsg.textContent = '✗ ' + ((out && out.error) || 'не удалось создать пресет');
+							return;
+						}
+						return getZapretInfo().then(function(info) {
+							zapretInfo = info || {};
+							zapretServicesData = zapretInfo.services || {};
+							zapretAllStrategies = zapretInfo.all_strategies || [];
+							refreshHlCountsMap();
+							syncCustomPresetsIntoDefs();
+							renderTargetTiles();
+							refreshStatsCounts();
+							if (typeof refreshEvoTargets === 'function') refreshEvoTargets();
+							if (typeof refreshHostlistsTab === 'function') refreshHostlistsTab();
+							ui.hideModal();
+							selectTarget(out.preset.id);
+							if (onCreated) onCreated(out.preset);
+							ui.addNotification(null, E('p', {}, '✓ Пресет «' + out.preset.name + '» создан (' + parsedDom.domains.length + ' дом.)'), 'info');
+						});
+					}).catch(function(err) {
+						createBtn.disabled = false;
+						statusMsg.textContent = '✗ Ошибка: ' + err;
+					});
 				}
-			}, '✎'));
-			var sw = serviceSwitchFor(ch.id);
-			if (sw) right.appendChild(sw);
-			else right.appendChild(E('span', { style: 'width: 38px; display: inline-block;' }));
-			children.push(right);
-			var btn = E('div', {
-				class: 'bcw-tile-btn' + (currentTarget === ch.id ? ' active' : ''),
-				click: function() { selectTarget(ch.id); }
-			}, children);
-			chipButtonsMap[ch.id] = btn;
-			tilesGridEl.appendChild(btn);
-		});
+			}, '✓ Создать пресет');
+
+			bcwShowModal('＋ Новый пресет доменов', [
+				E('div', { style: 'font-size:12.5px;color:#abb2bf;margin-bottom:10px;line-height:1.45;' },
+					'Пресет получит свой отдельный список доменов и свою собственную стратегию nfqws2 — независимо от других сервисов.'),
+				E('div', { style: 'display:grid;grid-template-columns:1fr 180px;gap:8px;margin-bottom:10px;' }, [
+					E('div', {}, [
+						E('div', { style: 'font-size:11.5px;color:#abb2bf;margin-bottom:4px;' }, 'Название'),
+						nameInp
+					]),
+					E('div', {}, [
+						E('div', { style: 'font-size:11.5px;color:#abb2bf;margin-bottom:4px;' }, 'Значок'),
+						iconSel
+					])
+				]),
+				E('div', { style: 'font-size:11.5px;color:#abb2bf;margin-bottom:4px;' }, 'Домены (по одному в строке или через пробел — https:// очистится сам)'),
+				domainsTa,
+				statusMsg
+			], [
+				createBtn,
+				E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Отмена')
+			]);
+			setTimeout(function() { nameInp.focus(); }, 100);
+		}
+
+		function confirmDeleteCustomPreset(id) {
+			var pDef = PRESET_DEFS[id] || {};
+			if (!id || id.indexOf('custom_') !== 0) return;
+			bcwShowModal('Удалить пресет «' + (pDef.name || id) + '»?', [
+				E('p', { style: 'font-size:13px;color:#abb2bf;line-height:1.5;' },
+					'Будут удалены список доменов и стратегия nfqws2 этого пресета.')
+			], [
+				E('button', {
+					class: 'cbi-button cbi-button-negative',
+					click: function() {
+						ui.hideModal();
+						fs.exec(HELPER_BIN, ['custom_preset_delete', '--id', id]).then(function(res) {
+							var out = parseHelperJson(res);
+							if (!out || !out.ok) {
+								ui.addNotification(null, E('p', {}, '✗ ' + ((out && out.error) || 'не удалось удалить пресет')), 'danger');
+								return;
+							}
+							return getZapretInfo().then(function(info) {
+								zapretInfo = info || {};
+								zapretServicesData = zapretInfo.services || {};
+								zapretAllStrategies = zapretInfo.all_strategies || [];
+								refreshHlCountsMap();
+								syncCustomPresetsIntoDefs();
+								renderTargetTiles();
+								refreshStatsCounts();
+								if (typeof refreshEvoTargets === 'function') refreshEvoTargets();
+								if (typeof refreshHostlistsTab === 'function') refreshHostlistsTab();
+								if (currentTarget === id) selectTarget('preset_youtube');
+								ui.addNotification(null, E('p', {}, '🗑 Пресет удалён'), 'info');
+							});
+						}).catch(function() { ui.addNotification(null, E('p', {}, '✗ Ошибка удаления пресета'), 'danger'); });
+					}
+				}, '🗑 Удалить'),
+				E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Отмена')
+			]);
+		}
+
+		function renderTargetTiles() {
+			if (!tilesGridEl) return;
+			tilesGridEl.innerHTML = '';
+			chipButtonsMap = {};
+
+			function appendChipRow(ch) {
+				var chip = rowChipOf(ch);
+				var liveCls = chip ? (chip.cls === 'ok' ? 'ok' : (chip.cls === 'err' ? 'err' : (chip.cls === 'warn' ? 'warn' : ''))) : '';
+				var children = [
+					E('div', { class: 'bcw-tile-icon' }, ch.icon),
+					E('div', { class: 'bcw-tile-text' }, [
+						E('div', { class: 'bcw-tile-name' }, ch.name),
+						E('div', { class: 'bcw-tile-meta' }, rowMetaOf(ch))
+					])
+				];
+				var right = E('span', { style: 'margin-left:auto; display:inline-flex; align-items:center; gap:6px;' });
+				right.appendChild(chip
+					? E('span', { class: 'bcw-live-chip ' + liveCls, style: 'min-width:74px; text-align:center;' }, chip.text)
+					: E('span', { style: 'min-width:74px;' }));
+				var svcForEdit = (zapretInfo && zapretInfo.services) ? zapretInfo.services[rowKeyOf(ch.id)] : null;
+				if (ch.id !== 'test_strategy') {
+					right.appendChild(E('span', {
+						style: 'width:24px; text-align:center; cursor:pointer;padding:2px 0;border:1px solid var(--bcw-border-sub);border-radius:6px;font-size:12px;color:var(--bcw-text-muted);',
+						title: 'Изменить стратегию nfqws2',
+						click: function(e) {
+							e.stopPropagation();
+							openStrategyEditor(ch.id, svcForEdit ? svcForEdit.script : '', ch.name);
+						}
+					}, '✎'));
+				}
+				var sw = serviceSwitchFor(ch.id);
+				if (sw) right.appendChild(sw);
+				else right.appendChild(E('span', { style: 'width: 36px; display: inline-block;' }));
+				children.push(right);
+				var btn = E('div', {
+					class: 'bcw-tile-btn' + (currentTarget === ch.id ? ' active' : ''),
+					click: function() { selectTarget(ch.id); }
+				}, children);
+				chipButtonsMap[ch.id] = btn;
+				tilesGridEl.appendChild(btn);
+			}
+
+			tilesGridEl.appendChild(E('div', { class: 'bcw-group-hdr' }, [
+				E('span', {}, 'Встроенные сервисы')
+			]));
+			quickChipsList.filter(function(c) { return c.group === 'builtin'; }).forEach(appendChipRow);
+
+			tilesGridEl.appendChild(E('div', { class: 'bcw-group-hdr' }, [
+				E('span', {}, 'Мои пресеты доменов'),
+				E('button', {
+					type: 'button',
+					class: 'bcw-btn-sm cbi-button cbi-button-action',
+					style: 'height:22px;padding:0 8px;font-size:11px;',
+					click: function(e) { e.stopPropagation(); showCreatePresetModal(); }
+				}, '＋ Создать пресет')
+			]));
+			quickChipsList.filter(function(c) { return c.group === 'user'; }).forEach(appendChipRow);
+
+			tilesGridEl.appendChild(E('div', { class: 'bcw-group-hdr' }, [
+				E('span', {}, 'Инструменты')
+			]));
+			quickChipsList.filter(function(c) { return c.group === 'tool'; }).forEach(appendChipRow);
 		}
 		renderTargetTiles();
 
@@ -1852,24 +2274,11 @@ return view.extend({
 			});
 		}
 
-		var customDomainRow = E('div', {
-			style: 'display: none; margin-top: 14px; padding: 12px 14px; background: var(--bcw-bg-card-sub); border-radius: 6px; border: 1px solid var(--bcw-border-sub);'
-		}, [
-			E('label', { style: 'font-weight: bold; margin-right: 10px; display: inline-block; margin-bottom: 4px;' }, 'Домены для поиска (через пробел):'),
-			customDomainInput,
-			E('div', { style: 'font-size: 12px; color: var(--bcw-text-muted); margin-top: 8px; line-height: 1.45;' },
-				'Подбор идёт для этих доменов. Чтобы обход действовал постоянно, добавьте их в список «Общие сайты» — иначе запись применится к общему набору доменов.'),
-			E('button', {
-				class: 'bcw-btn-sm cbi-button cbi-button-neutral',
-				style: 'margin-top: 8px;',
-				click: function() { addDomainsToGeneral(); }
-			}, '＋ Добавить в «Общие сайты»')
-		]);
-
+		var customDomainRow = E('div', { style: 'display:none;' });
 		var testUrlInput = E('input', {
 			type: 'text',
 			class: 'cbi-input-text',
-			style: 'width: 100%; max-width: 420px; height: 38px; font-size: 13px; font-family: monospace; padding: 0 12px; box-sizing: border-box;',
+			style: 'width: 100%; max-width: 420px; height: 36px; font-size: 13px; font-family: monospace; padding: 0 12px; box-sizing: border-box;',
 			value: 'https://googlevideo.com',
 			placeholder: 'https://googlevideo.com или любой URL'
 		});
@@ -1894,18 +2303,7 @@ return view.extend({
 				var found = zapretAllStrategies.find(function(s) { return s.section === chosen; });
 				if (found) {
 					testUrlInput.value = guessUrlForStrategy(found.section);
-					activeCodeEl.textContent = found.script || '# Скрипт стратегии пуст';
-					activeMetaBadgesEl.innerHTML = '';
-					activeMetaBadgesEl.appendChild(E('span', { class: 'badge', style: 'background: var(--bcw-btn-bg); color: var(--bcw-btn-color); border: 1px solid var(--bcw-btn-border); font-size: 11px;' }, 'Раздел: zapret2.' + found.section));
-					activeMetaBadgesEl.appendChild(E('span', { class: 'badge', style: 'background: var(--bcw-btn-bg); color: var(--bcw-btn-color); border: 1px solid var(--bcw-btn-border); font-size: 11px;' }, 'Порт: ' + found.port));
-					activeMetaBadgesEl.appendChild(found.enabled ?
-						E('span', { class: 'badge cbi-color-green', style: 'font-size: 11px;' }, '✓ Включена в Zapret2') :
-						E('span', { class: 'badge cbi-color-red', style: 'font-size: 11px;' }, '✗ Отключена в Zapret2')
-					);
-					activeMetaBadgesEl.appendChild(found.is_circular ?
-						E('span', { class: 'badge cbi-color-blue', style: 'font-size: 11px;' }, '🔄 Circular-связка') :
-						E('span', { class: 'badge', style: 'background: var(--bcw-btn-bg); color: var(--bcw-btn-color); border: 1px solid var(--bcw-btn-border); font-size: 11px;' }, '⚡ Одиночная')
-					);
+					if (typeof wsStratPreviewEl !== 'undefined' && wsStratPreviewEl) wsStratPreviewEl.textContent = found.script || '# Скрипт стратегии пуст';
 					updateSummaryBox();
 				}
 			}
@@ -1917,17 +2315,35 @@ return view.extend({
 			testStrategySelectEl.appendChild(E('option', { value: st.section }, st.section + (st.enabled ? ' [Включена]' : ' [Отключена]')));
 		});
 
+		var FAMILY13_TEMPLATES = [
+			{ name: 'temporal_choke', args: '--payload=tls_client_hello --lua-desync=temporal_choke:split_pos=1,midsld:gap_ms=4' },
+			{ name: 'sni_shadow_overlap', args: '--payload=tls_client_hello --lua-desync=sni_shadow_overlap:split_pos=sniext+1:seqovl=4' },
+			{ name: 'data_phase_shield', args: '--payload=tls_client_hello --out-range=-d12 --lua-desync=data_phase_shield:pos=1,midsld:ttl_fake=3' },
+			{ name: 'tls_rec_poison', args: '--payload=tls_client_hello --lua-desync=tls_rec_poison:pos=1,midsld:badsum' },
+			{ name: 'poly_rotor', args: '--payload=tls_client_hello --lua-desync=poly_rotor:fails=2:maxtime=12' }
+		];
+		var family13BarEl = E('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;' },
+			FAMILY13_TEMPLATES.map(function(t) {
+				return E('button', {
+					type: 'button',
+					class: 'bcw-filter-pill',
+					title: t.args,
+					click: function() {
+						openStrategyEditor(testStrategySelectEl.value || 'builtin', t.args, 'Семейство 13: ' + t.name);
+					}
+				}, '⚡ ' + t.name);
+			})
+		);
+
 		var testStrategyHintBox = E('div', {
 			class: 'bcw-test-hint-box'
 		}, [
-			E('strong', { style: 'color: #3273dc;' }, 'ℹ️ Режим «Тест стратегии»: '),
-			E('span', {}, 'В этом режиме вы проверяете доступность сайтов через уже имеющуюся запись Zapret2. Нажмите кнопку '),
-			E('strong', { style: 'color: #00d1b2;' }, '[ 🌐 Проверить доступность ]'),
-			E('span', {}, ' в блоке управления ниже, чтобы отправить проверочный сетевой запрос на выбранный адрес. Кнопка [ ⚡ Запустить поиск ] нужна только если вы хотите с нуля подобрать новую связку.')
+			E('strong', { style: 'color: #61afef;' }, 'ℹ️ Песочница и Семейство 13: '),
+			E('span', {}, 'Выберите сохранённую запись или шаблон lua-desync ниже (zapret-wizard-dpi.lua) и нажмите «🌐 Проверить доступность».')
 		]);
 
 		var testStrategyRow = E('div', {
-			style: 'display: none; margin-top: 14px; padding: 14px 16px; background: var(--bcw-bg-card-sub); border-radius: 6px; border: 1px solid var(--bcw-border-sub);'
+			style: 'display: none; padding: 12px 14px; background: var(--bcw-bg-card-sub); border-radius: 8px; border: 1px solid var(--bcw-border-sub);'
 		}, [
 			E('div', { class: 'bcw-form-row' }, [
 				E('label', { class: 'bcw-form-label' }, 'Стратегия Zapret2:'),
@@ -1937,41 +2353,237 @@ return view.extend({
 				E('label', { class: 'bcw-form-label' }, 'Тестовый адрес / URL:'),
 				testUrlInput
 			]),
+			E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);margin-top:4px;' }, 'Быстрая вставка шаблонов Семейства 13 (custom Lua DPI):'),
+			family13BarEl,
 			testStrategyHintBox
 		]);
 
-		// Summary Banner
-		var summaryTitleEl = E('strong', { style: 'color: #61afef; font-size: 14px;' }, 'YouTube (3 хоста)');
-		var summaryDescEl = E('div', { style: 'font-size: 12px; opacity: 0.8; margin-top: 2px;' }, 'googlevideo.com, i.ytimg.com, youtube.com');
-		var summaryStatusBadgeEl = E('span', { class: 'badge cbi-color-green', style: 'font-size: 12px; padding: 4px 10px;' }, '✓ Настроено в Zapret2');
+		// Summary & Right Workspace Card
+		var summaryTitleEl = E('strong', { style: 'color: var(--bcw-text-title); font-size: 16px;' }, '📺 YouTube');
+		var summaryDescEl = E('div', { style: 'font-size: 12px; color: var(--bcw-text-muted); margin-top: 2px;' }, 'googlevideo.com, i.ytimg.com, youtube.com');
+		var summaryStatusBadgeEl = E('span', { class: 'bcw-live-chip ok' }, '✓ Настроено');
 
-		var targetSummaryBox = E('div', { class: 'bcw-target-summary' }, [
-			E('div', {}, [
-				summaryTitleEl,
-				summaryDescEl
+		var wsStratPreviewEl = E('pre', {
+			class: 'bcw-code-box',
+			style: 'max-height:72px;font-size:11.5px;padding:8px 10px;'
+		}, '—');
+		var activeCodeEl = wsStratPreviewEl;
+		var activeMetaBadgesEl = E('div', { style: 'display:none;' });
+
+		var ytAutoStripEl = E('div', { class: 'bcw-yt-strip', style: 'display:none;' }, [
+			E('strong', { style: 'color:#00d1b2;' }, '⚡ Автозащита YouTube:'),
+			E('span', {}, 'веб + API (youtubei) + GGC + сторож 60 с')
+		]);
+		function updateYtAutoStrip() {
+			if (!ytAutoStripEl) return;
+			if (currentTarget !== 'preset_youtube') {
+				ytAutoStripEl.style.display = 'none';
+				return;
+			}
+			ytAutoStripEl.style.display = 'flex';
+			var lh = liveHealthData || {};
+			var apiOk = !(lh.ytapi && lh.ytapi.ok === false);
+			var ggcCnt = (lh.dead_ggc && typeof lh.dead_ggc.blocked_count === 'number') ? lh.dead_ggc.blocked_count : null;
+			var iv = lh.canary_interval || 60;
+			ytAutoStripEl.innerHTML = '';
+			ytAutoStripEl.appendChild(E('strong', { style: 'color:#00d1b2;' }, '⚡ Автозащита YouTube:'));
+			ytAutoStripEl.appendChild(E('span', { class: 'bcw-live-chip ' + (apiOk ? 'ok' : 'warn') },
+				apiOk ? ('API (youtubei) OK' + (lh.ytapi && lh.ytapi.code ? ' · HTTP ' + lh.ytapi.code : '')) : 'API чинится…'));
+			ytAutoStripEl.appendChild(E('span', { class: 'bcw-live-chip' },
+				'GGC: ' + (ggcCnt !== null ? (ggcCnt + ' подсетей') : 'активно')));
+			ytAutoStripEl.appendChild(E('span', { class: 'bcw-live-chip ok' }, 'сторож ' + iv + ' с'));
+		}
+
+		// Встроенный редактор доменов и выбора пробы для «Общие сайты» и custom_* пресетов
+		var wsDomainsTa = E('textarea', {
+			rows: 5,
+			spellcheck: 'false',
+			placeholder: 'По одному домену в строке, например:\nweb.telegram.org\nt.me\ncdn-telegram.org',
+			style: 'width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;background:var(--bcw-code-bg);color:var(--bcw-text-title);border:1px solid var(--bcw-border-sub);border-radius:8px;padding:8px 10px;'
+		});
+		var wsProbeSel = E('select', { class: 'cbi-input-select', style: 'height:32px;min-width:240px;' }, [
+			E('option', { value: '' }, 'Авто (первый SNI-заблокированный)')
+		]);
+		var wsDomainsStatusEl = E('span', { style: 'font-size:12px;color:var(--bcw-text-muted);' }, '');
+		var wsDomainsRevision = null;
+		var wsDomainsLoadedFor = null;
+
+		function refreshWsProbeOptions(domains, chosenProbe) {
+			var cur = (chosenProbe !== undefined) ? chosenProbe : (wsProbeSel.value || '');
+			wsProbeSel.innerHTML = '';
+			wsProbeSel.appendChild(E('option', { value: '' }, 'Авто (первый SNI-заблокированный)'));
+			(domains || []).forEach(function(d) {
+				if (!d || String(d).charAt(0) === '^') return;
+				wsProbeSel.appendChild(E('option', { value: d }, d));
+			});
+			wsProbeSel.value = cur || '';
+		}
+
+		function loadWorkspaceDomains(targetId) {
+			var hlKey = rowHostlistKey(targetId);
+			if (!hlKey) return;
+			wsDomainsLoadedFor = targetId;
+			wsDomainsRevision = null;
+			wsDomainsStatusEl.textContent = '⏳ Читаю домены…';
+			fs.exec(HELPER_BIN, ['read_hostlist', hlKey]).then(function(res) {
+				if (wsDomainsLoadedFor !== targetId) return;
+				var out = parseHelperJson(res);
+				if (out && out.success) {
+					wsDomainsRevision = typeof out.revision === 'string' ? out.revision : null;
+					var doms = Array.isArray(out.domains) ? out.domains : [];
+					wsDomainsTa.value = doms.join('\n');
+					var pDef = PRESET_DEFS[targetId] || {};
+					var savedProbe = (targetId === 'builtin') ? (zapretInfo.builtin_probe_domain || '') : (pDef.domain || '');
+					refreshWsProbeOptions(doms, savedProbe);
+					wsDomainsStatusEl.textContent = 'Доменов: ' + doms.length;
+				} else {
+					wsDomainsStatusEl.textContent = 'Список пока пуст';
+				}
+			}).catch(function() {
+				if (wsDomainsLoadedFor === targetId) wsDomainsStatusEl.textContent = 'Ошибка чтения списка';
+			});
+		}
+
+		var btnSaveWsDomains = E('button', {
+			type: 'button',
+			class: 'bcw-btn-sm cbi-button cbi-button-action',
+			style: 'height:32px;',
+			click: function() {
+				var targetId = currentTarget;
+				var hlKey = rowHostlistKey(targetId);
+				if (!hlKey) return;
+				var parsed = parseDomainTokens(wsDomainsTa.value || '');
+				var doms = parsed.domains;
+				var self = this;
+				self.disabled = true;
+				wsDomainsStatusEl.textContent = '⏳ Сохраняю домены и применяю…';
+				var args = ['write_hostlist', hlKey];
+				if (wsDomainsRevision) args.push('--revision', wsDomainsRevision);
+				args = args.concat(doms.length ? doms : ['--empty']);
+				var probeVal = wsProbeSel.value || '';
+				fs.exec(HELPER_BIN, args).then(function(res) {
+					var out = parseHelperJson(res);
+					if (!out || out.saved !== true) {
+						throw new Error((out && out.error) || 'не удалось сохранить список');
+					}
+					wsDomainsRevision = out.revision || null;
+					return fs.exec(HELPER_BIN, ['custom_preset_update', '--id', targetId, '--probe-domain', probeVal]);
+				}).then(function() {
+					return getZapretInfo();
+				}).then(function(info) {
+					zapretInfo = info || {};
+					zapretServicesData = zapretInfo.services || {};
+					refreshHlCountsMap();
+					syncCustomPresetsIntoDefs();
+					renderTargetTiles();
+					refreshStatsCounts();
+					updateSummaryBox();
+					refreshWsProbeOptions(doms, probeVal);
+					wsDomainsStatusEl.textContent = '✓ Сохранено: ' + doms.length + ' дом.';
+					ui.addNotification(null, E('p', {}, '✓ Список доменов сохранён и перезапущен'), 'info');
+				}).catch(function(err) {
+					wsDomainsStatusEl.textContent = '✗ ' + (err && err.message ? err.message : 'ошибка');
+					ui.addNotification(null, E('p', {}, '✗ ' + (err && err.message ? err.message : 'ошибка сохранения')), 'danger');
+				}).then(function() {
+					self.disabled = false;
+				});
+			}
+		}, '💾 Сохранить домены');
+
+		var presetDomainsRow = E('div', {
+			style: 'display:none;padding:12px 14px;background:var(--bcw-bg-card-sub);border-radius:8px;border:1px solid var(--bcw-border-sub);'
+		}, [
+			E('div', { style: 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;' }, [
+				E('strong', { style: 'font-size:12.5px;color:var(--bcw-text-title);' }, 'Домены в этом пресете'),
+				wsDomainsStatusEl
 			]),
-			summaryStatusBadgeEl
+			wsDomainsTa,
+			E('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:8px;' }, [
+				E('span', { style: 'font-size:12px;color:var(--bcw-text-muted);' }, 'Домен для пробы:'),
+				wsProbeSel,
+				btnSaveWsDomains
+			])
 		]);
 
-		// Mode Hint Box
-		var modeHintTitleEl = E('span', { class: 'bcw-hint-header' }, '💡 Справка по режиму');
-		var modeHintSummaryEl = E('div', { class: 'bcw-hint-summary' }, '');
-		var modeHintGridEl = E('div', { class: 'bcw-hint-grid' }, []);
+		var btnRepairNow = E('button', {
+			type: 'button',
+			class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+			title: 'Проверить сервис и автоматически восстановить при сбое',
+			click: function() {
+				var self = this;
+				var tgt = currentTarget;
+				if (!tgt || tgt === 'test_strategy') return;
+				self.disabled = true;
+				self.textContent = '⏳ Ремонт…';
+				runLongHelper(['repair_now', tgt], 300).then(function(res) {
+					self.disabled = false;
+					self.textContent = '🚑 Починить сейчас';
+					if (res && res.cancelled) return;
+					var out = parseHelperJson(res) || {};
+					ui.addNotification(null, E('p', {}, (out.ok ? '✓ ' : '⚠ ') + (out.message || 'Проверка завершена')), out.ok ? 'info' : 'warning');
+					refreshLiveHealth();
+					refreshNotifications();
+					getZapretInfo().then(function(info) {
+						if (!info) return;
+						zapretInfo = info;
+						zapretServicesData = info.services || {};
+						refreshHlCountsMap();
+						syncCustomPresetsIntoDefs();
+						updateSummaryBox();
+						renderTargetTiles();
+						refreshStatsCounts();
+					}).catch(function() {});
+				}).catch(function() {
+					self.disabled = false;
+					self.textContent = '🚑 Починить сейчас';
+					ui.addNotification(null, E('p', {}, '✗ Не удалось выполнить авторемонт'), 'danger');
+				});
+			}
+		}, '🚑 Починить сейчас');
 
-		var modeHintBox = E('div', { class: 'bcw-hint-box' }, [
-			E('div', { style: 'display: flex; justify-content: space-between; align-items: center;' }, [
-				modeHintTitleEl
+		var btnWsEditStrat = E('button', {
+			type: 'button',
+			class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+			click: function() {
+				var key = rowKeyOf(currentTarget);
+				var svc = (zapretInfo && zapretInfo.services) ? zapretInfo.services[key] : null;
+				var pDef = PRESET_DEFS[currentTarget] || {};
+				openStrategyEditor(currentTarget, svc ? svc.script : '', pDef.name || currentTarget);
+			}
+		}, '✎ Редактировать');
+
+		var btnWsDeletePreset = E('button', {
+			type: 'button',
+			class: 'bcw-btn-sm cbi-button cbi-button-negative',
+			style: 'display:none;',
+			click: function() { confirmDeleteCustomPreset(currentTarget); }
+		}, '🗑 Удалить пресет');
+
+		var workspaceCard = E('div', { id: 'bcw-workspace-card', class: 'bcw-ws-box' }, [
+			E('div', { style: 'display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;' }, [
+				E('div', {}, [
+					E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
+						summaryTitleEl,
+						summaryStatusBadgeEl
+					]),
+					summaryDescEl
+				]),
+				E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' }, [
+					btnRepairNow,
+					btnWsEditStrat,
+					btnWsDeletePreset
+				])
 			]),
-			modeHintSummaryEl,
-			modeHintGridEl
+			wsStratPreviewEl,
+			ytAutoStripEl,
+			presetDomainsRow,
+			testStrategyRow
 		]);
 
-		var compactSummaryEl = E('div', { id: 'bcw-compact-summary', style: 'font-size: 12px; color: var(--bcw-text-muted); padding: 0 0 10px;' }, 'Загрузка…');
-		var targetSectionCard = E('div', { id: 'bcw-target-section', class: 'bcw-card' }, [
-			compactSummaryEl,
+		var targetSummaryBox = E('div', { class: 'bcw-target-summary', style: 'display:none;' });
+		var targetSectionCard = E('div', { id: 'bcw-target-section', class: 'bcw-card', style: 'padding:0;overflow:hidden;' }, [
 			tilesGridEl,
 			customDomainRow,
-			testStrategyRow,
 			targetSummaryBox
 		]);
 		mainLayout.appendChild(targetSectionCard);
@@ -2445,6 +3057,7 @@ return view.extend({
 		}
 
 		function batchTargetSupported() {
+			if (String(currentTarget).indexOf('custom_') === 0) return true;
 			return ['preset_youtube', 'preset_discord', 'preset_twitch', 'preset_x', 'preset_instagram', 'builtin'].indexOf(currentTarget) !== -1;
 		}
 
@@ -2989,11 +3602,28 @@ return view.extend({
 		// чтобы не переписывать логику их построения.
 		var MAIN_TAB_KEY = 'bcw_main_tab';
 
-		// ── Вкладка «Журнал»: лента событий из helper metrics ──
+		var compactSummaryEl = null;
+		var historyFilterKind = 'all';
+		var historyFilterBar = E('div', { class: 'bcw-pill-row', style: 'margin:0 0 10px;' });
+		function renderHistoryFilterBar() {
+			historyFilterBar.innerHTML = '';
+			[
+				['all', 'Все события'],
+				['autopilot', '🤖 Автопилот и сторож'],
+				['scan', '🔍 Поиск стратегий'],
+				['apply', '⚡ Применения']
+			].forEach(function(pair) {
+				historyFilterBar.appendChild(E('button', {
+					type: 'button',
+					class: 'bcw-filter-pill' + (historyFilterKind === pair[0] ? ' active' : ''),
+					click: function() { historyFilterKind = pair[0]; renderHistoryFilterBar(); rebuildHistory(); }
+				}, pair[1]));
+			});
+		}
 		var historyListEl = E('div', { class: 'bcw-history' });
 		var historyCard = E('div', { class: 'bcw-card' }, [
 			E('div', { class: 'bcw-card-header' }, [
-				E('h3', { class: 'bcw-card-title' }, 'Журнал подбора и проверок'),
+				E('h3', { class: 'bcw-card-title' }, '📜 Лента событий и автопилота'),
 				E('div', { style: 'display:flex; gap:8px; align-items:center;' }, [
 					E('span', { class: 'bcw-chip' }, 'последние 60 событий'),
 					E('button', {
@@ -3010,16 +3640,31 @@ return view.extend({
 					}, '🔄 Обновить')
 				])
 			]),
-			(historyListEl)
+			historyFilterBar,
+			historyListEl
 		]);
+		renderHistoryFilterBar();
 
 		function rebuildHistory() {
 			if (!historyListEl) return;
-			var names = { youtube: 'YouTube', discord: 'Discord', instagram: 'Instagram' };
+			var names = { youtube: 'YouTube', discord: 'Discord', instagram: 'Instagram', x: 'X (Twitter)', twitch: 'Twitch', general: 'Общие сайты', youtubei: 'YouTube API' };
+			if (typeof PRESET_DEFS !== 'undefined') {
+				Object.keys(PRESET_DEFS).forEach(function(k) {
+					if (PRESET_DEFS[k] && PRESET_DEFS[k].name) names[k] = PRESET_DEFS[k].name;
+				});
+			}
 			historyListEl.innerHTML = '';
-			var items = (metricsData.history || []);
+			var rawItems = (metricsData.history || []);
+			var items = rawItems.filter(function(ev) {
+				if (historyFilterKind === 'all') return true;
+				var k = ev.type || '';
+				if (historyFilterKind === 'autopilot') return k === 'autopilot' || k === 'canary' || k === 'repair_now';
+				if (historyFilterKind === 'scan') return k.indexOf('scan') === 0 || k === 'tspu_class' || k === 'test';
+				if (historyFilterKind === 'apply') return k === 'apply' || k === 'toggle';
+				return true;
+			});
 			if (!items.length) {
-				historyListEl.appendChild(E('div', { class: 'bcw-history-empty' }, 'Событий пока нет — запустите подбор или проверку.'));
+				historyListEl.appendChild(E('div', { class: 'bcw-history-empty' }, 'Событий в этой категории пока нет.'));
 				return;
 			}
 			items.forEach(function(ev) {
@@ -3027,8 +3672,8 @@ return view.extend({
 				var hh = ('0' + d.getHours()).slice(-2);
 				var mm = ('0' + d.getMinutes()).slice(-2);
 				var kind = ev.type || 'event';
-				var icon = kind === 'test' ? '✓' : (kind === 'apply' ? '⚡' : (kind === 'scan_done' ? '🏁' : '🔍'));
-				var cls = kind === 'test' ? 'ok' : (kind === 'apply' ? 'info' : (kind === 'scan_done' ? 'ok' : 'info'));
+				var icon = kind === 'test' ? '✓' : (kind === 'apply' ? '⚡' : (kind === 'autopilot' || kind === 'repair_now' ? '🤖' : (kind === 'scan_done' ? '🏁' : (kind === 'canary' ? '🛡️' : '🔍'))));
+				var cls = (kind === 'test' || kind === 'scan_done' || kind === 'repair_now') ? 'ok' : 'info';
 				historyListEl.appendChild(E('div', { class: 'bcw-history-row' }, [
 					E('div', { class: 'bcw-history-time' }, hh + ':' + mm),
 					E('div', { class: 'bcw-history-icon ' + cls }, icon),
@@ -3048,12 +3693,15 @@ return view.extend({
 		var evoSuggestionShown = false;
 		var evoStartBtn = null;
 		var evoStopBtn = null;
+		var evoMemoryFilter = 'all';
+		var refreshEvoTargets = null;
 
 		var mainTabDefs = [
-			{ id: 'scan', label: '🔍 Сканер', nodes: [targetSectionCard, unifiedScanCard] },
-			{ id: 'history', label: '📋 Журнал', nodes: [historyCard] },
+			{ id: 'scan', label: '🎛 Пульт и Сканер', nodes: [targetSectionCard, unifiedScanCard] },
 			{ id: 'evolve', label: '🧬 Эволюция', nodes: [buildEvolutionPanel(), buildMemoryPanel()] },
-			{ id: 'logs', label: '📜 Логи', nodes: [logCard] }
+			{ id: 'hostlists', label: '📋 Списки доменов', nodes: [] },
+			{ id: 'history', label: '📜 Журнал', nodes: [historyCard, logCard] },
+			{ id: 'diagnostics', label: '🩺 Диагностика и Система', nodes: [] }
 		];
 
 		var mainTabBar = E('div', { class: 'bcw-main-tabs' });
@@ -3073,39 +3721,33 @@ return view.extend({
 			mainTabPanels[def.id] = panel;
 		});
 
-		// «Пульт»: панель сканера превращаем в две колонки —
-		// слева цели и их настройки, справа управление подбором.
+		// «Пульт»: две колонки — слева список сервисов и моих пресетов, справа контекст + сканер.
 		var scanPanel = mainTabPanels['scan'];
 		if (scanPanel && scanPanel.children.length >= 2) {
-			var dashRow = E('div', { class: 'bcw-dash-row' });
+			var consoleGrid = E('div', { class: 'bcw-console-grid' });
 			var dashLeft = E('div', {});
-			var dashRight = E('div', { style: 'display:flex;flex-direction:column;gap:16px;' });
+			var dashRight = E('div', { style: 'display:flex;flex-direction:column;gap:14px;min-width:0;' });
 			var cards = Array.prototype.slice.call(scanPanel.children);
 			while (scanPanel.firstChild) scanPanel.removeChild(scanPanel.firstChild);
 			if (cards[0]) dashLeft.appendChild(cards[0]);
-			if (cards[1]) dashRight.appendChild(cards[1]);
-			dashRow.appendChild(dashLeft);
-			dashRow.appendChild(dashRight);
-			scanPanel.appendChild(dashRow);
-			var _auditCard = buildAuditCard();
-			if (_auditCard) _auditCard.style.display = 'none';
-			dashRight.appendChild(_auditCard);
-			var _deadCard = null;
-			try { _deadCard = buildDeadClustersCard(); } catch (e) { _deadCard = null; }
-			if (_deadCard) dashRight.appendChild(_deadCard);
-			// «Что применяется сейчас» и результаты — внутрь того же блока целей,
-			// чтобы это был один раздел, а не отдельная карточка
-			for (var ci = 2; ci < cards.length; ci++) {
-				var extra = cards[ci];
-				if (!extra) continue;
-				extra.classList.remove('bcw-card');
-				extra.style.background = 'transparent';
-				extra.style.border = 'none';
-				extra.style.borderTop = '1px solid var(--bcw-border-divider)';
-				extra.style.borderRadius = '0';
-				extra.style.marginTop = '10px';
-				extra.style.padding = '16px 0 0';
-				(cards[0] || dashLeft).appendChild(extra);
+			if (typeof workspaceCard !== 'undefined' && workspaceCard) {
+				if (workspaceCard.parentNode) workspaceCard.parentNode.removeChild(workspaceCard);
+				dashRight.appendChild(workspaceCard);
+			}
+			if (typeof quickActionsBar !== 'undefined' && quickActionsBar) {
+				if (quickActionsBar.parentNode) quickActionsBar.parentNode.removeChild(quickActionsBar);
+				dashRight.appendChild(quickActionsBar);
+			}
+			if (cards[1]) {
+				cards[1].style.display = 'block';
+				dashRight.appendChild(cards[1]);
+			}
+			consoleGrid.appendChild(dashLeft);
+			consoleGrid.appendChild(dashRight);
+			scanPanel.appendChild(consoleGrid);
+			if (typeof resultsCard !== 'undefined' && resultsCard) {
+				if (resultsCard.parentNode) resultsCard.parentNode.removeChild(resultsCard);
+				scanPanel.appendChild(resultsCard);
 			}
 		}
 
@@ -3292,49 +3934,51 @@ return view.extend({
 		}
 
 		function buildEvolutionPanel() {
-			var root = E('div', { id: 'bcw-evo-root', class: 'bcw-card', style: 'padding: 16px;' });
+			var root = E('div', { id: 'bcw-evo-root', class: 'bcw-card', style: 'padding: 18px;' });
 
 			var summary = E('div', { id: 'bcw-evo-summary', style: 'font-size: 12px; color: #abb2bf; margin-top: 4px;' }, 'Загрузка...');
-			var targetSel = E('select', { id: 'bcw-evo-target', class: 'cbi-input-select', style: 'height: 34px;' }, [
-				E('option', { value: 'preset_youtube' }, 'YouTube'),
-				E('option', { value: 'preset_discord' }, 'Discord'),
-				E('option', { value: 'preset_twitch' }, 'Twitch'),
-				E('option', { value: 'preset_x' }, 'X (Twitter)'),
-				E('option', { value: 'preset_instagram' }, 'Instagram'),
-				E('option', { value: 'preset_youtubei' }, 'YouTube API')
-			]);
+			var schedPill = E('span', { id: 'bcw-evo-sched-pill', class: 'bcw-live-chip', style: 'cursor:pointer;' }, '🗓 Обучение: загрузка…');
+			function evoPresetOptions() {
+				var opts = [
+					['preset_youtube', '📺 YouTube'],
+					['preset_discord', '💬 Discord'],
+					['preset_instagram', '📸 Instagram'],
+					['preset_x', '𝕏 X (Twitter)'],
+					['preset_twitch', '🎮 Twitch'],
+					['preset_youtubei', '🧩 YouTube API'],
+					['builtin', '🌐 Общие сайты']
+				];
+				var cps = (typeof zapretInfo !== 'undefined' && zapretInfo && Array.isArray(zapretInfo.custom_presets)) ? zapretInfo.custom_presets : [];
+				cps.forEach(function(cp) {
+					if (cp && cp.id) opts.push([cp.id, (cp.icon || '🌐') + ' ' + (cp.name || cp.id)]);
+				});
+				return opts;
+			}
+			var targetSel = E('select', { id: 'bcw-evo-target', class: 'cbi-input-select', style: 'height: 34px;' }, []);
+			refreshEvoTargets = function() {
+				var prev = targetSel.value || 'preset_youtube';
+				targetSel.innerHTML = '';
+				evoPresetOptions().forEach(function(o) {
+					targetSel.appendChild(E('option', { value: o[0] }, o[1]));
+				});
+				targetSel.value = prev;
+				if (!targetSel.value) targetSel.value = 'preset_youtube';
+			};
+			refreshEvoTargets();
+			targetSel.addEventListener('change', function() {
+				evoMemoryFilter = targetSel.value || 'all';
+				refreshEvolution();
+			});
 			var startBtn = E('button', { class: 'bcw-btn-launch', style: 'height: 34px;' }, '🧬 Запустить эволюцию');
 			var stopBtn = E('button', { class: 'bcw-btn-sm cbi-button cbi-button-negative', style: 'height: 34px;', disabled: 'disabled' }, '⏹ Отменить эволюцию');
 			evoStartBtn = startBtn;
 			evoStopBtn = stopBtn;
-			var nightBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🕓 Ночное обучение');
+			var nightBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🗓 Обучение');
 			var exportBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬇ Экспорт геномов');
 			var importBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '⬆ Импорт');
 			var catalogBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🌐 Каталог по ASN');
 			var publishBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '📤 Опубликовать в каталог');
-			var ytapiBtn = E('button', { class: 'bcw-btn-secondary', style: 'height: 34px;' }, '🩺 Починить API YouTube');
-			ytapiBtn.addEventListener('click', function() {
-				ytapiBtn.disabled = true;
-				var prev = summary.textContent;
-				summary.textContent = '⏳ Проверяю API YouTube (youtubei)… это может занять до 10 минут';
-				runLongHelper(['fix_ytapi', '--deep'], 600).then(function(res) {
-					if (res.cancelled) { summary.textContent = prev; ytapiBtn.disabled = false; return; }
-					var out = null;
-					try { out = JSON.parse(String((res && res.stdout) || '').trim()); } catch (e) {}
-					if (out && out.success) {
-						ui.addNotification(null, E('p', {}, '✓ API YouTube (youtubei) открывается'), 'info');
-					} else {
-						ui.addNotification(null, E('p', {}, 'API YouTube открыть не удалось: видео может работать, приложение YouTube — нет'), 'warning');
-					}
-					summary.textContent = prev;
-					ytapiBtn.disabled = false;
-					refreshEvolution();
-				}).catch(function() {
-					summary.textContent = prev;
-					ui.addNotification(null, E('p', {}, 'Не удалось вызвать helper для ремонта API'), 'danger');
-					ytapiBtn.disabled = false;
-				});
-			});
+			schedPill.addEventListener('click', function() { nightBtn.click(); });
 
 			catalogBtn.addEventListener('click', function() {
 				catalogBtn.disabled = true;
@@ -3576,17 +4220,16 @@ return view.extend({
 			});
 
 			function showNightSettings() {
-				bcwShowModal('🕓 Ночное обучение', [E('p', { class: 'spinning' }, 'Загружаю расписание…')]);
+				bcwShowModal('🗓 Обучение по расписанию', [E('p', { class: 'spinning' }, 'Загружаю расписание…')]);
 				fs.exec(HELPER_BIN, ['evolve_night_get']).then(function(res) {
 					var d = null; try { d = JSON.parse(String((res && res.stdout) || '')); } catch (e) {}
 					if (!d) d = { hour: 6, minute: 10, targets: 'preset_youtube preset_discord' };
 					var enabledCb = E('input', { type: 'checkbox', checked: (d.enabled !== false) ? 'checked' : null });
-					var timeEl = E('input', { type: 'time', class: 'cbi-input-text', value: (String(d.hour || 6).padStart(2,'0') + ':' + String(d.minute || 10).padStart(2,'0')), style: 'height:36px;width:130px;' });
+					var initH = (d.hour !== undefined && d.hour !== null && d.hour !== '') ? d.hour : 6;
+					var initM = (d.minute !== undefined && d.minute !== null && d.minute !== '') ? d.minute : 10;
+					var timeEl = E('input', { type: 'time', class: 'cbi-input-text', value: (String(initH).padStart(2,'0') + ':' + String(initM).padStart(2,'0')), style: 'height:36px;width:140px;' });
 					var selected = String(d.targets || 'preset_youtube preset_discord').trim().split(/\s+/);
-					var options = [
-						['preset_youtube','YouTube'],['preset_discord','Discord'],['preset_twitch','Twitch'],
-						['preset_x','X (Twitter)'],['preset_instagram','Instagram'],['preset_youtubei','YouTube API']
-					];
+					var options = evoPresetOptions();
 					var boxes = [];
 					var grid = E('div', { style: 'display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:8px 14px;margin:12px 0;' });
 					options.forEach(function(o) {
@@ -3594,12 +4237,12 @@ return view.extend({
 						boxes.push({ el: cb, value: o[0] });
 						grid.appendChild(E('label', { style: 'display:flex;align-items:center;gap:8px;font-size:13px;color:#e5e9f0;cursor:pointer;' }, [cb, ' ' + o[1]]));
 					});
-					var st = E('div', { style: 'font-size:12px;color:#abb2bf;margin-top:8px;' }, 'Ночью по очереди проверяется один из включённых выбранных пресетов. Без выбора — YouTube и Discord.');
+					var st = E('div', { style: 'font-size:12px;color:#abb2bf;margin-top:8px;' }, 'Раз в сутки в выбранное время проверяется один из включённых пресетов из списка.');
 					ui.hideModal();
-					bcwShowModal('🕓 Ночное обучение', [
-						E('label', { style: 'display:flex;align-items:center;gap:8px;font-size:13px;color:#e5e9f0;cursor:pointer;margin-bottom:12px;' }, [enabledCb, ' Включить ночное обучение (cron)']),
-						E('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' }, [E('strong', {}, 'Время:'), timeEl]),
-						E('strong', { style: 'display:block;margin-top:12px;' }, 'Пресеты:'),
+					bcwShowModal('🗓 Обучение по расписанию', [
+						E('label', { style: 'display:flex;align-items:center;gap:8px;font-size:13px;color:#e5e9f0;cursor:pointer;margin-bottom:12px;' }, [enabledCb, ' Включить обучение по расписанию (cron)']),
+						E('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap;' }, [E('strong', {}, 'Время запуска:'), timeEl]),
+						E('strong', { style: 'display:block;margin-top:12px;' }, 'Пресеты в ротации:'),
 						grid, st
 					], [
 						E('button', { class: 'cbi-button cbi-button-action', click: function() {
@@ -3610,7 +4253,7 @@ return view.extend({
 							if (!tgt.length) tgt = ['preset_youtube','preset_discord'];
 							fs.exec(HELPER_BIN, ['evolve_night_set', '--enabled', enabledCb.checked ? '1' : '0', String(hh), String(mm)].concat(tgt)).then(function(r2) {
 								var out = null; try { out = JSON.parse(String((r2 && r2.stdout) || '')); } catch (e) {}
-								if (out && out.success) { ui.hideModal(); ui.addNotification(null, E('p', {}, '✓ Ночное обучение сохранено'), 'info'); refreshEvolution(); }
+								if (out && out.success) { ui.hideModal(); ui.addNotification(null, E('p', {}, '✓ Расписание обучения сохранено (' + String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0') + ')'), 'info'); refreshEvolution(); }
 								else ui.addNotification(null, E('p', {}, '✗ Не удалось сохранить'), 'warning');
 							}).catch(function() { ui.addNotification(null, E('p', {}, '✗ Ошибка сохранения'), 'danger'); });
 						} }, 'Сохранить'),
@@ -3619,7 +4262,8 @@ return view.extend({
 				}).catch(function() { ui.hideModal(); ui.addNotification(null, E('p', {}, 'Не удалось загрузить расписание'), 'danger'); });
 			}
 			nightBtn.addEventListener('click', showNightSettings);
-			var top = E('div', { id: 'bcw-evo-top', style: 'margin-top: 14px;' });
+			var evoFilterBar = E('div', { id: 'bcw-evo-filter-pills', class: 'bcw-pill-row' });
+			var top = E('div', { id: 'bcw-evo-top', style: 'margin-top: 10px;' });
 			var hist = E('div', { id: 'bcw-evo-hist', style: 'margin-top: 14px;' });
 			var logBox = E('pre', {
 				id: 'bcw-evo-log',
@@ -3632,16 +4276,19 @@ return view.extend({
 
 			root.appendChild(E('div', { style: 'display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;' }, [
 				E('div', {}, [
-					E('div', { style: 'font-weight: bold; font-size: 15px; color: var(--bcw-text-title);' }, '🧬 Эволюция стратегий'),
+					E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
+						E('span', { style: 'font-weight: bold; font-size: 15px; color: var(--bcw-text-title);' }, '🧬 Эволюция стратегий'),
+						schedPill
+					]),
 					summary
 				]),
-				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [targetSel, startBtn, stopBtn, nightBtn, catalogBtn, publishBtn, exportBtn, importBtn, ytapiBtn])
+				E('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [targetSel, startBtn, stopBtn, nightBtn, catalogBtn, publishBtn, exportBtn, importBtn])
 			]));
 			root.appendChild(E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);line-height:1.5;margin-top:8px;' },
 				'Перебирает новые комбинации уже проверенных техник и запоминает, что держится у вашего провайдера. ' +
 				'Запускайте после обычного «Запустить поиск»: эволюция подсевает найденные стратегии и добавляет кроссоверы с мутациями. ' +
 				'Подбор останавливает обход на 1–3 минуты, затем служба поднимается сама и применяется лучший стабильный кандидат. ' +
-				'Ночное обучение — по расписанию (по умолчанию 06:10), один прогон в сутки; «Каталог по ASN» подтягивает геномы других пользователей.'));
+				'Обучение по расписанию — по умолчанию 06:10, один прогон в сутки; «Каталог по ASN» подтягивает геномы других пользователей.'));
 			root.appendChild(E('div', { style: 'font-size:11.5px;color:#e5c07b;line-height:1.5;margin-top:6px;' },
 				'⏱ Прогон идёт в фоне: в журнале ниже видны этапы, счётчик «кандидат N/M» и heartbeat каждые ~20 с — ' +
 				'если строки обновляются, процесс жив. Обычно 2–4 мин на кандидата (зависит от числа тестов); если кандидат «висит» дольше 5 мин, ' +
@@ -3744,6 +4391,7 @@ return view.extend({
 					updateAutoUploadHint(evoAutoUpload, evoUploadUrl);
 				}
 			}).catch(function() {});
+			root.appendChild(evoFilterBar);
 			root.appendChild(top);
 			root.appendChild(hist);
 			root.appendChild(logWrap);
@@ -3763,14 +4411,30 @@ return view.extend({
 				style: 'width:100%;height:120px;font-family:monospace;font-size:11px;background:#14161a;color:#abb2bf;border:1px solid #383e4a;border-radius:6px;padding:8px;box-sizing:border-box;resize:vertical;'
 			}, g.args || '');
 
-			var targetSel = E('select', { class: 'cbi-input-select', style: 'height:32px;margin-top:8px;' }, [
-				E('option', { value: 'preset_youtube' }, 'YouTube'),
-				E('option', { value: 'preset_discord' }, 'Discord'),
-				E('option', { value: 'preset_twitch' }, 'Twitch'),
-				E('option', { value: 'preset_x' }, 'X (Twitter)'),
-				E('option', { value: 'preset_instagram' }, 'Instagram'),
-				E('option', { value: 'preset_youtubei' }, 'YouTube API')
-			]);
+			var targetOpts = [
+				['preset_youtube', '📺 YouTube'],
+				['preset_discord', '💬 Discord'],
+				['preset_twitch', '🎮 Twitch'],
+				['preset_x', '𝕏 X (Twitter)'],
+				['preset_instagram', '📸 Instagram'],
+				['preset_youtubei', '🧩 YouTube API'],
+				['builtin', '🌐 Общие сайты']
+			];
+			var cps = (typeof zapretInfo !== 'undefined' && zapretInfo && Array.isArray(zapretInfo.custom_presets)) ? zapretInfo.custom_presets : [];
+			cps.forEach(function(cp) {
+				if (cp && cp.id) targetOpts.push([cp.id, (cp.icon || '🌐') + ' ' + (cp.name || cp.id)]);
+			});
+			var targetSel = E('select', { class: 'cbi-input-select', style: 'height:32px;margin-top:8px;' },
+				targetOpts.map(function(o) { return E('option', { value: o[0] }, o[1]); })
+			);
+			var defTgt = g.target || (evoMemoryFilter !== 'all' && evoMemoryFilter !== '_untagged' ? evoMemoryFilter : 'preset_youtube');
+			targetSel.value = defTgt;
+			if (!targetSel.value) targetSel.value = 'preset_youtube';
+
+			function applyBtnLabel() {
+				var d = PRESET_DEFS[targetSel.value];
+				return 'Применить к «' + ((d && d.name) || targetSel.value) + '»';
+			}
 
 			var okN = g.ok || 0, failN = g.fail || 0, totalN = okN + failN;
 			var okLabel = totalN > 0 ? ('OK ' + okN + '/' + totalN) : ('OK ' + okN);
@@ -3787,7 +4451,7 @@ return view.extend({
 					applyNote.textContent = '⏳ Применяю стратегию и проверяю трафик (до 2 мин)…';
 					runLongHelper(['genome_apply', g.id, targetSel.value], 180).then(function(res) {
 						applyBtn.disabled = false;
-						applyBtn.textContent = 'Применить';
+						applyBtn.textContent = applyBtnLabel();
 						if (res && res.cancelled) {
 							applyNote.style.color = '#abb2bf';
 							applyNote.textContent = 'Отменено пользователем.';
@@ -3806,14 +4470,17 @@ return view.extend({
 						}
 					}).catch(function(e) {
 						applyBtn.disabled = false;
-						applyBtn.textContent = 'Применить';
+						applyBtn.textContent = applyBtnLabel();
 						var msg = (e && e.message) ? e.message : 'Ошибка применения';
 						applyNote.style.color = '#e5605c';
 						applyNote.textContent = '✗ ' + msg;
 						ui.addNotification(null, E('p', {}, '✗ ' + msg), 'danger');
 					});
 				}
-			}, 'Применить');
+			}, applyBtnLabel());
+			targetSel.addEventListener('change', function() {
+				if (!applyBtn.disabled) applyBtn.textContent = applyBtnLabel();
+			});
 
 			bcwShowModal('🧬 Стратегия генома', [
 				stats,
@@ -3878,6 +4545,84 @@ return view.extend({
 
 		var evoPollTimer = null;
 		var evoPollRetry = 0;
+		var lastEvoStatus = null;
+		var SHORT_PRESET_NAMES = {
+			preset_youtube: '📺 YouTube',
+			preset_discord: '💬 Discord',
+			preset_instagram: '📸 Instagram',
+			preset_x: '𝕏 X (Twitter)',
+			preset_twitch: '🎮 Twitch',
+			preset_youtubei: '🧩 YouTube API',
+			builtin: '🌐 Общие сайты'
+		};
+		function presetTitleOf(k) {
+			if (!k || k === '_untagged') return 'Общие / ранние';
+			if (SHORT_PRESET_NAMES[k]) return SHORT_PRESET_NAMES[k];
+			var d = (typeof PRESET_DEFS !== 'undefined') ? PRESET_DEFS[k] : null;
+			return (d && (d.icon ? (d.icon + ' ' + d.name) : d.name)) || k;
+		}
+		function renderEvoMemory(st) {
+			if (!st) return;
+			var filterBarEl = document.getElementById('bcw-evo-filter-pills');
+			if (filterBarEl) {
+				filterBarEl.innerHTML = '';
+				var byT = st.by_target || {};
+				var pillKeys = ['all'];
+				Object.keys(byT).forEach(function(k) {
+					if (k !== '_untagged' && pillKeys.indexOf(k) === -1) pillKeys.push(k);
+				});
+				var evoSel = document.getElementById('bcw-evo-target');
+				if (evoSel && evoSel.value && pillKeys.indexOf(evoSel.value) === -1) pillKeys.push(evoSel.value);
+				if (byT._untagged) pillKeys.push('_untagged');
+				if (pillKeys.indexOf(evoMemoryFilter) === -1) evoMemoryFilter = 'all';
+
+				pillKeys.forEach(function(pk) {
+					var cnt = (pk === 'all') ? (st.total_genomes || (st.top ? st.top.length : 0)) : (byT[pk] || 0);
+					var lbl = (pk === 'all') ? ('Все (' + cnt + ')') : (presetTitleOf(pk) + ' (' + cnt + ')');
+					filterBarEl.appendChild(E('button', {
+						type: 'button',
+						class: 'bcw-filter-pill' + (evoMemoryFilter === pk ? ' active' : ''),
+						click: function() { evoMemoryFilter = pk; renderEvoMemory(lastEvoStatus); }
+					}, lbl));
+				});
+			}
+
+			var top = document.getElementById('bcw-evo-top');
+			if (top) {
+				top.innerHTML = '';
+				top.appendChild(E('div', { style: 'font-weight:bold;font-size:13px;margin-bottom:6px;' }, '🧠 Память проверенных геномов'));
+				var allRows = Array.isArray(st.top) ? st.top : [];
+				var filteredRows = allRows.filter(function(g) {
+					if (evoMemoryFilter === 'all') return true;
+					var ts = Array.isArray(g.targets) ? g.targets : (g.target ? [g.target] : []);
+					if (evoMemoryFilter === '_untagged') return ts.length === 0;
+					return ts.indexOf(evoMemoryFilter) !== -1;
+				});
+				if (!filteredRows.length) {
+					top.appendChild(E('div', { style: 'font-size:12px;color:#abb2bf;' },
+						allRows.length ? 'Для этого пресета пока нет отдельных геномов — выберите «Все» или запустите эволюцию.' : 'Пока пусто — запустите эволюцию.'));
+				} else {
+					var tbl = E('table', { class: 'table', style: 'width:100%;font-size:12px;' });
+					tbl.appendChild(E('tr', {}, [
+						E('th', {}, '#'), E('th', {}, 'Пресет'), E('th', {}, 'Стратегия'), E('th', {}, 'OK'), E('th', {}, 'Стаб.'),
+						E('th', {}, 'Лучший'), E('th', {}, 'Когда')
+					]));
+					filteredRows.forEach(function(g, i) {
+						var gTgt = g.target || (Array.isArray(g.targets) && g.targets[0]) || '';
+						tbl.appendChild(E('tr', {}, [
+							E('td', {}, String(i + 1)),
+							E('td', {}, E('span', { class: 'bcw-chip', style: 'font-size:11px;' }, presetTitleOf(gTgt))),
+							E('td', { style: 'font-family:monospace;font-size:11px;cursor:pointer;', title: 'Открыть полную стратегию', click: function() { showGenomeModal(g); } }, shortArgs(g.args) + ' ⋯'),
+							E('td', {}, g.ok + '/' + (g.ok + g.fail)),
+							E('td', {}, (g.stability || 0) + '%'),
+							E('td', {}, Math.round((g.best || 0) / 1024) + ' КБ'),
+							E('td', {}, fmtStamp(g.last))
+						]));
+					});
+					top.appendChild(tbl);
+				}
+			}
+		}
 		function refreshEvolution() {
 			function scheduleEvoPoll(ms) {
 				if (evoPollTimer) clearTimeout(evoPollTimer);
@@ -3894,12 +4639,23 @@ return view.extend({
 					return;
 				}
 				evoPollRetry = 0;
+				lastEvoStatus = st;
 
 				var summary = document.getElementById('bcw-evo-summary');
+				var schedH = (st.schedule && st.schedule.hour != null && st.schedule.hour !== '') ? st.schedule.hour : 6;
+				var schedM = (st.schedule && st.schedule.minute != null && st.schedule.minute !== '') ? st.schedule.minute : 10;
+				var schedLabel = (st.schedule && st.schedule.enabled)
+					? ('ежедневно в ' + String(schedH).padStart(2, '0') + ':' + String(schedM).padStart(2, '0'))
+					: 'выкл';
+				var schedPillEl = document.getElementById('bcw-evo-sched-pill');
+				if (schedPillEl) {
+					schedPillEl.textContent = '🗓 Обучение: ' + schedLabel;
+					schedPillEl.className = 'bcw-live-chip ' + ((st.schedule && st.schedule.enabled) ? 'ok' : '');
+				}
+				if (typeof scheduleSubValEl !== 'undefined' && scheduleSubValEl) {
+					scheduleSubValEl.textContent = '🗓 Обучение: ' + schedLabel;
+				}
 				if (summary) {
-					// Живость прогона: маркер PID ИЛИ свежий журнал. Иначе при сбое
-					// маркера UI перестаёт опрашивать статус и лог «зависает» визуально
-					// (issue: «13 минут без изменений»).
 					var live = st.running || (typeof st.log_age_sec === 'number' && st.log_age_sec <= 20);
 					var runState = '';
 					if (live) {
@@ -3910,36 +4666,12 @@ return view.extend({
 					summary.textContent = 'Провайдер: ' + (st.provider || '—') +
 						' · геномов: ' + (st.total_genomes || 0) +
 						' · последний прогон: ' + fmtStamp(st.last_run) +
-						' · ночной: ' + fmtStamp(st.next_run) +
+						' · след. обучение: ' + fmtStamp(st.next_run) +
 						(st.corrupt ? ' · ⚠ повреждённый genomes.json перенесён в резерв' : '') +
 						runState;
 				}
 
-				var top = document.getElementById('bcw-evo-top');
-				if (top) {
-					top.innerHTML = '';
-					top.appendChild(E('div', { style: 'font-weight:bold;font-size:13px;margin-bottom:6px;' }, '🏆 Топ геномов'));
-					if (!st.top || !st.top.length) {
-						top.appendChild(E('div', { style: 'font-size:12px;color:#abb2bf;' }, 'Пока пусто — запустите эволюцию.'));
-					} else {
-						var tbl = E('table', { class: 'table', style: 'width:100%;font-size:12px;' });
-						tbl.appendChild(E('tr', {}, [
-							E('th', {}, '#'), E('th', {}, 'Стратегия'), E('th', {}, 'OK'), E('th', {}, 'Стаб.'),
-							E('th', {}, 'Лучший'), E('th', {}, 'Когда')
-						]));
-						st.top.forEach(function(g, i) {
-							tbl.appendChild(E('tr', {}, [
-								E('td', {}, String(i + 1)),
-								E('td', { style: 'font-family:monospace;font-size:11px;cursor:pointer;', title: 'Открыть полную стратегию', click: function() { showGenomeModal(g); } }, shortArgs(g.args) + ' ⋯'),
-								E('td', {}, g.ok + '/' + (g.ok + g.fail)),
-								E('td', {}, (g.stability || 0) + '%'),
-								E('td', {}, Math.round((g.best || 0) / 1024) + ' КБ'),
-								E('td', {}, fmtStamp(g.last))
-							]));
-						});
-						top.appendChild(tbl);
-					}
-				}
+				renderEvoMemory(st);
 
 				var hist = document.getElementById('bcw-evo-hist');
 				if (hist) {
@@ -4172,13 +4904,6 @@ return view.extend({
 				click: function() { switchMainTab(def.id); }
 			}, def.label));
 		});
-		// Списки доменов — в том же ряду, что и вкладки, а не в шапке.
-		mainTabBar.appendChild(E('button', {
-			class: 'bcw-main-tab',
-			style: 'margin-left: auto;',
-			title: 'Просмотр и правка списков доменов, которые обходит служба',
-			click: function() { showHostlistsModal(zapretInfo.hostlists); }
-		}, '📋 Списки доменов'));
 
 		mainLayout.appendChild(mainTabBar);
 		mainTabDefs.forEach(function(def) {
@@ -4188,6 +4913,259 @@ return view.extend({
 		var initialMainTab = 'scan';
 		try { initialMainTab = localStorage.getItem(MAIN_TAB_KEY) || 'scan'; } catch (e) {}
 		switchMainTab(initialMainTab);
+
+		// -------- Вкладка «📋 Списки доменов» (единый источник правды) --------
+		var refreshHostlistsTab = null;
+		(function() {
+			var hlPanel = mainTabPanels['hostlists'];
+			if (!hlPanel) return;
+			var hlSidebarEl = E('div', { style: 'background:var(--bcw-bg-card);border:1px solid var(--bcw-border-card);border-radius:12px;overflow:hidden;' });
+			var hlEditorEl = E('div', { class: 'bcw-ws-box' });
+			var selectedHlKey = 'youtube';
+			var curRev = null;
+
+			function hlIconOf(key) {
+				var map = { youtube: '📺', discord: '💬', instagram: '📸', x: '𝕏', twitch: '🎮', ytapi: '🧩', user: '🌐', exclude: '🚫' };
+				if (map[key]) return map[key];
+				var p = PRESET_DEFS[key];
+				return (p && p.icon) || '🌐';
+			}
+
+			function buildEditorFor(hl) {
+				hlEditorEl.innerHTML = '';
+				if (!hl) {
+					hlEditorEl.appendChild(E('div', { style: 'color:var(--bcw-text-muted);font-size:13px;' }, 'Выберите список слева.'));
+					return;
+				}
+				var count = hl.domains_count || 0;
+				var isOk = hl.exists === true && hl.attached === true && hl.enabled === true && hl.service_running === true && count > 0;
+				var stateText = hl.exists !== true ? 'Файл отсутствует или недоступен' :
+					hl.attached !== true ? 'Список не привязан к стратегии' :
+					hl.enabled !== true ? 'Привязанная стратегия выключена' :
+					hl.service_running !== true ? 'Служба не запущена' :
+					count === 0 ? 'Список пуст — домены не выбраны' : 'Стратегия включена; служба запущена';
+
+				var ta = E('textarea', {
+					rows: 10,
+					spellcheck: 'false',
+					style: 'width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;background:var(--bcw-code-bg);color:var(--bcw-text-title);border:1px solid var(--bcw-border-sub);border-radius:8px;padding:10px;'
+				}, '');
+				var stLine = E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);' }, '⏳ Загружаю домены…');
+				var btnSave = E('button', {
+					type: 'button',
+					class: 'bcw-btn-launch',
+					style: 'height:34px;font-size:12.5px;',
+					click: function() {
+						if (curRev === null) { stLine.textContent = '⚠ Подождите загрузки списка'; return; }
+						var doms = parseDomainTokens(ta.value || '').domains;
+						btnSave.disabled = true;
+						stLine.textContent = '⏳ Сохраняю список и перезапускаю службу…';
+						fs.exec(HELPER_BIN, ['write_hostlist', hl.key, '--revision', curRev].concat(doms.length ? doms : ['--empty'])).then(function(res) {
+							var out = parseHelperJson(res);
+							if (!out || out.saved !== true) throw new Error((out && out.error) || 'ошибка сохранения');
+							curRev = out.revision || null;
+							return getZapretInfo().then(function(info) {
+								zapretInfo = info || {};
+								zapretServicesData = zapretInfo.services || {};
+								refreshHlCountsMap();
+								syncCustomPresetsIntoDefs();
+								renderTargetTiles();
+								refreshStatsCounts();
+								refreshHostlistsTab();
+								ui.addNotification(null, E('p', {}, '✓ Список «' + hl.name + '» сохранён (' + out.count + ' дом.)'), 'info');
+							});
+						}).catch(function(err) {
+							stLine.textContent = '✗ ' + (err && err.message ? err.message : 'ошибка');
+							ui.addNotification(null, E('p', {}, '✗ ' + stLine.textContent), 'danger');
+						}).then(function() { btnSave.disabled = false; });
+					}
+				}, '💾 Сохранить и применить');
+
+				var btnScanThis = (hl.key !== 'exclude' && hl.key !== 'ytapi') ? E('button', {
+					type: 'button',
+					class: 'bcw-btn-secondary',
+					style: 'height:34px;font-size:12.5px;',
+					click: function() {
+						var target = (hl.key === 'user') ? 'builtin' : (hl.key.indexOf('custom_') === 0 ? hl.key : ('preset_' + hl.key));
+						selectTarget(target);
+						switchMainTab('scan');
+					}
+				}, '🔍 Подобрать стратегию для этого списка') : null;
+
+				var btnDelete = (hl.key.indexOf('custom_') === 0) ? E('button', {
+					type: 'button',
+					class: 'bcw-btn-sm cbi-button cbi-button-negative',
+					style: 'height:34px;',
+					click: function() { confirmDeleteCustomPreset(hl.key); }
+				}, '🗑 Удалить пресет') : null;
+
+				hlEditorEl.appendChild(E('div', { style: 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;' }, [
+					E('div', {}, [
+						E('div', { style: 'font-size:15px;font-weight:700;color:var(--bcw-text-title);' }, hlIconOf(hl.key) + ' ' + hl.name),
+						E('div', { style: 'font-size:11.5px;font-family:monospace;color:var(--bcw-text-muted);' }, hl.file)
+					]),
+					E('span', { class: 'bcw-live-chip ' + (isOk ? 'ok' : 'warn') }, stateText + ' · ' + count + ' дом.')
+				]));
+				hlEditorEl.appendChild(ta);
+				hlEditorEl.appendChild(E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, [btnSave, btnScanThis, btnDelete, stLine].filter(Boolean)));
+
+				fs.exec(HELPER_BIN, ['read_hostlist', hl.key]).then(function(res) {
+					var out = parseHelperJson(res);
+					if (out && out.success) {
+						curRev = typeof out.revision === 'string' ? out.revision : null;
+						ta.value = (out.domains || []).join('\n');
+						stLine.textContent = 'Доменов: ' + out.count + ' · по одному в строке';
+					} else {
+						stLine.textContent = '✗ ' + ((out && out.error) || 'не удалось прочитать список');
+					}
+				}).catch(function() { stLine.textContent = '✗ Ошибка чтения'; });
+			}
+
+			refreshHostlistsTab = function() {
+				var all = (zapretInfo && Array.isArray(zapretInfo.hostlists)) ? zapretInfo.hostlists : [];
+				hlSidebarEl.innerHTML = '';
+
+				function addGroup(title, items, withCreateBtn) {
+					hlSidebarEl.appendChild(E('div', { class: 'bcw-group-hdr' }, [
+						E('span', {}, title),
+						withCreateBtn ? E('button', {
+							type: 'button',
+							class: 'bcw-btn-sm cbi-button cbi-button-action',
+							style: 'height:22px;padding:0 8px;font-size:11px;',
+							click: function(e) { e.stopPropagation(); showCreatePresetModal(); }
+						}, '＋ Создать') : null
+					].filter(Boolean)));
+					items.forEach(function(h) {
+						hlSidebarEl.appendChild(E('div', {
+							class: 'bcw-hl-row' + (selectedHlKey === h.key ? ' active' : ''),
+							click: function() {
+								selectedHlKey = h.key;
+								refreshHostlistsTab();
+							}
+						}, [
+							E('span', {}, hlIconOf(h.key) + ' ' + h.name),
+							E('span', { class: 'bcw-chip', style: 'font-size:11px;' }, String(h.domains_count || 0))
+						]));
+					});
+				}
+
+				var builtins = all.filter(function(h) { return ['youtube', 'ytapi', 'discord', 'instagram', 'x', 'twitch'].indexOf(h.key) !== -1; });
+				var customUsers = all.filter(function(h) { return h.key === 'user' || (h.key && h.key.indexOf('custom_') === 0); });
+				var excludes = all.filter(function(h) { return h.key === 'exclude'; });
+
+				addGroup('Встроенные сервисы', builtins, false);
+				addGroup('Мои пресеты доменов', customUsers, true);
+				addGroup('Глобальные исключения', excludes, false);
+
+				var chosen = all.find(function(h) { return h.key === selectedHlKey; }) || all[0];
+				if (chosen) {
+					selectedHlKey = chosen.key;
+					buildEditorFor(chosen);
+				}
+			};
+
+			hlPanel.appendChild(E('div', { class: 'bcw-hl-layout' }, [hlSidebarEl, hlEditorEl]));
+			refreshHostlistsTab();
+		})();
+
+		// -------- Вкладка «🩺 Диагностика и Система» --------
+		(function() {
+			var diagPanel = mainTabPanels['diagnostics'];
+			if (!diagPanel) return;
+
+			var canarySw = makeToggleSwitch(liveHealthData.canary_enabled !== false, function(v) {
+				fs.exec(HELPER_BIN, ['canary_config_set', '--enabled', v ? '1' : '0', '--interval', String(canaryIvSel.value || 60)]).then(function(r) {
+					var out = parseHelperJson(r);
+					if (out && out.ok) {
+						ui.addNotification(null, E('p', {}, v ? '✓ Фоновый сторож включён' : 'Фоновый сторож выключен'), 'info');
+						refreshLiveHealth();
+					}
+				}).catch(function() {});
+			}, 'Фоновый сторож доступности');
+
+			var canaryIvSel = E('select', {
+				class: 'cbi-input-select',
+				style: 'height:32px;',
+				change: function() {
+					fs.exec(HELPER_BIN, ['canary_config_set', '--interval', String(canaryIvSel.value || 60)]).then(function() {
+						refreshLiveHealth();
+					}).catch(function() {});
+				}
+			}, [
+				E('option', { value: '60' }, 'каждые 60 с (рекомендуется)'),
+				E('option', { value: '180' }, 'каждые 3 мин'),
+				E('option', { value: '300' }, 'каждые 5 мин')
+			]);
+			canaryIvSel.value = String(liveHealthData.canary_interval || 60);
+
+			var btnFixYtApiDiag = E('button', {
+				type: 'button',
+				class: 'bcw-btn-secondary',
+				style: 'height:34px;',
+				click: function() {
+					btnFixYtApiDiag.disabled = true;
+					runLongHelper(['fix_ytapi', '--deep'], 600).then(function(res) {
+						btnFixYtApiDiag.disabled = false;
+						if (res && res.cancelled) return;
+						var out = parseHelperJson(res);
+						if (out && out.success) ui.addNotification(null, E('p', {}, '✓ API YouTube (youtubei) открывается'), 'info');
+						else ui.addNotification(null, E('p', {}, '⚠ API YouTube открыть не удалось'), 'warning');
+						refreshLiveHealth();
+					}).catch(function() { btnFixYtApiDiag.disabled = false; });
+				}
+			}, '🔧 Починить API YouTube');
+
+			var btnTspuDiag = E('button', {
+				type: 'button',
+				class: 'bcw-btn-secondary',
+				style: 'height:34px;',
+				click: startTspuClass
+			}, '🧬 Определить класс ТСПУ');
+
+			var autopilotCard = E('div', { class: 'bcw-card', style: 'padding:16px;' }, [
+				E('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;' }, [
+					E('strong', { style: 'font-size:14px;color:var(--bcw-text-title);' }, '🤖 Автопилот и фоновые проверки'),
+					canarySw
+				]),
+				E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);margin-bottom:10px;line-height:1.45;' },
+					'Каждые N секунд лёгкая проверка опрашивает включённые пресеты, API YouTube (youtubei) и при двойном сбое запускает авторемонт. Ручные кнопки перенесены сюда для чистоты пульта.'),
+				E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, [
+					E('span', { style: 'font-size:12px;color:var(--bcw-text-main);' }, 'Интервал сторожа:'),
+					canaryIvSel,
+					btnFixYtApiDiag,
+					btnTspuDiag
+				])
+			]);
+
+			var toolsCard = E('div', { class: 'bcw-card', style: 'padding:16px;' }, [
+				E('div', { style: 'font-weight:700;font-size:14px;color:var(--bcw-text-title);margin-bottom:10px;' }, '🩺 Диагностика и Система'),
+				E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;' }, [
+					btnDiagnostics,
+					btnCheckUpdate,
+					btnRollback,
+					btnFeedback
+				]),
+				E('div', { style: 'padding-top:10px;border-top:1px solid var(--bcw-border-divider);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;' }, [
+					E('span', { style: 'font-size:12px;color:var(--bcw-text-muted);' }, 'Опасная зона: полное удаление службы с роутера'),
+					btnUninstall
+				])
+			]);
+
+			var _deadCard = null;
+			try { _deadCard = buildDeadClustersCard(); } catch (e) {}
+			var _auditCard = null;
+			try { _auditCard = buildAuditCard(); } catch (e) {}
+			if (tspuCard && tspuCard.parentNode) tspuCard.parentNode.removeChild(tspuCard);
+
+			var grid = E('div', { class: 'bcw-diag-grid' }, [
+				autopilotCard,
+				toolsCard,
+				_deadCard,
+				_auditCard,
+				tspuCard
+			].filter(Boolean));
+			diagPanel.appendChild(grid);
+		})();
 
 		// Diagnostic and Duration Helpers
 		var scanStartTime = null;
@@ -4582,10 +5560,7 @@ var lastScanPercent = 0;
 						zapretAllStrategies = info.all_strategies || [];
 						updateSummaryBox();
 						updateActiveStrategyDisplay();
-						if (zapretBadgeEl) {
-							zapretBadgeEl.className = 'bcw-header-item ' + ((info.zapret2_running === 'running') ? 'badge cbi-color-green' : 'badge cbi-color-red');
-							zapretBadgeEl.textContent = (info.zapret2_running === 'running') ? '✓ Zapret2Wizard активен' : '✗ Zapret2Wizard остановлен';
-						}
+						applyServiceBadgeState(info.zapret2_running === 'running');
 					});
 					refreshLogs();
 					lastAppliedResult = parsed;
@@ -4644,9 +5619,26 @@ var lastScanPercent = 0;
 		}
 
 		function updateSummaryBox() {
-			var pDef = PRESET_DEFS[currentTarget] || PRESET_DEFS['builtin'];
-			summaryTitleEl.textContent = pDef.icon + ' ' + pDef.name;
-			summaryDescEl.textContent = pDef.domainsText || pDef.domain;
+			var pDef = PRESET_DEFS[currentTarget] || PRESET_DEFS['builtin'] || {};
+			summaryTitleEl.textContent = (pDef.icon || '🌐') + ' ' + (pDef.name || currentTarget);
+			summaryDescEl.textContent = pDef.domainsText || pDef.domain || '';
+			var isCustomOrUser = (currentTarget === 'builtin' || String(currentTarget).indexOf('custom_') === 0);
+			if (typeof btnWsDeletePreset !== 'undefined' && btnWsDeletePreset) {
+				btnWsDeletePreset.style.display = (String(currentTarget).indexOf('custom_') === 0) ? 'inline-flex' : 'none';
+			}
+			if (typeof btnRepairNow !== 'undefined' && btnRepairNow) {
+				btnRepairNow.style.display = (currentTarget === 'test_strategy') ? 'none' : 'inline-flex';
+			}
+			if (typeof btnWsEditStrat !== 'undefined' && btnWsEditStrat) {
+				btnWsEditStrat.style.display = (currentTarget === 'test_strategy') ? 'none' : 'inline-flex';
+			}
+			if (typeof presetDomainsRow !== 'undefined' && presetDomainsRow) {
+				presetDomainsRow.style.display = isCustomOrUser ? 'block' : 'none';
+			}
+			if (typeof testStrategyRow !== 'undefined' && testStrategyRow) {
+				testStrategyRow.style.display = (currentTarget === 'test_strategy') ? 'block' : 'none';
+			}
+			if (typeof updateYtAutoStrip === 'function') updateYtAutoStrip();
 
 			if (currentTarget === 'test_strategy') {
 				var chosen = testStrategySelectEl.value;
@@ -4654,25 +5646,34 @@ var lastScanPercent = 0;
 				if (found) {
 					summaryTitleEl.textContent = '🧪 Тест стратегии: zapret2.' + found.section;
 					summaryDescEl.textContent = 'Порт: ' + found.port + ' • ' + (found.is_circular ? 'Circular-связка' : 'Одиночная стратегия');
-					summaryStatusBadgeEl.className = found.enabled ? 'badge cbi-color-green' : 'badge cbi-color-red';
-					summaryStatusBadgeEl.textContent = found.enabled ? '✓ Запись включена в Zapret2' : '✗ Запись отключена в Zapret2';
+					summaryStatusBadgeEl.className = 'bcw-live-chip ' + (found.enabled ? 'ok' : 'err');
+					summaryStatusBadgeEl.textContent = found.enabled ? '✓ Включена в Zapret2' : '✗ Отключена в Zapret2';
+					if (wsStratPreviewEl) wsStratPreviewEl.textContent = found.script || '—';
 				} else {
-					summaryStatusBadgeEl.className = 'badge cbi-color-neutral';
+					summaryStatusBadgeEl.className = 'bcw-live-chip';
 					summaryStatusBadgeEl.textContent = 'Выберите стратегию выше';
+					if (wsStratPreviewEl) wsStratPreviewEl.textContent = 'Выберите сохранённую стратегию или шаблон Семейства 13 ниже';
 				}
 			} else {
-				var sData = zapretServicesData[pDef.key || currentTarget];
+				var sKey = rowKeyOf(currentTarget);
+				var sData = zapretServicesData[sKey] || zapretServicesData[pDef.key || currentTarget];
+				if (wsStratPreviewEl) {
+					wsStratPreviewEl.textContent = (sData && sData.script && String(sData.script).trim()) ? String(sData.script).trim() : 'Стратегия ещё не настроена — нажмите «⚡ Запустить поиск»';
+				}
 				if (sData && sData.enabled) {
 					if ((currentTarget === 'preset_discord' || currentTarget === 'discord') && sData.dual_circuit && sData.voice_circuit && sData.voice_circuit.enabled) {
-						summaryStatusBadgeEl.className = 'badge cbi-color-blue';
-						summaryStatusBadgeEl.textContent = '🎙️ Dual-Circuit: TCP (' + sData.section + ') + Voice RTC (UDP)';
+						summaryStatusBadgeEl.className = 'bcw-live-chip ok';
+						summaryStatusBadgeEl.textContent = '🎙️ Dual-Circuit: TCP + Voice UDP';
 					} else {
-						summaryStatusBadgeEl.className = sData.is_circular ? 'badge cbi-color-blue' : 'badge cbi-color-green';
-						summaryStatusBadgeEl.textContent = sData.is_circular ? '🔄 Активна Circular-связка (' + sData.section + ')' : '✓ Активна стратегия (' + sData.section + ')';
+						summaryStatusBadgeEl.className = 'bcw-live-chip ok';
+						summaryStatusBadgeEl.textContent = sData.is_circular ? ('🔄 Circular (' + sData.section + ')') : ('✓ Активна (' + sData.section + ')');
 					}
+				} else if (sData && sData.script && String(sData.script).trim()) {
+					summaryStatusBadgeEl.className = 'bcw-live-chip warn';
+					summaryStatusBadgeEl.textContent = 'Выключена (' + (sData.section || '—') + ')';
 				} else {
-					summaryStatusBadgeEl.className = 'badge cbi-color-neutral';
-					summaryStatusBadgeEl.textContent = 'Не настроено в Zapret2';
+					summaryStatusBadgeEl.className = 'bcw-live-chip';
+					summaryStatusBadgeEl.textContent = 'Не настроено';
 				}
 			}
 
@@ -4696,7 +5697,7 @@ var lastScanPercent = 0;
 				}
 			});
 
-			customDomainRow.style.display = (targetId === 'domains' ? 'block' : 'none');
+			if (customDomainRow) customDomainRow.style.display = 'none';
 			testStrategyRow.style.display = (targetId === 'test_strategy' ? 'block' : 'none');
 
 			if (targetId === 'test_strategy' && !testStrategySelectEl.value) {
@@ -4705,6 +5706,10 @@ var lastScanPercent = 0;
 					testStrategySelectEl.value = defStrat.section;
 					testUrlInput.value = guessUrlForStrategy(defStrat.section);
 				}
+			}
+
+			if (targetId === 'builtin' || String(targetId).indexOf('custom_') === 0) {
+				loadWorkspaceDomains(targetId);
 			}
 
 			updateSummaryBox();
@@ -4965,6 +5970,7 @@ var lastScanPercent = 0;
 
 		function startScan(repairRetried) {
 			var domain = '';
+			var probeDom = '';
 			if (currentTarget === 'domains') {
 				domain = customDomainInput.value.trim();
 				if (!domain) {
@@ -4972,6 +5978,14 @@ var lastScanPercent = 0;
 					return;
 				}
 				domain = domain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+			} else if (currentTarget === 'builtin' || String(currentTarget).indexOf('custom_') === 0) {
+				var taParsed = wsDomainsTa ? parseDomainTokens(wsDomainsTa.value || '') : { domains: [] };
+				if (taParsed.domains.length > 0) domain = taParsed.domains.join(' ');
+				if (String(currentTarget).indexOf('custom_') === 0 && !domain && !(PRESET_DEFS[currentTarget] && PRESET_DEFS[currentTarget].domain)) {
+					ui.addNotification(null, E('p', {}, 'Добавьте хотя бы один домен в пресет перед поиском!'), 'warning');
+					return;
+				}
+				if (wsProbeSel && wsProbeSel.value) probeDom = wsProbeSel.value;
 			}
 
 			btnStartScan.style.display = 'none';
@@ -5013,6 +6027,9 @@ var lastScanPercent = 0;
 			];
 			if (domain) {
 				helperArgs.push('--domain', domain);
+			}
+			if (probeDom) {
+				helperArgs.push('--probe-domain', probeDom);
 			}
 
 			isRunning = true;
@@ -5108,10 +6125,7 @@ var lastScanPercent = 0;
 							zapretAllStrategies = info.all_strategies || [];
 							updateSummaryBox();
 							updateActiveStrategyDisplay();
-							if (zapretBadgeEl) {
-								zapretBadgeEl.className = 'bcw-header-item ' + ((info.zapret2_running === 'running') ? 'badge cbi-color-green' : 'badge cbi-color-red');
-								zapretBadgeEl.textContent = (info.zapret2_running === 'running') ? '✓ Zapret2Wizard активен' : '✗ Zapret2Wizard остановлен';
-							}
+							applyServiceBadgeState(info.zapret2_running === 'running');
 						});
 						refreshLogs();
 
@@ -5601,7 +6615,7 @@ var lastScanPercent = 0;
 		}
 
 		function testActiveConnection() {
-			var pDef = PRESET_DEFS[currentTarget] || PRESET_DEFS['builtin'];
+			var pDef = PRESET_DEFS[currentTarget] || PRESET_DEFS['builtin'] || {};
 			var url = pDef.test_url || 'https://rutracker.org';
 			if (currentTarget === 'domains') {
 				var d = customDomainInput.value.trim();
@@ -5609,6 +6623,13 @@ var lastScanPercent = 0;
 					if (!/^https?:\/\//i.test(d)) d = 'https://' + d;
 					url = d;
 				}
+			} else if (currentTarget === 'builtin' || String(currentTarget).indexOf('custom_') === 0) {
+				var chosenP = (wsProbeSel && wsProbeSel.value) || pDef.domain || '';
+				if (!chosenP && wsDomainsTa) {
+					var pTokens = parseDomainTokens(wsDomainsTa.value || '').domains;
+					if (pTokens.length) chosenP = pTokens[0];
+				}
+				if (chosenP) url = /^https?:\/\//i.test(chosenP) ? chosenP : ('https://' + chosenP);
 			} else if (currentTarget === 'test_strategy') {
 				var u = testUrlInput.value.trim();
 				if (u) {
@@ -6600,15 +7621,29 @@ var lastScanPercent = 0;
 		}, 600);
 
 		// Initial In-Memory Render
+		if (currentTarget === 'builtin' || String(currentTarget).indexOf('custom_') === 0) {
+			loadWorkspaceDomains(currentTarget);
+		}
 		updateSummaryBox();
 		updateActiveStrategyDisplay();
 
-		// Periodic background log refresher
+		// Periodic background refreshers
 		logPollInterval = setInterval(function() {
 			if (!isRunning) {
 				refreshLogs();
 			}
 		}, 5000);
+		setTimeout(function() {
+			refreshLiveHealth();
+			refreshNotifications();
+			refreshEvolution();
+		}, 350);
+		setInterval(function() {
+			if (!isRunning) {
+				refreshLiveHealth();
+				refreshNotifications();
+			}
+		}, 30000);
 
 		// Initial check if background scan is already running or has previous diagnosis
 		if (statusData.status === 'running') {
