@@ -513,7 +513,25 @@ HOSTLISTS_MARKER="/etc/zapret2wizard/.hostlists.rev"
 # Память стратегий (L1 домен / L2 подсеть / L3 статистика / бан-маска).
 MEM_LUA="/usr/share/zapret2wizard/strategy_memory.lua"
 mem() { [ -f "$MEM_LUA" ] && lua "$MEM_LUA" "$@" 2>/dev/null; }
-domain_ip() { nslookup -type=a "$1" 127.0.0.1 2>/dev/null | sed -n 's/Address: //p' | grep -E '^[0-9.]+$' | tail -1; }
+domain_ip() { nslookup -type=a "$1" 127.0.0.1 2>/dev/null | sed -n 's/Address: //p' | grep -E '^[0-9.]+$' | grep -Ev '^(127\.|0\.0\.0\.0$)' | tail -1; }
+
+# Проверка, что имя является хостом (не голым IPv4) и резолвится в IPv4.
+_domain_resolvable_ipv4() {
+    local d="${1:-}" ip=""
+    case "$d" in
+        ""|*[!a-zA-Z0-9.-]*) return 1 ;;
+        *[a-zA-Z]*) ;;
+        *) return 1 ;;
+    esac
+    if command -v nslookup >/dev/null 2>&1; then
+        ip=$(domain_ip "$d")
+    fi
+    if [ -z "$ip" ] && command -v getent >/dev/null 2>&1; then
+        ip=$(getent ahostsv4 "$d" 2>/dev/null | awk '{print $1}' | grep -E '^[0-9.]+$' | grep -Ev '^(127\.|0\.0\.0\.0$)' | head -n 1)
+    fi
+    [ -n "$ip" ] || return 1
+    printf '%s' "$ip"
+}
 
 # Быстрая проверка: списки и секции на месте; состояние firewall независимо.
 # Нужна, чтобы не гонять полный ensure на каждый вызов info из интерфейса.
@@ -1852,24 +1870,33 @@ cmd_start() {
         elif [ "$probe_fixed" != "1" ]; then
             case "$target" in
                 domains|custom|custom_*|builtin|general)
-                    # Автовыбор первого SNI-заблокированного домена из списка (служба остановлена).
-                    local _hlf _cand_list="" _c _pcode _tested=0
+                    # Автовыбор первого резолвящегося и SNI-заблокированного домена из списка (служба остановлена).
+                    local _hlf _cand_list="" _c _cand_ip _pcode _prc _inspected=0 _probed=0 _first_resolvable="" _picked_sni=""
                     _hlf=$(_hostlist_path "$target")
                     if [ -n "$custom_domains_valid" ]; then
                         _cand_list="$custom_domains_valid"
                     elif [ -n "$_hlf" ] && [ -f "$_hlf" ]; then
-                        _cand_list=$(grep -v '^[[:space:]]*#' "$_hlf" 2>/dev/null | tr '\n' ' ')
+                        _cand_list=$(grep -Ev '^[[:space:]]*(#|$|[0-9.]+$)' "$_hlf" 2>/dev/null | tr '\n' ' ')
                     fi
                     if [ -n "$_cand_list" ]; then
                         for _c in $_cand_list; do
                             _c=$(_custom_domain_norm "$_c")
                             _hl_valid "$_c" || continue
-                            _tested=$((_tested + 1))
-                            [ "$_tested" -le 6 ] || break
-                            _pcode=$(curl -4 -k -s -o /dev/null --connect-timeout 2 -m 4 -w '%{http_code}' "https://$_c/" 2>/dev/null || echo "000")
+                            _inspected=$((_inspected + 1))
+                            [ "$_inspected" -le 40 ] || break
+                            if ! _cand_ip=$(_domain_resolvable_ipv4 "$_c"); then
+                                continue
+                            fi
+                            [ -n "$_first_resolvable" ] || _first_resolvable="$_c"
+                            _probed=$((_probed + 1))
+                            [ "$_probed" -le 10 ] || break
+                            _pcode=$(curl -4 -k -s -o /dev/null --connect-timeout 2 -m 4 -w '%{http_code}' "https://$_c/" 2>/dev/null)
+                            _prc=$?
+                            [ "$_prc" -eq 6 ] && continue
                             if [ "$_pcode" = "000" ] || [ -z "$_pcode" ]; then
+                                _picked_sni="$_c"
                                 if [ "$_c" != "$domain" ]; then
-                                    echo "[blockcheckw-helper] Автовыбор домена для пробы: $_c (блокирован по SNI, в отличие от $domain)" >> "$LOG_FILE"
+                                    echo "[blockcheckw-helper] Автовыбор домена для пробы: $_c (IP: $_cand_ip, curl rc=$_prc)" >> "$LOG_FILE"
                                     domain="$_c"
                                     echo "$domain" > "$SCAN_LOCK/domain" 2>/dev/null || true
                                 fi
@@ -1877,8 +1904,25 @@ cmd_start() {
                             fi
                         done
                     fi
+                    if [ -z "$_picked_sni" ] && ! _domain_resolvable_ipv4 "$domain" >/dev/null 2>&1; then
+                        if [ -n "$_first_resolvable" ]; then
+                            echo "[blockcheckw-helper] Домен $domain не резолвится в DNS — переключено на $_first_resolvable" >> "$LOG_FILE"
+                            domain="$_first_resolvable"
+                            echo "$domain" > "$SCAN_LOCK/domain" 2>/dev/null || true
+                        else
+                            echo "[blockcheckw-helper] Error: ни один домен в пресете не резолвится в DNS" >> "$LOG_FILE"
+                            write_status "error" 0 "Ни один домен в пресете не резолвится в DNS (проверьте имена доменов и интернет)"
+                            exit 1
+                        fi
+                    fi
                     ;;
             esac
+        else
+            if ! _domain_resolvable_ipv4 "$domain" >/dev/null 2>&1; then
+                echo "[blockcheckw-helper] Error: выбранный домен для пробы $domain не резолвится в DNS" >> "$LOG_FILE"
+                write_status "error" 0 "Выбранный домен для пробы ($domain) не резолвится в DNS — выберите другой домен"
+                exit 1
+            fi
         fi
 
             # Сторож: если процесс подбора умрёт (перезагрузка страницы, kill), служба
@@ -4603,12 +4647,13 @@ target_domain() {
             echo "rutracker.org"
             ;;
         custom_*)
-            local _slug="${1#custom_}" _pd="" _hlf="/etc/zapret2wizard/ipset/zapret_hosts_custom_${_slug}.txt"
+            local _slug="${1#custom_}"
+            local _pd="" _hlf="/etc/zapret2wizard/ipset/zapret_hosts_custom_${_slug}.txt"
             _pd=$(uci -q get "zapret2wizard.$1.probe_domain" 2>/dev/null || true)
             _pd=$(_custom_domain_norm "$_pd")
             if [ -n "$_pd" ]; then echo "$_pd"; return 0; fi
             if [ -f "$_hlf" ]; then
-                grep -Ev '^[[:space:]]*(#|$)' "$_hlf" 2>/dev/null | head -n 1 | tr -d ' \t\r\n'
+                grep -Ev '^[[:space:]]*(#|$|[0-9.]+$)' "$_hlf" 2>/dev/null | head -n 1 | tr -d ' \t\r\n'
                 return 0
             fi
             echo ""
@@ -4616,7 +4661,7 @@ target_domain() {
         domains|custom)
             local _hlf="/etc/zapret2wizard/ipset/zapret_hosts_user.txt"
             if [ -f "$_hlf" ]; then
-                local _d=$(grep -Ev '^[[:space:]]*(#|$)' "$_hlf" 2>/dev/null | head -n 1 | tr -d ' \t\r\n')
+                local _d=$(grep -Ev '^[[:space:]]*(#|$|[0-9.]+$)' "$_hlf" 2>/dev/null | head -n 1 | tr -d ' \t\r\n')
                 [ -n "$_d" ] && { echo "$_d"; return 0; }
             fi
             echo "rutracker.org"
@@ -10064,10 +10109,13 @@ local bcw_ver = run_cmd("/usr/bin/blockcheckw --version")
 local bcw_size = run_cmd("ls -lh /usr/bin/blockcheckw 2>/dev/null | awk '{print $5}'")
 local bcw_md5 = run_cmd("md5sum /usr/bin/blockcheckw 2>/dev/null | awk '{print $1}'")
 
-local zapret_status = run_cmd("/etc/init.d/zapret2wizard status 2>/dev/null")
-if zapret_status == "" then zapret_status = run_cmd("/etc/init.d/zapret2 status 2>/dev/null") end
-local zeroblock_status = run_cmd("/etc/init.d/zeroblock status 2>/dev/null")
 local nfqws_procs = run_cmd("ps | grep -E 'nfqws2' | grep -v grep")
+local zapret_status = run_cmd("timeout 3 /etc/init.d/zapret2wizard status 2>/dev/null")
+if zapret_status == "" then
+    zapret_status = (nfqws_procs ~= "") and "running (fast check; init lock busy)" or "stopped"
+end
+if zapret_status == "" then zapret_status = run_cmd("timeout 3 /etc/init.d/zapret2 status 2>/dev/null") end
+local zeroblock_status = run_cmd("timeout 3 /etc/init.d/zeroblock status 2>/dev/null")
 local bcw_procs = run_cmd("ps | grep -E 'blockcheckw' | grep -v grep")
 local nft_tables = run_cmd("nft list tables 2>/dev/null")
 local zapret_uci = run_cmd("uci show zapret2wizard 2>/dev/null | grep -E '\\.name=|\\.strategy=|\\.script=|\\.enabled=|\\.hostlist=|\\.dual_circuit=|\\.ports=' | head -n 35")
@@ -11019,9 +11067,9 @@ cmd_canary_start_locked() {
     canary_stop_silent
     rm -f /tmp/bcw_canary.stop
     if command -v setsid >/dev/null 2>&1; then
-        setsid /bin/sh -c "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec /usr/bin/blockcheckw-helper canary_run '$domain' '$interval'" </dev/null >/tmp/bcw_canary_run.log 2>&1 &
+        setsid /bin/sh -c "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 1000>&-; exec /usr/bin/blockcheckw-helper canary_run '$domain' '$interval'" </dev/null >/tmp/bcw_canary_run.log 2>&1 &
     else
-        /bin/sh -c "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; /usr/bin/blockcheckw-helper canary_run '$domain' '$interval'" </dev/null >/tmp/bcw_canary_run.log 2>&1 &
+        /bin/sh -c "exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 1000>&-; /usr/bin/blockcheckw-helper canary_run '$domain' '$interval'" </dev/null >/tmp/bcw_canary_run.log 2>&1 &
     fi
     sleep 1
     if canary_alive; then
@@ -11118,6 +11166,7 @@ _canary_auto_heal() {
 }
 
 cmd_canary_run() {
+    exec 1000>&- 2>/dev/null || true
     local dom="$1" iv="$2"
     echo $$ > "$CANARY_PIDF"
     trap 'rm -f "$CANARY_PIDF"' EXIT
@@ -11141,6 +11190,9 @@ cmd_canary_run() {
             lastres="пропуск"
         elif tspu_running; then
             echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: идёт классификация" >> "$CANARY_LOG"
+            lastres="пропуск"
+        elif [ -f /tmp/bcw_scan_paused ] || [ -d /var/run/bcw_scan.lock ] || [ -d /var/run/bcw_engine_repair.lock ] || [ -d /var/run/bcw_apply_runtime.lock ]; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: сервис временно на паузе (идёт подбор/применение)" >> "$CANARY_LOG"
             lastres="пропуск"
         elif _svc_running && [ ! -e /var/run/bcw_service.stopped ]; then
             # 0. Проверка интернета (WAN guard), чтобы при обрыве провайдера не ломать конфиг.

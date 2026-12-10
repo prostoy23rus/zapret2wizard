@@ -346,6 +346,36 @@ cat """ + f'"{self.work / "crontabs/root"}"'
         self.assertEqual(len(discord_top), 1)
         self.assertIn("preset_discord", discord_top[0].get("targets", []))
 
+    def test_procd_fd1000_close_canary_pause_and_dns_resolvable_guard(self):
+        init_txt = (ROOT / "openwrt/luci-app-blockcheckw/root/etc/init.d/zapret2wizard").read_text(encoding="utf-8")
+        helper_txt = HELPER.read_text(encoding="utf-8")
+        self.assertGreaterEqual(init_txt.count("1000>&-"), 2, "init.d background hooks must close procd flock fd 1000")
+        self.assertGreaterEqual(helper_txt.count("1000>&-"), 3, "canary launcher and daemon must close procd flock fd 1000")
+        self.assertIn("/tmp/bcw_scan_paused", helper_txt[helper_txt.index("cmd_canary_run()"):])
+        self.assertIn("timeout 3 /etc/init.d/zapret2wizard status", helper_txt)
+
+        # Bare IPv4 line before resolvable hostname must be skipped by target_domain & _domain_resolvable_ipv4
+        ipset_dir = self.work / "ipset"
+        (ipset_dir / "zapret_hosts_custom_tg2.txt").write_text("5.28.192.0\ncdn-telegram.org\nt.me\n", encoding="utf-8")
+        r = self.run_helper_sh(
+            """
+nslookup() {
+    case "$*" in
+        *"t.me"*) printf 'Name: t.me\\nAddress: 149.154.167.99\\n' ;;
+        *) printf 'Address: 127.0.0.1:53\\n' ;;
+    esac
+}
+getent() { return 1; }
+td=$(target_domain custom_tg2)
+ip_bad=0; _domain_resolvable_ipv4 5.28.192.0 >/dev/null && ip_bad=1
+cdn_bad=0; _domain_resolvable_ipv4 cdn-telegram.org >/dev/null && cdn_bad=1
+tme_ip=$(_domain_resolvable_ipv4 t.me || true)
+printf '%s|%s|%s|%s\\n' "$td" "$ip_bad" "$cdn_bad" "$tme_ip"
+"""
+        )
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.strip(), "cdn-telegram.org|0|0|149.154.167.99")
+
 
 if __name__ == "__main__":
     unittest.main()
