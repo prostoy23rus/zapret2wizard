@@ -42,6 +42,8 @@ local function classify(strat)
         return "syndata"
     elseif strat:find("wssize") then
         return "wssize"
+    elseif strat:find("ipfrag") then
+        return "ipfrag"
     elseif strat:find("multisplit") or strat:find("fakedsplit") then
         return "multisplit"
     else
@@ -49,35 +51,45 @@ local function classify(strat)
     end
 end
 
+local function strategy_needs_all(s)
+    local low = tostring(s or ""):lower()
+    if low:find("%-%-payload=all") then return true end
+    if low:find("data_phase_shield", 1, true) then return true end
+    if low:find("badsum:pos=2:nodrop", 1, true) then return true end
+    return false
+end
+
 local function clean_strategy(line)
-    if not line or line == "" or line:sub(1,1) == "#" or line:sub(1,1) == "*" then return nil end
+    if not line or line == "" or line:sub(1,1) == "#" or line:sub(1,1) == "*" then return nil, false end
     local nfqws_idx = line:find(" : nfqws2 ")
     if nfqws_idx then
         line = line:sub(nfqws_idx + 10)
     elseif line:sub(1, 7) == "nfqws2 " then
         line = line:sub(8)
     end
+    local needs_all = strategy_needs_all(line)
     -- Must contain --lua-desync or valid desync args
     if not line:find("lua%-desync") and not line:find("multisplit") and not line:find("multidisorder") and not line:find("fake") and not line:find("oob") and not line:find("tcp_md5") and not line:find("autottl") then
-        return nil
+        return nil, false
     end
     -- strip headers if attached anywhere in line
     line = line:gsub("%-%-payload=[^%s]+%s*", "")
     line = line:gsub("%-%-out%-range=[^%s]+%s*", "")
     line = line:gsub("%-%-in%-range=[^%s]+%s*", "")
     line = line:gsub("^%s*(.-)%s*$", "%1")
-    if line == "" then return nil end
-    return line
+    if line == "" then return nil, false end
+    return line, needs_all
 end
 
 local function parse_strategies(file_path)
     local f = io.open(file_path, "r")
-    if not f then return {} end
+    if not f then return {}, {} end
     local content = f:read("*a")
     f:close()
 
     local strats = {}
     local seen_strats = {}
+    local payload_map = {}
     -- Try JSON first
     local parsed = json.parse(content)
     if parsed and type(parsed) == "table" then
@@ -85,9 +97,10 @@ local function parse_strategies(file_path)
             for _, item in ipairs(parsed.strategies) do
                 local s = (type(item) == "table" and item.args) or (type(item) == "string" and item)
                 if s then
-                    local c = clean_strategy(s)
+                    local c, needs_all = clean_strategy(s)
                     if c and not seen_strats[c] then
                         seen_strats[c] = true
+                        if needs_all then payload_map[c] = "all" end
                         table.insert(strats, c)
                     end
                 end
@@ -96,27 +109,29 @@ local function parse_strategies(file_path)
             for _, p in ipairs(parsed.protocols) do
                 if type(p.strategies) == "table" then
                     for _, s in ipairs(p.strategies) do
-                        local c = clean_strategy(s)
+                        local c, needs_all = clean_strategy(s)
                         if c and not seen_strats[c] then
                             seen_strats[c] = true
+                            if needs_all then payload_map[c] = "all" end
                             table.insert(strats, c)
                         end
                     end
                 end
             end
         end
-        if #strats > 0 then return strats end
+        if #strats > 0 then return strats, payload_map end
     end
 
     -- Plain text lines
     for line in content:gmatch("[^\r\n]+") do
-        local c = clean_strategy(line)
+        local c, needs_all = clean_strategy(line)
         if c and not seen_strats[c] then
             seen_strats[c] = true
+            if needs_all then payload_map[c] = "all" end
             table.insert(strats, c)
         end
     end
-    return strats
+    return strats, payload_map
 end
 
 local function is_usable_for_target(strat, is_discord)
@@ -172,13 +187,14 @@ local function select_greedy_multinode(parsed, max_count, target)
         end
     end
 
-    local cands, seen_args = {}, {}
+    local cands, seen_args, payload_map = {}, {}, {}
     for _, item in ipairs(parsed.candidates or {}) do
         if type(item) == "table" then
             local raw = item.args or item.strategy or ""
-            local c = clean_strategy(raw)
+            local c, needs_all = clean_strategy(raw)
             if c and not seen_args[c] and is_usable_for_target(c, is_discord) then
                 seen_args[c] = true
+                if needs_all then payload_map[c] = "all" end
                 cands[#cands + 1] = {
                     args = c,
                     fam = classify(c),
@@ -187,7 +203,7 @@ local function select_greedy_multinode(parsed, max_count, target)
             end
         end
     end
-    if #cands == 0 then return {}, 0 end
+    if #cands == 0 then return {}, 0, payload_map end
 
     -- Exclude open/soft nodes where >=50% candidates achieve 100%, keeping hard GGC clusters.
     local hard_nodes = {}
@@ -266,7 +282,7 @@ local function select_greedy_multinode(parsed, max_count, target)
             end
         end
     end
-    return selected, covered_clusters
+    return selected, covered_clusters, payload_map
 end
 
 local function strip_tags(token)
@@ -275,7 +291,7 @@ local function strip_tags(token)
     return token
 end
 
-local function build_circular(strategies, fails, maxtime, mode, payload, nld)
+local function build_circular(strategies, fails, maxtime, mode, payload, nld, payload_map)
     fails = fails or 2
     maxtime = maxtime or 15
     payload = payload or "tls_client_hello"
@@ -300,20 +316,35 @@ local function build_circular(strategies, fails, maxtime, mode, payload, nld)
         -- общее состояние хоста, а фильтр пейлоада действует только на стратегии.
         "--payload=" .. payload
     }
+    local cur_payload = payload
 
     for i, strat in ipairs(strategies) do
         local tag = ":strategy=" .. i
         if i == #strategies and is_final then
             tag = tag .. ":final"
         end
+        local strat_all = (payload_map and payload_map[strat] == "all") or strategy_needs_all(strat)
 
-        -- Одна стратегия может состоять из нескольких desync-действий.
+        -- Одна стратегия может состоять из нескольких desync-действий;
+        -- сохраняем --payload=all для data_phase_shield / badsum:pos=2:nodrop / wssize.
         if strat:find("%-%-lua%-desync=") then
             for token in strat:gmatch("%-%-lua%-desync=([^%s]+)") do
-                table.insert(lines, "--lua-desync=" .. strip_tags(token) .. tag)
+                local clean_tok = strip_tags(token)
+                local tok_payload = (clean_tok:find("^wssize") or strat_all) and "all" or payload
+                if tok_payload ~= cur_payload then
+                    table.insert(lines, "--payload=" .. tok_payload)
+                    cur_payload = tok_payload
+                end
+                table.insert(lines, "--lua-desync=" .. clean_tok .. tag)
             end
         else
-            table.insert(lines, "--lua-desync=" .. strip_tags(strat) .. tag)
+            local clean_tok = strip_tags(strat)
+            local tok_payload = (clean_tok:find("^wssize") or strat_all) and "all" or payload
+            if tok_payload ~= cur_payload then
+                table.insert(lines, "--payload=" .. tok_payload)
+                cur_payload = tok_payload
+            end
+            table.insert(lines, "--lua-desync=" .. clean_tok .. tag)
         end
     end
 
@@ -344,10 +375,10 @@ local raw_content = f_raw:read("*a")
 f_raw:close()
 
 local parsed_json = json.parse(raw_content)
-local diverse
+local diverse, payload_map
 if type(parsed_json) == "table" and type(parsed_json.nodes) == "table" and type(parsed_json.candidates) == "table" then
     local covered_clusters
-    diverse, covered_clusters = select_greedy_multinode(parsed_json, max_count, target)
+    diverse, covered_clusters, payload_map = select_greedy_multinode(parsed_json, max_count, target)
     if #diverse == 0 then
         io.stderr:write("Error: no strategies found in " .. input_file .. "\n")
         os.exit(2)
@@ -356,13 +387,14 @@ if type(parsed_json) == "table" and type(parsed_json.nodes) == "table" and type(
         nld = 3
     end
 else
-    local strats = parse_strategies(input_file)
+    local strats, parsed_map = parse_strategies(input_file)
+    payload_map = parsed_map
     if #strats == 0 then
         io.stderr:write("Error: no strategies found in " .. input_file .. "\n")
         os.exit(2)
     end
     diverse = select_orthogonal(strats, max_count, target)
 end
-local script = build_circular(diverse, fails, maxtime, circ_mode, payload, nld)
+local script = build_circular(diverse, fails, maxtime, circ_mode, payload, nld, payload_map)
 
 print(script)

@@ -1,11 +1,12 @@
 {
-  "version": "0.50.1",
-  "release_date": "2026-12-10",
+  "version": "0.50.2",
+  "release_date": "2026-12-11",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(init,helper): закрыт унаследованный файловый дескриптор 1000 (procd_zapret2wizard.lock) в фоновых процессах canary и dead_clusters, а в cmd_diag добавлен timeout 3 с быстрым фоллбэком (исправлено зависание «📋 Скопировать диагностический отчёт» и возврата службы после скана)",
-    "fix(scan,dns): добавлена DNS-проверка _domain_resolvable_ipv4(), фильтр голых IPv4-строк в target_domain()/cmd_start() и пропуск curl rc=6 при автовыборе пробы (устранена ошибка DNS resolve failed на пресетах вроде Telegram/custom_*)",
-    "fix(canary): сторож canary_run пропускает итерацию во время паузы службы на сканирование/ремонт (/tmp/bcw_scan_paused, bcw_scan.lock), исключая ложные сбои в шапке"
+    "feat(scan,helper): добавлен pre-flight диагноз типа блокировки (ip_blocked / sni_blocked / data_throttle / open_or_soft) с приоритизацией data-фазы, а также поддержка tls12 в семействах 10–13 и фильтрация проб строго под активные протоколы домена",
+    "feat(scan,fingerprint): в probe_eval и generate_adaptive_corpus добавлены семейства ipfrag, reverse, TSPU 3.0 (clone, send_echo, data_badsum) и все 5 техник Wizard Lua DPI; Фаза 2 использует измеренный fake_ttl и вычитает уже проверенные строки Фазы 1",
+    "fix(scan,ranking): Фаза 3 (blockcheckw check) расширена на пользовательские пресеты custom_* и соцсети; автоприменение ранжирует топ-3 по verified → coverage → числу протоколов → EWMA скорости с полной классификацией семейств",
+    "fix(circular,evolve): в circular-builder.lua сохраняются --payload=all и ранняя позиция wssize с возвратом tls_client_hello (плюс семейство ipfrag); в evolve.lua сохранена связка hostfakesplit + split при кроссовере"
   ]
 }

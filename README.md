@@ -3,7 +3,7 @@
 **Простой обход блокировок YouTube, Discord, Twitch, X и Instagram на роутере OpenWrt.**
 Приложение работает на самом роутере, поэтому VPN и программы на телефонах, ноутбуках и телевизорах не нужны.
 
-[![Version](https://img.shields.io/badge/version-0.50.1-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.50.2-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)
@@ -224,7 +224,7 @@ blockcheckw-helper toggle <сервис>      # включить/выключи�
 blockcheckw-helper pkg_update    # обновление подписанным пакетом
 ```
 
-`class` показывает реакцию сети на пробы — это ориентир, а не точное определение оборудования провайдера. Разбор техник: [docs/ANALYSIS-2026-11.md](<./docs/ANALYSIS-2026-11.md>), журнал изменений подсистем (`0.48.10`–`0.50.1`): [docs/CHANGES-2026-12.md](<./docs/CHANGES-2026-12.md>).
+`class` показывает реакцию сети на пробы — это ориентир, а не точное определение оборудования провайдера. Разбор техник: [docs/ANALYSIS-2026-11.md](<./docs/ANALYSIS-2026-11.md>), журнал изменений подсистем (`0.48.10`–`0.50.2`): [docs/CHANGES-2026-12.md](<./docs/CHANGES-2026-12.md>).
 
 ## Что проверено
 

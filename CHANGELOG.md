@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.2] (2026-12-11)
+- **feat(scan,helper):** добавлен 5-секундный `diagnose_block_type()` (pre-flight диагноз `ip_blocked` / `sni_blocked` / `data_throttle` / `open_or_soft`) с приоритизацией data-фазы при дросселировании; в Фазе 1 добавлено покрытие `tls12` для семейств 10–13 и строгая фильтрация корпуса под активные протоколы домена.
+- **feat(scan,fingerprint):** отпечаток DPI (`probe_eval`) и адаптивный генератор Фазы 2 (`generate_adaptive_corpus`) расширены на семейства `ipfrag`, `reverse`, TSPU 3.0 (`clone`, `send_echo`, `data_badsum`) и все 5 приёмов Wizard Lua DPI (`wizard_temporal`, `wizard_shadow`, `wizard_recpoison`, `wizard_poly`, `wizard_shield`), а также используют измеренный `fake_ttl` и вычитают уже проверенных кандидатов Фазы 1.
+- **fix(scan,ranking):** верификация реальной передачи данных (`blockcheckw check` Фазы 3) включена для пресетов `custom_*`, `domains`, Instagram, X и Twitch; отбор топ-3 кандидатов ранжируется по `verified` → `coverage` → числу протоколов → `EWMA`-скорости из памяти с полной классификацией семейств.
+- **fix(circular,evolve):** в `circular-builder.lua` добавлено отдельное семейство `ipfrag` и динамическое переключение `--payload=all` для `data_phase_shield`, `badsum:pos=2:nodrop` и `wssize`; в `evolve.lua` убран сброс `hostfakesplit` в связке со `split`, `wssize` вынесен до `--payload=`, а data-фаза принудительно ставит `--payload=all`.
+- **test(ci):** добавлен набор из 7 офлайн-тестов `tools/test_selection_algorithm.py` в `.github/workflows/ci.yml`.
+
 ## [0.50.1] (2026-12-10)
 - **fix(init,helper):** закрыт унаследованный файловый дескриптор `1000` (`procd_zapret2wizard.lock`) в фоновых подпроцессах `init.d/zapret2wizard` и `cmd_canary_start_locked`/`cmd_canary_run`, устранивший вечную блокировку `/etc/init.d/zapret2wizard status|start|stop|restart`; в `cmd_diag()` статус `zapret2wizard`/`zeroblock` защищён `timeout 3` с быстрым фоллбэком по `nfqws2` (исправлено зависание «📋 Скопировать диагностический отчёт» > 20 с и восстановление службы после скана).
 - **fix(scan,dns):** добавлен `_domain_resolvable_ipv4()`, исправлен `target_domain()` (разделено присваивание `_slug` и пути hostlist + фильтрация голых IPv4-строк) и обновлена петля автовыбора пробы в `cmd_start()` (пропуск неразрешаемых доменов и `curl rc=6`), что устраняет `ERROR: DNS resolve failed` на пресетах со списками доменов и IP (включая `custom_*`).

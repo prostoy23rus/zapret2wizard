@@ -235,16 +235,19 @@ end
 local function compose_genome(g)
     local parts = {}
     if g.out_range then parts[#parts + 1] = "--out-range=" .. g.out_range end
-    parts[#parts + 1] = "--payload=" .. (g.payload or "tls_client_hello")
-    if g.in_range then parts[#parts + 1] = "--in-range=" .. g.in_range end
     if g.prefix then parts[#parts + 1] = "--lua-desync=" .. g.prefix end
+    local eff_payload = (g.shield or g.badsum_pair) and "all" or (g.payload or "tls_client_hello")
+    parts[#parts + 1] = "--payload=" .. eff_payload
+    if g.in_range then parts[#parts + 1] = "--in-range=" .. g.in_range end
     if g.shield then parts[#parts + 1] = "--lua-desync=" .. g.shield end
     if g.wizard then parts[#parts + 1] = "--lua-desync=" .. g.wizard end
     if g.clone then parts[#parts + 1] = "--lua-desync=" .. g.clone end
     if g.fake then parts[#parts + 1] = "--lua-desync=" .. g.fake end
     if g.badsum_pair then parts[#parts + 1] = "--lua-desync=" .. g.badsum_pair end
+    if g.hostfake and not g.wizard and not g.clone and not g.badsum_pair then
+        parts[#parts + 1] = "--lua-desync=" .. g.hostfake
+    end
     if g.split then parts[#parts + 1] = "--lua-desync=" .. g.split end
-    if g.hostfake and not g.split then parts[#parts + 1] = "--lua-desync=" .. g.hostfake end
     if g.extra then parts[#parts + 1] = "--lua-desync=" .. g.extra end
     return table.concat(parts, " ")
 end
@@ -274,7 +277,7 @@ local function crossover(a, b)
         fake = clone_p.clone and clone_p.fake or ((math.random(1, 2) == 1) and (ga.fake or gb.fake) or (gb.fake or ga.fake)),
         badsum_pair = (math.random(1, 2) == 1) and (ga.badsum_pair or gb.badsum_pair) or (gb.badsum_pair or ga.badsum_pair),
         split = (math.random(1, 2) == 1) and (gb.split or ga.split) or (ga.split or gb.split),
-        hostfake = ga.hostfake or gb.hostfake,
+        hostfake = (math.random(1, 2) == 1) and (ga.hostfake or gb.hostfake) or (gb.hostfake or ga.hostfake),
         extra = (math.random(1, 3) == 1) and (ga.extra or gb.extra) or nil,
     }
     -- Защита инварианта: fake:blob=hs* валиден только в паре со своим tls_client_hello_clone.
@@ -302,11 +305,12 @@ local function crossover(a, b)
             child.wizard = child.wizard:gsub("delay=[0-9]+", "delay=" .. tostring(random_of(WIZARD_DELAYS)), 1)
         end
     end
-    if child.wizard then
+    if child.wizard or child.clone or child.badsum_pair then
         child.hostfake = nil
-        if not child.shield then child.split = nil end
     end
-    if child.split then child.hostfake = nil end
+    if child.wizard and not child.shield then
+        child.split = nil
+    end
     return compose_genome(child)
 end
 

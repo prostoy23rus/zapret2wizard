@@ -875,10 +875,74 @@ _bcw_has_wizard_dpi() {
     return 1
 }
 
+diagnose_block_type() {
+    local domain="$1"
+    if [ "${BCW_SKIP_PREFLIGHT:-0}" = "1" ] || [ -z "$domain" ] || ! command -v curl >/dev/null 2>&1; then
+        printf 'unknown|000|0|0\n'
+        return 0
+    fi
+    local res rc http_code t_conn t_app sz is_zero_conn is_zero_app
+    res=$(curl -4 -k -sS --connect-timeout 3 -m 5 -o /dev/null -w '%{http_code}|%{time_connect}|%{time_appconnect}|%{size_download}' "https://$domain/" 2>/dev/null)
+    rc=$?
+    IFS='|' read -r http_code t_conn t_app sz <<EOF
+$res
+EOF
+    [ -n "$http_code" ] || http_code="000"
+    [ -n "$t_conn" ] || t_conn="0"
+    [ -n "$t_app" ] || t_app="0"
+    [ -n "$sz" ] || sz="0"
+    is_zero_conn=$(awk -v v="$t_conn" 'BEGIN { print ((v + 0) <= 0 ? 1 : 0) }' 2>/dev/null)
+    is_zero_app=$(awk -v v="$t_app" 'BEGIN { print ((v + 0) <= 0 ? 1 : 0) }' 2>/dev/null)
+
+    if [ "$is_zero_conn" = "1" ] && { [ "$rc" -eq 28 ] || [ "$rc" -eq 7 ]; }; then
+        local res2 rc2 code2 conn2 app2 sz2 zero_conn2
+        res2=$(curl -4 -k -sS --connect-timeout 2 -m 3 -o /dev/null -w '%{http_code}|%{time_connect}|%{time_appconnect}|%{size_download}' "https://$domain/" 2>/dev/null)
+        rc2=$?
+        IFS='|' read -r code2 conn2 app2 sz2 <<EOF
+$res2
+EOF
+        zero_conn2=$(awk -v v="${conn2:-0}" 'BEGIN { print ((v + 0) <= 0 ? 1 : 0) }' 2>/dev/null)
+        if [ "$zero_conn2" = "1" ] && { [ "$rc2" -eq 28 ] || [ "$rc2" -eq 7 ]; }; then
+            printf 'ip_blocked|%s|%s|%s\n' "${code2:-000}" "${sz2:-0}" "$rc2"
+            return 0
+        fi
+        http_code="${code2:-$http_code}"
+        t_conn="${conn2:-$t_conn}"
+        t_app="${app2:-$t_app}"
+        sz="${sz2:-$sz}"
+        rc="$rc2"
+        is_zero_conn="$zero_conn2"
+        is_zero_app=$(awk -v v="${t_app:-0}" 'BEGIN { print ((v + 0) <= 0 ? 1 : 0) }' 2>/dev/null)
+    fi
+
+    if [ "$is_zero_conn" = "0" ] && { [ "$is_zero_app" = "1" ] || [ "$http_code" = "000" ]; }; then
+        printf 'sni_blocked|%s|%s|%s\n' "$http_code" "$sz" "$rc"
+        return 0
+    fi
+
+    local sz_int
+    sz_int=$(awk -v v="${sz:-0}" 'BEGIN { printf "%d", v + 0 }' 2>/dev/null)
+    [ -n "$sz_int" ] || sz_int=0
+    if [ "$is_zero_app" = "0" ] && { [ "$rc" -eq 28 ] || [ "$rc" -eq 56 ] || [ "$rc" -eq 18 ]; } && [ "$sz_int" -le 32768 ]; then
+        printf 'data_throttle|%s|%s|%s\n' "$http_code" "$sz_int" "$rc"
+        return 0
+    fi
+
+    if [ "$http_code" != "000" ] && [ "$rc" -eq 0 ]; then
+        printf 'open_or_soft|%s|%s|%s\n' "$http_code" "$sz_int" "$rc"
+        return 0
+    fi
+
+    printf 'unknown|%s|%s|%s\n' "$http_code" "$sz_int" "$rc"
+}
+
 generate_smart_probe_corpus() {
     local preset="$1"
     local domain="$2"
     local probe_file="$3"
+    local protocols="${4:-tls12,tls13}"
+    local block_diag="${5:-}"
+    local ttl_file="${6:-}"
 
     local is_discord=0
     case "$preset" in
@@ -959,6 +1023,7 @@ curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-des
 
 # --- Family 10: DataNoAck, 7-точечный md5, seqovl 210, bin_noise triple (tachyon-desync) ---
 # PSH без ACK: DPI видит сегмент, но не связывает его с потоком; окно 16 КБ не встаёт.
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:tcp_flags_set=PSH:tcp_flags_unset=ACK:repeats=2 --lua-desync=multisplit:pos=sniext+1:seqovl=16
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:tcp_flags_set=PSH:tcp_flags_unset=ACK:repeats=2 --lua-desync=multisplit:pos=sniext+1:seqovl=16
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:tcp_md5
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=midsld:seqovl=210
@@ -968,6 +1033,7 @@ curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-des
 # --- Family 11: IP-фрагментация (ipfrag) и обратный порядок (youtubeUnblock) ---
 # DPI, который собирает TCP, но не IP, ломается на фрагментах; reverse меняет
 # порядок частей, чтобы сборщик увидел хвост раньше заголовка.
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=midsld:ipfrag:ipfrag_pos_tcp=32:ipfrag_disorder
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=midsld:ipfrag:ipfrag_pos_tcp=32
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=midsld:ipfrag:ipfrag_pos_tcp=32:ipfrag_disorder
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:ipfrag:ipfrag_pos_tcp=40:ipfrag_disorder
@@ -976,9 +1042,11 @@ curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-des
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=midsld:send:delay=50
 
 # --- Family 12: TSPU 3.0 (клон-фейк, send-эхо, двухсторонняя дробилка data-фазы с дозами badsum) ---
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5:repeats=6
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5:repeats=6
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs2 --lua-desync=fake:blob=hs2:tcp_md5:repeats=6 --lua-desync=multidisorder:pos=midsld
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=send:repeats=2 --lua-desync=multidisorder:pos=midsld
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=4 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multidisorder:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
@@ -991,19 +1059,24 @@ EOF
         [ "$is_discord" -eq 1 ] && _shield_w=0
         cat <<EOF >> "$probe_file"
 # --- Family 13: Wizard Custom Lua DPI Engine (temporal_choke, sni_shadow_overlap, tls_rec_poison, poly_rotor, data_phase_shield) ---
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=18:decoy=0:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=18:decoy=0:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=28:decoy=1:tcp_md5
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=20:decoy=1:badsum
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=midsld:overlap=16:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=midsld:overlap=16:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=midsld:overlap=16:tcp_md5
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=midsld:overlap=20:badsum
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=appdata:order=rev:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=appdata:order=rev:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=ccs:order=rev:tcp_md5
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=splitrec:order=rev:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_rec_poison:style=appdata:order=rev:badsum
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=poly_rotor:mode=mix:delay_max=22:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=poly_rotor:mode=mix:delay_max=22:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=poly_rotor:mode=mix:delay_max=22:tcp_md5
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=poly_rotor:mode=aggressive:delay_max=24:badsum
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=all --lua-desync=data_phase_shield:wsize=${_shield_w}:scale=6:data_pkts=4:split=2:tcp_ts=-600000 --lua-desync=tls_rec_poison:style=appdata:order=rev:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=data_phase_shield:wsize=${_shield_w}:scale=6:data_pkts=4:split=2:tcp_ts=-600000 --lua-desync=tls_rec_poison:style=appdata:order=rev:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=data_phase_shield:wsize=${_shield_w}:scale=6:data_pkts=4:split=2:badsum --lua-desync=multidisorder:pos=1,midsld
 EOF
@@ -1052,14 +1125,96 @@ EOF
 
     # TTL-калибровка (идея AutoTTL из tachyon-desync): фейк должен пройти
     # транзитный узел, но умереть до сервера. Дистанцию хопов измеряем сами.
-    local ttl=$(cmd_ttl_probe "$domain" 2>/dev/null | sed -n 's/.*"fake_ttl":\([0-9]*\).*/\1/p')
+    local ttl
+    ttl=$(cmd_ttl_probe "$domain" 2>/dev/null | sed -n 's/.*"fake_ttl":\([0-9]*\).*/\1/p')
     if [ -n "$ttl" ]; then
+        [ -n "$ttl_file" ] && printf '%s\n' "$ttl" > "$ttl_file" 2>/dev/null || true
         cat >> "$probe_file" <<EOF
 # --- Family 11: TTL-калибровка (ip_ttl=$ttl) ---
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=$ttl:repeats=2 --lua-desync=multisplit:pos=1,midsld
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=$ttl:repeats=2 --lua-desync=multisplit:pos=1,midsld
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:ip_ttl=$ttl
 EOF
     fi
+
+    # Фильтрация под активные протоколы (tls12 / tls13) и приоритизация data-фазы
+    lua - "$probe_file" "$protocols" "$block_diag" << 'POSTEOF' 2>/dev/null
+        local pfile = arg[1]
+        local protos = tostring(arg[2] or ""):lower()
+        local bdiag = tostring(arg[3] or "")
+        local want12 = protos:find("tls12", 1, true) ~= nil
+        local want13 = protos:find("tls13", 1, true) ~= nil
+        if not want12 and not want13 then
+            want12, want13 = true, true
+        end
+
+        local f = io.open(pfile, "r")
+        if not f then return end
+        local raw = {}
+        for line in f:lines() do raw[#raw + 1] = line end
+        f:close()
+
+        local function is_data_line(line)
+            return line:find("wssize", 1, true)
+                or line:find("data_phase_shield", 1, true)
+                or line:find("badsum:pos=2:nodrop", 1, true)
+        end
+
+        local comments, prio, rest = {}, {}, {}
+        local seen = {}
+        for _, line in ipairs(raw) do
+            if line:match("^%s*#") or line:match("^%s*$") then
+                comments[#comments + 1] = line
+            else
+                local emitted = line
+                if line:find("^curl_test_https_tls13 ") and not want13 then
+                    if want12 then
+                        emitted = line:gsub("^curl_test_https_tls13 ", "curl_test_https_tls12 ", 1)
+                    else
+                        emitted = nil
+                    end
+                elseif line:find("^curl_test_https_tls12 ") and not want12 then
+                    emitted = nil
+                end
+                if emitted and not seen[emitted] then
+                    seen[emitted] = true
+                    if bdiag == "data_throttle" and is_data_line(emitted) then
+                        prio[#prio + 1] = emitted
+                    else
+                        rest[#rest + 1] = emitted
+                    end
+                end
+            end
+        end
+
+        local out = io.open(pfile, "w")
+        if out then
+            if bdiag == "data_throttle" and #prio > 0 then
+                for _, l in ipairs(prio) do out:write(l .. "\n") end
+                for _, l in ipairs(rest) do out:write(l .. "\n") end
+            else
+                -- Rebuild preserving relative order for filtered corpus
+                local seen2 = {}
+                for _, line in ipairs(raw) do
+                    if line:match("^%s*#") or line:match("^%s*$") then
+                        out:write(line .. "\n")
+                    else
+                        local emitted = line
+                        if line:find("^curl_test_https_tls13 ") and not want13 then
+                            emitted = want12 and line:gsub("^curl_test_https_tls13 ", "curl_test_https_tls12 ", 1) or nil
+                        elseif line:find("^curl_test_https_tls12 ") and not want12 then
+                            emitted = nil
+                        end
+                        if emitted and not seen2[emitted] then
+                            seen2[emitted] = true
+                            out:write(emitted .. "\n")
+                        end
+                    end
+                end
+            end
+            out:close()
+        end
+POSTEOF
 }
 
 generate_adaptive_corpus() {
@@ -1068,14 +1223,30 @@ generate_adaptive_corpus() {
     local protocols="$3"
     local probe_output="$4"
     local out_corpus="$5"
+    local probe_corpus="${6:-}"
+    local fake_ttl="${7:-}"
+    local block_diag="${8:-}"
+    local has_wizard="0"
+    _bcw_has_wizard_dpi && has_wizard="1"
 
-    lua - "$domain" "$probe_output" "$out_corpus" "$PRESETS_FILE" "$preset" << 'EOF'
+    lua - "$domain" "$probe_output" "$out_corpus" "$PRESETS_FILE" "$preset" "$probe_corpus" "$fake_ttl" "$block_diag" "$protocols" "$has_wizard" << 'EOF'
         local json = require("luci.jsonc")
         local domain = arg[1]
         local probe_file = arg[2]
         local out_file = arg[3]
         local presets_file = arg[4]
         local preset = arg[5]
+        local probe_corpus_file = arg[6] or ""
+        local fake_ttl = tonumber(arg[7] or "")
+        local block_diag = tostring(arg[8] or "")
+        local protos = tostring(arg[9] or ""):lower()
+        local has_wizard = (arg[10] == "1")
+
+        local want12 = protos:find("tls12", 1, true) ~= nil
+        local want13 = protos:find("tls13", 1, true) ~= nil
+        if not want12 and not want13 then
+            want12, want13 = true, true
+        end
 
         local is_discord = (preset:lower():find("discord") ~= nil)
 
@@ -1092,7 +1263,15 @@ generate_adaptive_corpus() {
             wssize = false,
             multisplit = false,
             tcp_md5 = false,
-            autottl = false
+            autottl = false,
+            clone = false,
+            send_echo = false,
+            data_badsum = false,
+            wizard_temporal = false,
+            wizard_shadow = false,
+            wizard_recpoison = false,
+            wizard_poly = false,
+            wizard_shield = false
         }
 
         local f_fp = io.open("/tmp/blockcheckw_dpi_fingerprint.json", "r")
@@ -1104,6 +1283,35 @@ generate_adaptive_corpus() {
             end
         end
 
+        local function classify_probe_flags(al)
+            local is_wiz = al:find("temporal_choke") or al:find("sni_shadow_overlap")
+                or al:find("tls_rec_poison") or al:find("poly_rotor") or al:find("data_phase_shield")
+            local is_data_bs = al:find("badsum:pos=2:nodrop", 1, true) ~= nil
+            if al:find("pos=8,12", 1, true) or al:find("8,12", 1, true) then fams.geneva = true end
+            if al:find("hostfakesplit") or al:find("hostfake") then fams.hostfake = true end
+            if al:find("seqovl") then fams.seqovl = true end
+            if al:find("multidisorder") or al:find("fakeddisorder") then fams.multidisorder = true end
+            if (al:find("fake:blob") and not al:find("fake:blob=hs", 1, true)) or al:find("fake:badsum") or (al:find("badsum") and not is_wiz and not is_data_bs) then
+                fams.fake = true
+            end
+            if al:find("oob:") or al:find("urp=") then fams.oob = true end
+            if al:find("syndata") then fams.syndata = true end
+            if al:find("ipfrag") then fams.ipfrag = true end
+            if al:find("multidisorder:pos=midsld,1", 1, true) then fams.reverse = true end
+            if al:find("wssize") then fams.wssize = true end
+            if al:find("multisplit") then fams.multisplit = true end
+            if al:find("tcp_md5") then fams.tcp_md5 = true end
+            if al:find("autottl") then fams.autottl = true end
+            if al:find("tls_client_hello_clone") then fams.clone = true end
+            if al:find("send:repeats=") then fams.send_echo = true end
+            if is_data_bs then fams.data_badsum = true end
+            if al:find("temporal_choke") then fams.wizard_temporal = true end
+            if al:find("sni_shadow_overlap") then fams.wizard_shadow = true end
+            if al:find("tls_rec_poison") then fams.wizard_recpoison = true end
+            if al:find("poly_rotor") then fams.wizard_poly = true end
+            if al:find("data_phase_shield") then fams.wizard_shield = true end
+        end
+
         -- Check probe output directly as fallback
         local pf = io.open(probe_file, "r")
         if pf then
@@ -1112,21 +1320,14 @@ generate_adaptive_corpus() {
             local pstrats = pdata.strategies or {}
             for _, s in ipairs(pstrats) do
                 local a = (type(s) == "table" and s.args) or s
-                local al = a:lower()
-                if al:find("pos=8,12") or al:find("8,12") then fams.geneva = true end
-                if al:find("hostfakesplit") or al:find("hostfake") then fams.hostfake = true end
-                if al:find("seqovl") then fams.seqovl = true end
-                if al:find("multidisorder") then fams.multidisorder = true end
-                if al:find("fake:blob") or al:find("badsum") then fams.fake = true end
-                if al:find("oob:") or al:find("urp=") then fams.oob = true end
-                if al:find("syndata") then fams.syndata = true end
-                if al:find("ipfrag") then fams.ipfrag = true end
-                if al:find("multidisorder:pos=midsld,1") then fams.reverse = true end
-                if al:find("wssize") then fams.wssize = true end
-                if al:find("multisplit") then fams.multisplit = true end
-                if al:find("tcp_md5") then fams.tcp_md5 = true end
-                if al:find("autottl") then fams.autottl = true end
+                if a then classify_probe_flags(a:lower()) end
             end
+        end
+
+        if block_diag == "data_throttle" then
+            fams.data_badsum = true
+            if not is_discord then fams.wssize = true end
+            if has_wizard then fams.wizard_shield = true end
         end
 
         -- If probe was completely blocked or empty, enable broad modern coverage
@@ -1139,6 +1340,13 @@ generate_adaptive_corpus() {
             fams.multidisorder = true
             fams.fake = true
             fams.multisplit = true
+            fams.clone = true
+            fams.data_badsum = true
+            if has_wizard then
+                fams.wizard_recpoison = true
+                fams.wizard_poly = true
+                fams.wizard_shield = true
+            end
             if not is_discord then fams.wssize = true end
         end
 
@@ -1285,12 +1493,123 @@ generate_adaptive_corpus() {
             add_cand("--payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_autottl=-2,3-20:repeats=6 --lua-desync=multisplit:pos=1,midsld")
         end
 
-        -- Deduplicate candidates
+        -- 10. TSPU 3.0 mutations (clone-fake, send-echo, data-phase badsum)
+        if fams.clone then
+            for _, blob in ipairs({ "hs1", "hs2" }) do
+                for _, rep in ipairs({ 3, 4, 6 }) do
+                    for _, fool in ipairs({ "tcp_md5", "tcp_ts=-600000", "badsum" }) do
+                        add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=%s --lua-desync=fake:blob=%s:%s:repeats=%d", blob, blob, fool, rep))
+                        add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=%s --lua-desync=fake:blob=%s:%s:repeats=%d --lua-desync=multidisorder:pos=1,midsld", blob, blob, fool, rep))
+                    end
+                end
+                add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=%s --lua-desync=fake:blob=%s:tcp_md5:repeats=4 --lua-desync=multisplit:pos=sniext+1", blob, blob))
+            end
+        end
+        if fams.send_echo then
+            for _, rep in ipairs({ 2, 3 }) do
+                for _, p in ipairs({ "pos=midsld", "pos=1,midsld", "pos=1,sniext+1" }) do
+                    add_cand(string.format("--payload=tls_client_hello --lua-desync=send:repeats=%d --lua-desync=multidisorder:%s", rep, p))
+                    add_cand(string.format("--payload=tls_client_hello --lua-desync=send:repeats=%d --lua-desync=multisplit:%s", rep, p))
+                end
+            end
+        end
+        if fams.data_badsum then
+            for _, mode in ipairs({ "multisplit", "multidisorder" }) do
+                for _, rep in ipairs({ 2, 3, 4 }) do
+                    add_cand(string.format("--payload=all --lua-desync=%s:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=%d --lua-desync=%s:pos=1,midsld", mode, rep, mode))
+                    add_cand(string.format("--payload=all --lua-desync=%s:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=%d --lua-desync=%s:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1", mode, rep, mode))
+                end
+                add_cand(string.format("--payload=all --lua-desync=%s:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=3 --lua-desync=%s:pos=midsld", mode, mode))
+            end
+        end
+
+        -- 11. Wizard Family 13 mutations
+        if has_wizard then
+            local wiz_fools = { "tcp_ts=-600000", "tcp_md5", "badsum" }
+            if fams.wizard_temporal then
+                for _, delay in ipairs({ 12, 24, 35 }) do
+                    for _, pos in ipairs({ "midsld", "sniext+1" }) do
+                        for _, decoy in ipairs({ 0, 1 }) do
+                            for _, fool in ipairs(wiz_fools) do
+                                add_cand(string.format("--payload=tls_client_hello --lua-desync=temporal_choke:pos=%s:delay=%d:decoy=%d:%s", pos, delay, decoy, fool))
+                            end
+                        end
+                    end
+                end
+            end
+            if fams.wizard_shadow then
+                for _, ovl in ipairs({ 8, 16, 24, 32 }) do
+                    for _, sp in ipairs({ "midsld", "sniext+1" }) do
+                        for _, fool in ipairs(wiz_fools) do
+                            add_cand(string.format("--payload=tls_client_hello --lua-desync=sni_shadow_overlap:split=%s:overlap=%d:%s", sp, ovl, fool))
+                        end
+                    end
+                end
+            end
+            if fams.wizard_recpoison then
+                for _, st in ipairs({ "appdata", "ccs", "splitrec" }) do
+                    for _, ord in ipairs({ "rev", "fwd" }) do
+                        for _, fool in ipairs(wiz_fools) do
+                            add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_rec_poison:style=%s:order=%s:%s", st, ord, fool))
+                        end
+                    end
+                end
+            end
+            if fams.wizard_poly then
+                for _, md in ipairs({ "mix", "stealth", "aggressive" }) do
+                    for _, dm in ipairs({ 15, 28 }) do
+                        for _, fool in ipairs(wiz_fools) do
+                            add_cand(string.format("--payload=tls_client_hello --lua-desync=poly_rotor:mode=%s:delay_max=%d:%s", md, dm, fool))
+                        end
+                    end
+                end
+            end
+            if fams.wizard_shield then
+                local sw = is_discord and 0 or 1
+                for _, dp in ipairs({ 4, 6 }) do
+                    for _, sp in ipairs({ 2, 4 }) do
+                        for _, fool in ipairs(wiz_fools) do
+                            add_cand(string.format("--payload=all --lua-desync=data_phase_shield:wsize=%d:scale=6:data_pkts=%d:split=%d:%s --lua-desync=tls_rec_poison:style=appdata:order=rev:%s", sw, dp, sp, fool, fool))
+                            add_cand(string.format("--payload=all --lua-desync=data_phase_shield:wsize=%d:scale=6:data_pkts=%d:split=%d:%s --lua-desync=multidisorder:pos=1,midsld", sw, dp, sp, fool))
+                            add_cand(string.format("--payload=all --lua-desync=data_phase_shield:wsize=%d:scale=6:data_pkts=%d:split=%d:%s --lua-desync=hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000", sw, dp, sp, fool))
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 12. Measured fake_ttl mutations (when cmd_ttl_probe succeeded in Phase 1)
+        if fake_ttl and fake_ttl >= 2 and fake_ttl <= 9 then
+            add_cand(string.format("--payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=%d:repeats=3 --lua-desync=multisplit:pos=1,midsld", fake_ttl))
+            add_cand(string.format("--payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=%d:repeats=3 --lua-desync=multidisorder:pos=1,midsld", fake_ttl))
+            add_cand(string.format("--payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=%d:repeats=3 --lua-desync=multidisorder:pos=midsld", fake_ttl))
+            add_cand(string.format("--payload=tls_client_hello --lua-desync=fakeddisorder:pos=1,midsld:ip_ttl=%d", fake_ttl))
+            add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:ip_ttl=%d:repeats=3", fake_ttl))
+        end
+
+        -- Load already-tested Phase 1 lines so Phase 2 skips redundant repeats
+        local function norm_args(s)
+            return (tostring(s or "")):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+        end
+        local tried_p1 = {}
+        if probe_corpus_file ~= "" then
+            local pcf = io.open(probe_corpus_file, "r")
+            if pcf then
+                for line in pcf:lines() do
+                    local pa = line:match(": nfqws2%s+(.+)$")
+                    if pa then tried_p1[norm_args(pa)] = true end
+                end
+                pcf:close()
+            end
+        end
+
+        -- Deduplicate candidates and subtract Phase 1
         local seen = {}
         local unique = {}
         for _, c in ipairs(candidate_args) do
-            if not seen[c] then
-                seen[c] = true
+            local nc = norm_args(c)
+            if nc ~= "" and not tried_p1[nc] and not seen[nc] then
+                seen[nc] = true
                 table.insert(unique, c)
             end
         end
@@ -1298,8 +1617,12 @@ generate_adaptive_corpus() {
         local out = io.open(out_file, "w")
         if out then
             for _, c in ipairs(unique) do
-                out:write(string.format("curl_test_https_tls12 ipv4 %s : nfqws2 %s\n", domain, c))
-                out:write(string.format("curl_test_https_tls13 ipv4 %s : nfqws2 %s\n", domain, c))
+                if want12 then
+                    out:write(string.format("curl_test_https_tls12 ipv4 %s : nfqws2 %s\n", domain, c))
+                end
+                if want13 then
+                    out:write(string.format("curl_test_https_tls13 ipv4 %s : nfqws2 %s\n", domain, c))
+                end
             end
             out:close()
         end
@@ -1940,13 +2263,38 @@ cmd_start() {
                 fi
             ) &
 
+        local diag_raw block_diag="unknown" diag_code="000" diag_bytes="0" diag_rc="0"
+        diag_raw=$(diagnose_block_type "$domain" 2>/dev/null || echo "unknown|000|0|0")
+        IFS='|' read -r block_diag diag_code diag_bytes diag_rc <<EOF
+$diag_raw
+EOF
+        [ -n "$block_diag" ] || block_diag="unknown"
+        case "$block_diag" in
+            ip_blocked)
+                echo "[blockcheckw-helper] Pre-flight: возможен IP-блок ($domain: TCP connect timeout, rc=$diag_rc) — обход SNI/TLS может не сработать" >> "$LOG_FILE"
+                ;;
+            sni_blocked)
+                echo "[blockcheckw-helper] Pre-flight: SNI/TLS-блок ($domain: TCP OK, TLS срыв, code=$diag_code, rc=$diag_rc)" >> "$LOG_FILE"
+                ;;
+            data_throttle)
+                echo "[blockcheckw-helper] Pre-flight: обрыв/дросселирование потока ($domain: TLS OK, получено ${diag_bytes} Б, rc=$diag_rc) — приоритет data-фазе" >> "$LOG_FILE"
+                ;;
+            open_or_soft)
+                echo "[blockcheckw-helper] Pre-flight: домен отвечает ($domain: HTTP $diag_code, ${diag_bytes} Б)" >> "$LOG_FILE"
+                ;;
+        esac
+
         write_status "running" 15 "Фаза 1: Экспресс-тест векторов DPI ($domain)..."
 
         local probe_corpus="/tmp/blockcheckw_probe_corpus.txt"
         local probe_output="/tmp/blockcheckw_probe_output.txt"
-        rm -f "$probe_corpus" "$probe_output"
+        local probe_ttl_file="/tmp/blockcheckw_probe_ttl.$$"
+        local probe_ttl=""
+        rm -f "$probe_corpus" "$probe_output" "$probe_ttl_file"
 
-        generate_smart_probe_corpus "$target" "$domain" "$probe_corpus"
+        generate_smart_probe_corpus "$target" "$domain" "$probe_corpus" "$protocols" "$block_diag" "$probe_ttl_file"
+        [ -s "$probe_ttl_file" ] && probe_ttl=$(cat "$probe_ttl_file" 2>/dev/null | tr -dc '0-9')
+        rm -f "$probe_ttl_file"
 
         # L1/L2: если для домена или его /24 уже есть проверенная стратегия —
         # ставим её первой; забаненные для домена рецепты из корпуса убираем.
@@ -2039,10 +2387,20 @@ local fams = {
     fake = false,
     oob = false,
     syndata = false,
+    ipfrag = false,
+    reverse = false,
     wssize = false,
     multisplit = false,
     tcp_md5 = false,
-    autottl = false
+    autottl = false,
+    clone = false,
+    send_echo = false,
+    data_badsum = false,
+    wizard_temporal = false,
+    wizard_shadow = false,
+    wizard_recpoison = false,
+    wizard_poly = false,
+    wizard_shield = false
 }
 
 local parsed = json.parse(content)
@@ -2063,17 +2421,32 @@ for _, s in ipairs(strats) do
     if a and a ~= "" then
         count = count + 1
         local al = a:lower()
-        if al:find("pos=8,12") or al:find("8,12") then fams.geneva = true end
+        local is_wiz = al:find("temporal_choke") or al:find("sni_shadow_overlap")
+            or al:find("tls_rec_poison") or al:find("poly_rotor") or al:find("data_phase_shield")
+        local is_data_bs = al:find("badsum:pos=2:nodrop", 1, true) ~= nil
+        if al:find("pos=8,12", 1, true) or al:find("8,12", 1, true) then fams.geneva = true end
         if al:find("hostfakesplit") or al:find("hostfake") then fams.hostfake = true end
         if al:find("seqovl") then fams.seqovl = true end
-        if al:find("multidisorder") then fams.multidisorder = true end
-        if al:find("fake:blob") or al:find("badsum") then fams.fake = true end
+        if al:find("multidisorder") or al:find("fakeddisorder") then fams.multidisorder = true end
+        if (al:find("fake:blob") and not al:find("fake:blob=hs", 1, true)) or al:find("fake:badsum") or (al:find("badsum") and not is_wiz and not is_data_bs) then
+            fams.fake = true
+        end
         if al:find("oob:") or al:find("urp=") then fams.oob = true end
         if al:find("syndata") then fams.syndata = true end
+        if al:find("ipfrag") then fams.ipfrag = true end
+        if al:find("multidisorder:pos=midsld,1", 1, true) then fams.reverse = true end
         if al:find("wssize") then fams.wssize = true end
         if al:find("multisplit") then fams.multisplit = true end
         if al:find("tcp_md5") then fams.tcp_md5 = true end
         if al:find("autottl") then fams.autottl = true end
+        if al:find("tls_client_hello_clone") then fams.clone = true end
+        if al:find("send:repeats=") then fams.send_echo = true end
+        if is_data_bs then fams.data_badsum = true end
+        if al:find("temporal_choke") then fams.wizard_temporal = true end
+        if al:find("sni_shadow_overlap") then fams.wizard_shadow = true end
+        if al:find("tls_rec_poison") then fams.wizard_recpoison = true end
+        if al:find("poly_rotor") then fams.wizard_poly = true end
+        if al:find("data_phase_shield") then fams.wizard_shield = true end
     end
 end
 
@@ -2086,10 +2459,20 @@ local labels = {
     fake = "Fake Injection",
     oob = "OOB Out-of-Band",
     syndata = "SYN-Data Early Injection",
+    ipfrag = "IP Fragmentation",
+    reverse = "Reverse Disorder",
     wssize = "Window Clamping (wssize)",
     multisplit = "Multi-segmentation",
     tcp_md5 = "TCP MD5 Option (Routerich)",
-    autottl = "Auto-TTL Calibration"
+    autottl = "Auto-TTL Calibration",
+    clone = "TSPU 3.0 Clone-Fake",
+    send_echo = "TSPU 3.0 Send-Echo",
+    data_badsum = "TSPU 3.0 Data-Phase Badsum",
+    wizard_temporal = "Wizard Temporal Choke",
+    wizard_shadow = "Wizard SNI Shadow Overlap",
+    wizard_recpoison = "Wizard TLS Rec Poison",
+    wizard_poly = "Wizard Poly Rotor",
+    wizard_shield = "Wizard Data Phase Shield"
 }
 
 for k, active in pairs(fams) do
@@ -2141,7 +2524,7 @@ EOF
             adaptive_output="/tmp/blockcheckw_adaptive_output.txt"
             rm -f "$adaptive_corpus" "$adaptive_output"
 
-            generate_adaptive_corpus "$target" "$domain" "$protocols" "$probe_output" "$adaptive_corpus"
+            generate_adaptive_corpus "$target" "$domain" "$protocols" "$probe_output" "$adaptive_corpus" "$probe_corpus" "$probe_ttl" "$block_diag"
             mem filter "$adaptive_corpus" "$domain" >/dev/null 2>&1 || true
             mem rank "$adaptive_corpus" >/dev/null 2>&1 || true
             mem ewma_filter "$adaptive_corpus" 3000 >/dev/null 2>&1 || true
@@ -2313,15 +2696,23 @@ EOF
         # Пока только для «Встроенных хостов»: для YouTube/Discord гейт применения
         # проверяет видео/данные сам, а check с потолком 3 с может переранжировать
         # рабочие видео-стратегии ниже (тяжёлая главная страница > 3 с).
-        if [ -s "$OUTPUT_SCAN" ] && { [ "$target" = "builtin" ] || [ "$target" = "general" ]; } && [ -x /usr/bin/blockcheckw ] && /usr/bin/blockcheckw check --help 2>/dev/null | grep -q -- --from-file; then
+        local _phase3_ok=0
+        case "$target" in
+            builtin|general|domains|custom|custom_*|preset_instagram|instagram|preset_twitter|twitter|preset_twitch|twitch) _phase3_ok=1 ;;
+        esac
+        if [ -s "$OUTPUT_SCAN" ] && [ "$_phase3_ok" = "1" ] && [ -x /usr/bin/blockcheckw ] && /usr/bin/blockcheckw check --help 2>/dev/null | grep -q -- --from-file; then
             local check_cand="/tmp/bcw_check_candidates.txt"
             local check_report="/tmp/bcw_check_report.json"
             rm -f "$check_report"
-            # Топ-8 уникальных кандидатов, обе версии TLS — в формате vanilla
-            lua - "$OUTPUT_SCAN" "$domain" > "$check_cand" << 'CHKEOF' 2>/dev/null
+            # Топ-8 уникальных кандидатов с учётом активных протоколов — в формате vanilla
+            lua - "$OUTPUT_SCAN" "$domain" "$protocols" > "$check_cand" << 'CHKEOF' 2>/dev/null
 local json = require("luci.jsonc")
 local scan_file = arg[1]
 local dom = arg[2] or "rutracker.org"
+local protos = tostring(arg[3] or ""):lower()
+local want12 = protos:find("tls12", 1, true) ~= nil
+local want13 = protos:find("tls13", 1, true) ~= nil
+if not want12 and not want13 then want12, want13 = true, true end
 local f = io.open(scan_file, "r")
 local d = f and json.parse(f:read("*a")) or { strategies = {} }
 if f then f:close() end
@@ -2331,8 +2722,8 @@ for _, s in ipairs(d.strategies or {}) do
     local a = (type(s) == "table" and s.args) or s
     if a and a ~= "" and not seen[a] then
         seen[a] = true
-        print("curl_test_https_tls12 ipv4 " .. dom .. " : nfqws2 " .. a)
-        print("curl_test_https_tls13 ipv4 " .. dom .. " : nfqws2 " .. a)
+        if want12 then print("curl_test_https_tls12 ipv4 " .. dom .. " : nfqws2 " .. a) end
+        if want13 then print("curl_test_https_tls13 ipv4 " .. dom .. " : nfqws2 " .. a) end
         n = n + 1
     end
 end
@@ -2475,34 +2866,134 @@ EOF
             lua - "$OUTPUT_SCAN" "$OUTPUT_VANILLA" > "$candidates" << 'EOF' 2>/dev/null
 local json = require("luci.jsonc")
 local out, seen, fams = {}, {}, {}
+
+local function norm(s)
+    return (tostring(s or "")):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function classify_fam(strat)
+    local sl = tostring(strat or ""):lower()
+    if sl:find("poly_rotor") then return "wizard_poly"
+    elseif sl:find("tls_rec_poison") then return "wizard_recpoison"
+    elseif sl:find("temporal_choke") then return "wizard_temporal"
+    elseif sl:find("sni_shadow_overlap") then return "wizard_shadow"
+    elseif sl:find("data_phase_shield") then return "wizard_shield"
+    elseif sl:find("tls_client_hello_clone") then return "clone"
+    elseif sl:find("send:repeats=") then return "send_echo"
+    elseif sl:find("badsum:pos=2:nodrop", 1, true) then return "data_badsum"
+    elseif sl:find("ipfrag") then return "ipfrag"
+    elseif sl:find("hostfakesplit") or sl:find("hostfake") then return "hostfake"
+    elseif sl:find("pos=8,12", 1, true) or sl:find("pos=1,8,12", 1, true) or sl:find("8,12", 1, true) then return "geneva"
+    elseif sl:find("seqovl") then return "seqovl"
+    elseif sl:find("tcp_md5") then return "tcp_md5"
+    elseif sl:find("autottl") or sl:find("ip_autottl") then return "autottl"
+    elseif sl:find("multidisorder") or sl:find("fakeddisorder") then return "multidisorder"
+    elseif sl:find("fake:") or sl:find("badsum") then return "fake"
+    elseif sl:find("oob:") or sl:find("urp=") then return "oob"
+    elseif sl:find("syndata") then return "syndata"
+    elseif sl:find("wssize") then return "wssize"
+    elseif sl:find("multisplit") or sl:find("fakedsplit") then return "multisplit"
+    else return "other"
+    end
+end
+
 local function add(a)
     if type(a) ~= "string" or a == "" then return false end
-    a = a:gsub("^%s+", ""):gsub("%s+$", "")
+    a = norm(a)
     if a:sub(1, 2) ~= "--" or seen[a] then return false end
-    local fam = a:match("lua%-desync=([%w_]+)") or "other"
+    local fam = classify_fam(a)
     if fams[fam] then return false end
     fams[fam] = true
     seen[a] = true
     out[#out + 1] = a
     return true
 end
--- issue #9c: ранг сканера детерминирован — при равном coverage один и тот
--- же кандидат выигрывал каждый прогон (петля memory seed → тот же победитель).
--- Топ по coverage сохраняем, равных перемешиваем, семьи техник не смешиваем.
-local ranked = {}
+
+local function mem_hash(s)
+    local x = 5381
+    s = norm(s)
+    for idx = 1, #s do x = (x * 33 + s:byte(idx)) % 2147483647 end
+    return "h" .. tostring(x)
+end
+
+local recipes = {}
+do
+    local mf_path = os.getenv("BCW_STRATEGY_MEMORY_FILE") or "/etc/zapret2wizard/strategy_memory.json"
+    local mf = io.open(mf_path, "r")
+    if mf then
+        local ok, parsed = pcall(json.parse, mf:read("*a"))
+        mf:close()
+        if ok and type(parsed) == "table" and type(parsed.recipes) == "table" then
+            recipes = parsed.recipes
+        end
+    end
+end
+
+local function speed_tier_for(a)
+    local r = recipes[mem_hash(a)]
+    local ewma = type(r) == "table" and tonumber(r.ewma) or 0
+    if ewma and ewma > 0 then
+        if ewma <= 600 then return 3 end
+        if ewma <= 1500 then return 2 end
+        if ewma <= 3000 then return 1 end
+    end
+    return 0
+end
+
+local function light_tier_for(a)
+    local max_rep = 0
+    for rep in tostring(a):gmatch("repeats=(%d+)") do
+        local n = tonumber(rep) or 0
+        if n > max_rep then max_rep = n end
+    end
+    return (max_rep >= 5) and 0 or 1
+end
+
+-- Ранг с учётом Фазы 3 (verified), coverage, числа покрытых протоколов,
+-- EWMA скорости из памяти и лёгкости стратегии; точные ничьи перемешиваем.
+local agg, order = {}, {}
 local f = io.open(arg[1], "r")
 if f then
     local d = json.parse(f:read("*a")) or {}
     f:close()
     for _, s in ipairs(d.strategies or {}) do
         local a = (type(s) == "table" and s.args) or s
-        if type(a) == "string" and a:sub(1, 2) == "--" then
-            local cov = 0
-            if type(s) == "table" and s.coverage then cov = tonumber(s.coverage) or 0 end
-            ranked[#ranked + 1] = { args = a, cov = cov }
+        if type(a) == "string" then
+            a = norm(a)
+            if a:sub(1, 2) == "--" then
+                local cov = (type(s) == "table" and tonumber(s.coverage)) or 0
+                local ver = (type(s) == "table" and s.verified == true) and 1 or 0
+                local proto = (type(s) == "table" and type(s.protocol) == "string" and s.protocol ~= "") and s.protocol or nil
+                local rec = agg[a]
+                if not rec then
+                    rec = {
+                        args = a,
+                        verified = ver,
+                        cov = cov,
+                        protos = {},
+                        proto_cnt = 0,
+                        speed = speed_tier_for(a),
+                        light = light_tier_for(a),
+                        idx = #order + 1,
+                    }
+                    agg[a] = rec
+                    order[#order + 1] = rec
+                else
+                    if ver > rec.verified then rec.verified = ver end
+                    if cov > rec.cov then rec.cov = cov end
+                end
+                if proto and not rec.protos[proto] then
+                    rec.protos[proto] = true
+                    rec.proto_cnt = rec.proto_cnt + 1
+                end
+            end
         end
     end
 end
+for _, rec in ipairs(order) do
+    if rec.proto_cnt == 0 then rec.proto_cnt = 1 end
+end
+
 -- BCW_CANDIDATE_SEED=0 отключает перемешивание (детерминированные тесты/CI),
 -- 1+ — воспроизводимое перемешивание, пусто — случайное на каждый прогон.
 local cand_seed = os.getenv("BCW_CANDIDATE_SEED")
@@ -2512,8 +3003,6 @@ if do_shuffle then
     if n_seed and n_seed > 0 then
         pcall(math.randomseed, math.floor(n_seed) % 2147483647)
     else
-        -- os.time() имеет разрешение в секунду: два прогона в одну секунду
-        -- дали бы одинаковый порядок. Энтропия из /dev/urandom, запасной — time.
         local seed = nil
         local rf = io.open("/dev/urandom", "rb")
         if rf then
@@ -2524,24 +3013,40 @@ if do_shuffle then
                 seed = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
             end
         end
-        -- randomseed в разных сборках Lua требует целое в 32-битном
-        -- диапазоне; pcall чтобы кривой seed никогда не ломал подбор.
         local ok_seed = pcall(math.randomseed, math.floor((seed or os.time()) % 2147483647))
         if not ok_seed then pcall(math.randomseed, math.floor(os.time()) % 2147483647) end
     end
 end
-table.sort(ranked, function(x, y) return x.cov > y.cov end)
+
+table.sort(order, function(x, y)
+    if x.verified ~= y.verified then return x.verified > y.verified end
+    if x.cov ~= y.cov then return x.cov > y.cov end
+    if x.proto_cnt ~= y.proto_cnt then return x.proto_cnt > y.proto_cnt end
+    if x.speed ~= y.speed then return x.speed > y.speed end
+    if x.light ~= y.light then return x.light > y.light end
+    return x.idx < y.idx
+end)
+
+local function same_tier(x, y)
+    return x.verified == y.verified
+        and x.cov == y.cov
+        and x.proto_cnt == y.proto_cnt
+        and x.speed == y.speed
+        and x.light == y.light
+end
+
 local i = 1
-while do_shuffle and i <= #ranked do
+while do_shuffle and i <= #order do
     local j = i
-    while j < #ranked and ranked[j + 1].cov == ranked[i].cov do j = j + 1 end
+    while j < #order and same_tier(order[j + 1], order[i]) do j = j + 1 end
     for k = j, i + 1, -1 do
         local m = math.random(i, k)
-        ranked[k], ranked[m] = ranked[m], ranked[k]
+        order[k], order[m] = order[m], order[k]
     end
     i = j + 1
 end
-for _, st in ipairs(ranked) do
+
+for _, st in ipairs(order) do
     if add(st.args) and #out >= 3 then break end
 end
 if #out < 3 then
@@ -2553,9 +3058,11 @@ if #out < 3 then
             if a then lines[#lines + 1] = a end
         end
         vf:close()
-        for k = #lines, 2, -1 do
-            local m = math.random(1, k)
-            lines[k], lines[m] = lines[m], lines[k]
+        if do_shuffle then
+            for k = #lines, 2, -1 do
+                local m = math.random(1, k)
+                lines[k], lines[m] = lines[m], lines[k]
+            end
         end
         for _, a in ipairs(lines) do
             if add(a) and #out >= 3 then break end
