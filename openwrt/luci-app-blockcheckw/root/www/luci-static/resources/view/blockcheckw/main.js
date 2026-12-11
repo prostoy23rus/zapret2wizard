@@ -1053,9 +1053,9 @@ return view.extend({
 			'.bcw-notif-wrap{position:relative;display:inline-flex;}',
 			'.bcw-notif-btn{position:relative;min-width:34px;padding:0 10px;}',
 			'.bcw-notif-badge{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#e5605c;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.35);}',
-			'.bcw-notif-popover{position:absolute;right:0;top:40px;width:360px;max-width:92vw;max-height:420px;display:flex;flex-direction:column;background:var(--bcw-bg-card);border:1px solid var(--bcw-border-card);border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.45);z-index:9500;overflow:hidden;}',
+			'.bcw-notif-popover{position:fixed;left:8px;top:48px;width:360px;max-width:calc(100vw - 16px);max-height:420px;display:flex;flex-direction:column;background:var(--bcw-bg-card);border:1px solid var(--bcw-border-card);border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.45);z-index:9500;overflow:hidden;}',
 			'.bcw-notif-hdr{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--bcw-border-divider);font-weight:700;font-size:13px;color:var(--bcw-text-title);}',
-			'.bcw-notif-list{overflow-y:auto;max-height:340px;padding:6px;}',
+			'.bcw-notif-list{overflow-y:auto;flex:1 1 auto;min-height:0;max-height:340px;padding:6px;}',
 			'.bcw-notif-item{display:flex;gap:10px;padding:9px 10px;border-radius:8px;border-bottom:1px solid var(--bcw-border-divider);font-size:12px;line-height:1.4;}',
 			'.bcw-notif-item:last-child{border-bottom:0;}',
 			'.bcw-notif-item.unread{background:var(--bcw-accent-soft);}',
@@ -1331,10 +1331,10 @@ return view.extend({
 			type: 'button',
 			class: 'bcw-header-item bcw-header-btn bcw-notif-btn',
 			title: 'Уведомления и действия автопилота',
+			'aria-expanded': 'false',
 			click: function(e) {
 				e.stopPropagation();
-				notifState.open = !notifState.open;
-				notifPopoverEl.style.display = notifState.open ? 'flex' : 'none';
+				setNotifOpen(!notifState.open);
 				if (notifState.open && notifState.unread > 0) {
 					fs.exec(HELPER_BIN, ['notifications_read']).then(function() {
 						notifState.unread = 0;
@@ -1344,14 +1344,56 @@ return view.extend({
 				}
 			}
 		}, [E('span', {}, '🔔'), notifBadgeEl]);
+		function positionNotifPopover() {
+			if (!notifPopoverEl || !btnNotifEl || !notifState.open) return;
+			var rect = btnNotifEl.getBoundingClientRect();
+			var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+			var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+			var margin = 8;
+			var popW = Math.min(360, Math.max(220, vw - margin * 2));
+			var left = rect.right - popW;
+			if (left < margin) left = rect.left;
+			left = Math.max(margin, Math.min(left, vw - popW - margin));
+			var belowTop = rect.bottom + 8;
+			var availBelow = vh - belowTop - margin;
+			var availAbove = rect.top - margin - 8;
+			if (availBelow < 200 && availAbove > availBelow) {
+				notifPopoverEl.style.top = 'auto';
+				notifPopoverEl.style.bottom = Math.max(margin, Math.round(vh - rect.top + 8)) + 'px';
+				notifPopoverEl.style.maxHeight = Math.max(140, Math.min(420, Math.floor(availAbove))) + 'px';
+			} else {
+				notifPopoverEl.style.bottom = 'auto';
+				notifPopoverEl.style.top = Math.max(margin, Math.round(belowTop)) + 'px';
+				notifPopoverEl.style.maxHeight = Math.max(140, Math.min(420, Math.floor(availBelow))) + 'px';
+			}
+			notifPopoverEl.style.width = Math.round(popW) + 'px';
+			notifPopoverEl.style.left = Math.round(left) + 'px';
+			notifPopoverEl.style.right = 'auto';
+		}
+		function setNotifOpen(open) {
+			notifState.open = !!open;
+			notifPopoverEl.style.display = notifState.open ? 'flex' : 'none';
+			btnNotifEl.setAttribute('aria-expanded', notifState.open ? 'true' : 'false');
+			if (notifState.open) positionNotifPopover();
+		}
 		var notifWrapEl = E('div', { class: 'bcw-notif-wrap' }, [btnNotifEl, notifPopoverEl]);
 		try {
 			document.addEventListener('click', function(ev) {
 				if (notifState.open && notifWrapEl && !notifWrapEl.contains(ev.target)) {
-					notifState.open = false;
-					notifPopoverEl.style.display = 'none';
+					setNotifOpen(false);
 				}
 			});
+			document.addEventListener('keydown', function(ev) {
+				if (notifState.open && (ev.key === 'Escape' || ev.key === 'Esc')) {
+					setNotifOpen(false);
+				}
+			});
+			window.addEventListener('resize', function() {
+				if (notifState.open) positionNotifPopover();
+			}, { passive: true });
+			window.addEventListener('scroll', function() {
+				if (notifState.open) positionNotifPopover();
+			}, { passive: true });
 		} catch (e) {}
 
 		function renderNotificationsPopover() {
@@ -1395,7 +1437,7 @@ return view.extend({
 
 		var headerRightActions = E('div', {
 			class: 'bcw-header-actions',
-			style: 'display: flex; align-items: center; gap: 8px; flex-wrap: wrap;'
+			style: 'display: flex; align-items: center; justify-content: flex-end; margin-left: auto; gap: 8px; flex-wrap: wrap;'
 		}, [
 			notifWrapEl,
 			themeSelectEl,
@@ -3061,33 +3103,276 @@ return view.extend({
 			return ['preset_youtube', 'preset_discord', 'preset_twitch', 'preset_x', 'preset_instagram', 'builtin'].indexOf(currentTarget) !== -1;
 		}
 
-		var batchInfoEl = E('div', { style: 'font-size: 12px; color: #abb2bf; line-height: 1.5;' }, '');
+		var batchInfoEl = E('div', { style: 'font-size: 12px; color: var(--bcw-text-muted, #abb2bf); line-height: 1.5;' }, '');
+		var batchWinnersEl = E('div', {
+			id: 'bcw-batch-winners',
+			style: 'display: none; flex-basis: 100%; margin-top: 6px; padding: 10px 12px; background: rgba(35, 209, 96, 0.06); border: 1px solid rgba(35, 209, 96, 0.30); border-radius: 8px;'
+		}, '');
+		var batchLogEl = E('div', {
+			id: 'bcw-batch-log',
+			style: 'display: none; flex-basis: 100%; max-height: 220px; overflow-y: auto; margin-top: 4px; padding: 8px 10px; background: #0c1016; border: 1px solid var(--bcw-border-divider, rgba(255,255,255,0.12)); border-radius: 6px; font: 11px/1.5 ui-monospace, monospace; color: #cfe0ff;'
+		}, '');
+		var batchRunId = '';
+		var lastBatchStatus = null;
 		var btnBatchStop = E('button', {
 			class: 'bcw-btn-sm cbi-button cbi-button-negative',
 			style: 'height: 30px; padding: 0 12px; font-size: 12px; white-space: nowrap; display: none;',
 			click: function() {
 				btnBatchStop.disabled = true;
 				batchInfoEl.textContent = '⏹ Останавливаю после текущего кандидата (текущая проверка не прерывается)…';
-				fs.exec(HELPER_BIN, ['apply_all_stop']).catch(function() {});
+				var stopArgs = ['apply_all_stop'];
+				if (batchRunId) { stopArgs.push('--id', batchRunId); }
+				fs.exec(HELPER_BIN, stopArgs).catch(function() {});
 			}
 		}, '⏹ Остановить');
 		var btnBatchApply = E('button', {
 			class: 'bcw-btn-sm cbi-button cbi-button-action',
 			style: 'height: 30px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap;',
-			title: 'Применить и проверить все найденные стратегии по очереди; остановка на первой подтверждённой',
+			title: 'Применить и проверить найденные стратегии с чередованием приёмов DPI',
 			click: function() { confirmBatchApply(); }
 		}, '🔁 Перебрать все найденные');
 		var batchBar = E('div', {
 			style: 'display: none; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: rgba(97,175,239,0.07); border: 1px solid rgba(97,175,239,0.25); border-radius: 8px;'
-		}, [btnBatchApply, btnBatchStop, batchInfoEl]);
+		}, [btnBatchApply, btnBatchStop, batchInfoEl, batchWinnersEl, batchLogEl]);
 
 		var applyAllPoller = null;
+		function renderBatchToScanMonitor(st) {
+			if (!st || !unifiedScanCard || !monitorCard) return;
+			var hasData = !!(st.running || st.result || (st.log && String(st.log).trim()) || (Array.isArray(st.entries) && st.entries.length));
+			if (!hasData) return;
+			unifiedScanCard.style.display = '';
+			monitorCard.style.display = 'block';
+			if (scanLogWrapEl) scanLogWrapEl.style.display = '';
+			if (btnCopyDiagOnError) btnCopyDiagOnError.style.display = 'none';
+			if (lineParamsBoxEl) lineParamsBoxEl.style.display = 'none';
+			if (progressTimerEl) progressTimerEl.textContent = '';
+
+			var i = st.index || 0;
+			var total = st.total || 0;
+			var pct = 0;
+			if (st.running || st.result === 'running') {
+				pct = total > 0 ? Math.min(98, Math.max(5, Math.round(((Math.max(i - 1, 0) + 0.35) / total) * 100))) : 8;
+				if (progressPhaseEl) {
+					progressPhaseEl.textContent = 'Перебор стратегий (' + (st.mode === 'best' ? 'лучшая по скорости' : 'до 3/3') + '): ' + i + '/' + total;
+					progressPhaseEl.style.color = '#00d1b2';
+				}
+				if (progressBarEl) progressBarEl.style.background = 'linear-gradient(90deg, #3273dc, #00d1b2)';
+				if (progressTextEl) progressTextEl.textContent = 'Проверяю ' + i + '/' + total + (st.best_stab ? (' · лидер ' + (st.best_fam || '') + ' ' + st.best_stab) : '');
+				if (monitorSuccessAlertEl) monitorSuccessAlertEl.style.display = 'none';
+				if (scanLogStateEl) { scanLogStateEl.textContent = '● идёт перебор'; scanLogStateEl.style.color = '#00d1b2'; }
+			} else if (st.result === 'applied') {
+				pct = 100;
+				if (progressPhaseEl) { progressPhaseEl.textContent = 'Перебор завершён'; progressPhaseEl.style.color = '#23d160'; }
+				if (progressBarEl) progressBarEl.style.background = '#23d160';
+				if (progressTextEl) progressTextEl.textContent = st.message || 'Стратегия применена и проверена';
+				if (monitorSuccessAlertEl) monitorSuccessAlertEl.style.display = 'block';
+				if (scanLogStateEl) { scanLogStateEl.textContent = '✓ завершён'; scanLogStateEl.style.color = '#98c379'; }
+			} else if (st.result === 'stopped') {
+				pct = total > 0 ? Math.min(99, Math.round((i / total) * 100)) : 0;
+				if (progressPhaseEl) { progressPhaseEl.textContent = 'Перебор остановлен'; progressPhaseEl.style.color = '#e5c07b'; }
+				if (progressBarEl) progressBarEl.style.background = '#e5c07b';
+				if (progressTextEl) progressTextEl.textContent = st.message || 'Перебор остановлен пользователем';
+				if (monitorSuccessAlertEl) monitorSuccessAlertEl.style.display = 'none';
+				if (scanLogStateEl) { scanLogStateEl.textContent = '⏹ остановлен'; scanLogStateEl.style.color = '#e5c07b'; }
+			} else {
+				pct = 100;
+				if (progressPhaseEl) { progressPhaseEl.textContent = 'Перебор не дал замены'; progressPhaseEl.style.color = '#ff3860'; }
+				if (progressBarEl) progressBarEl.style.background = '#ff3860';
+				if (progressTextEl) progressTextEl.textContent = st.message || 'Ни одна стратегия не подтвердилась';
+				if (monitorSuccessAlertEl) monitorSuccessAlertEl.style.display = 'none';
+				if (scanLogStateEl) { scanLogStateEl.textContent = '✗ ошибка'; scanLogStateEl.style.color = '#ff3860'; }
+			}
+			if (progressBarEl) progressBarEl.style.width = pct + '%';
+			if (progressPercentEl) progressPercentEl.textContent = pct + '%';
+
+			if (scanLogPreEl && st.log && String(st.log).trim() !== '') {
+				var nearBottom = (scanLogPreEl.scrollHeight - scanLogPreEl.scrollTop - scanLogPreEl.clientHeight) < 36;
+				scanLogPreEl.textContent = String(st.log).trim();
+				if (nearBottom || ((st.running || st.result === 'running') && scanLogPreEl.scrollTop === 0)) {
+					scanLogPreEl.scrollTop = scanLogPreEl.scrollHeight;
+				}
+			}
+		}
+
+		function copyWinnerText(text, btn) {
+			var prev = btn.textContent;
+			function flash() {
+				btn.textContent = '✓';
+				setTimeout(function() { btn.textContent = prev; }, 1200);
+			}
+			if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(text).then(flash).catch(function() {});
+				return;
+			}
+			var ta = document.createElement('textarea');
+			ta.value = text;
+			ta.style.position = 'fixed';
+			ta.style.opacity = '0';
+			document.body.appendChild(ta);
+			ta.focus();
+			ta.select();
+			try { if (document.execCommand('copy')) flash(); } catch (e) {}
+			document.body.removeChild(ta);
+		}
+
+		function parseStabOk(stabStr) {
+			var m = String(stabStr || '').match(/^(\d+)/);
+			return m ? (parseInt(m[1], 10) || 0) : 0;
+		}
+
+		function renderBatchWinners(st) {
+			if (!st || !batchWinnersEl) return;
+			if (st.target && st.target !== currentTarget) {
+				batchWinnersEl.style.display = 'none';
+				return;
+			}
+			var entries = Array.isArray(st.entries) ? st.entries : [];
+			var passed = entries.filter(function(e) {
+				return e && (e.status === 'ok' || e.status === 'unstable') && e.args;
+			});
+			if (!passed.length) {
+				batchWinnersEl.style.display = 'none';
+				return;
+			}
+			passed.sort(function(a, b) {
+				var aFull = a.status === 'ok' ? 1 : 0;
+				var bFull = b.status === 'ok' ? 1 : 0;
+				if (aFull !== bFull) return bFull - aFull;
+				var aOk = parseStabOk(a.stab);
+				var bOk = parseStabOk(b.stab);
+				if (aOk !== bOk) return bOk - aOk;
+				var aMs = (a.ms && a.ms > 0) ? a.ms : 999999;
+				var bMs = (b.ms && b.ms > 0) ? b.ms : 999999;
+				if (aMs !== bMs) return aMs - bMs;
+				return (a.idx || 0) - (b.idx || 0);
+			});
+
+			while (batchWinnersEl.firstChild) batchWinnersEl.removeChild(batchWinnersEl.firstChild);
+			batchWinnersEl.appendChild(E('div', {
+				style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;'
+			}, [
+				E('div', { style: 'font-size: 13px; font-weight: 700; color: #3fb950;' },
+					'🏆 Подтверждённые кандидаты перебора (' + passed.length + ' из ' + entries.length + ')'),
+				E('div', { style: 'font-size: 11px; color: var(--bcw-text-muted, #8b949e);' },
+					'отсортированы по стабильности и скорости · #1 применяется автоматически')
+			]));
+
+			var targetForApply = st.target || currentTarget;
+			var lockBtns = !!(st.running || batchApplyRunning);
+			var listWrap = E('div', { style: 'display: flex; flex-direction: column; gap: 8px;' });
+
+			passed.forEach(function(e, rank) {
+				var isFull = e.status === 'ok';
+				var statusBadge = E('span', {
+					class: 'badge',
+					style: isFull
+						? 'background: rgba(63,185,80,0.18); color: #3fb950; border: 1px solid rgba(63,185,80,0.4); font-weight: 700;'
+						: 'background: rgba(229,192,123,0.18); color: #e5c07b; border: 1px solid rgba(229,192,123,0.4); font-weight: 700;'
+				}, (isFull ? '✓ ' : '◐ ') + (e.stab || (isFull ? '3/3' : '?')));
+
+				var famBadge = E('span', {
+					class: 'badge',
+					style: 'background: rgba(97,175,239,0.14); color: #61afef;'
+				}, e.fam || 'other');
+
+				var speedText = (e.ms && e.ms > 0) ? (e.ms + ' мс') : '';
+				var sizeText = (e.bytes && e.bytes > 0) ? (Math.round(e.bytes / 102.4) / 10 + ' КБ') : '';
+				var metricStr = [speedText, sizeText].filter(Boolean).join(' · ');
+
+				var btnCopy = E('button', {
+					class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+					style: 'height: 28px; padding: 0 9px; font-size: 12px;',
+					title: 'Скопировать аргументы стратегии',
+					click: function() { copyWinnerText(e.args, this); }
+				}, '📋');
+
+				var btnApply = E('button', {
+					class: 'bcw-btn-sm cbi-button cbi-button-action',
+					style: 'height: 28px; padding: 0 11px; font-size: 12px; font-weight: 600; white-space: nowrap;',
+					disabled: lockBtns ? 'disabled' : null,
+					title: lockBtns ? 'Дождитесь окончания перебора' : 'Применить и проверить эту стратегию',
+					click: function() { applyStrategyFromCard(e.args, this, targetForApply); }
+				}, '⚡ Применить');
+
+				listWrap.appendChild(E('div', {
+					style: 'padding: 8px 10px; border-radius: 6px; background: var(--bcw-bg-card-sub, rgba(13,17,23,0.55)); border: 1px solid ' + (rank === 0 ? 'rgba(63,185,80,0.45)' : 'var(--bcw-border-sub, rgba(255,255,255,0.1))') + ';'
+				}, [
+					E('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;' }, [
+						E('div', { style: 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;' }, [
+							E('strong', { style: 'font-size: 12.5px;' }, '#' + (rank + 1) + ' (шаг #' + (e.idx || '?') + ')'),
+							rank === 0 ? E('span', { class: 'badge', style: 'background: rgba(63,185,80,0.2); color: #3fb950; font-weight: 700;' }, '★ лидер') : '',
+							statusBadge,
+							famBadge,
+							metricStr ? E('span', { style: 'font-size: 11.5px; color: var(--bcw-text-muted, #abb2bf);' }, metricStr) : ''
+						]),
+						E('div', { style: 'display: flex; align-items: center; gap: 6px;' }, [btnCopy, btnApply])
+					]),
+					E('div', {
+						style: 'padding: 5px 8px; border-radius: 5px; background: #0c1016; color: #cfe0ff; font: 11px/1.4 ui-monospace, monospace; word-break: break-all; user-select: text;'
+					}, e.args)
+				]));
+			});
+
+			batchWinnersEl.appendChild(listWrap);
+			batchWinnersEl.style.display = 'block';
+		}
+
+		function renderBatchEntries(st) {
+			if (!st) return;
+			lastBatchStatus = st;
+			renderBatchWinners(st);
+			if (st.target && st.target !== currentTarget) {
+				batchLogEl.style.display = 'none';
+				return;
+			}
+			var entries = Array.isArray(st.entries) ? st.entries : [];
+			var metaParts = [];
+			if (st.mode === 'best') metaParts.push('режим: лучшая из N');
+			if (st.skipped_banned > 0) metaParts.push('пропущено из бана: ' + st.skipped_banned);
+			if (st.skipped_active > 0) metaParts.push('пропущена текущая');
+			if (st.best_stab) metaParts.push('лидер: ' + (st.best_fam ? (st.best_fam + ' ') : '') + st.best_stab + (st.best_ms > 0 ? (' · ' + st.best_ms + ' мс') : ''));
+			if (!entries.length && !metaParts.length) return;
+			while (batchLogEl.firstChild) batchLogEl.removeChild(batchLogEl.firstChild);
+			if (metaParts.length) {
+				batchLogEl.appendChild(E('div', { style: 'color: #8b949e; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 3px;' }, metaParts.join(' · ')));
+			}
+			entries.forEach(function(e) {
+				var icon = '✗', color = '#f85149', badge = 'отказ';
+				if (e.status === 'ok') {
+					icon = '✓'; color = '#3fb950';
+					badge = (e.stab || '3/3') + (e.ms > 0 ? (' · ' + e.ms + ' мс') : '');
+				} else if (e.status === 'unstable') {
+					icon = '◐'; color = '#e5c07b';
+					badge = (e.stab || '?') + (e.ms > 0 ? (' · ' + e.ms + ' мс') : '');
+				} else if (e.status === 'timeout') {
+					icon = '⏱'; color = '#d29922';
+					badge = e.note || 'таймаут';
+				} else if (e.note) {
+					badge = e.note;
+				}
+				batchLogEl.appendChild(E('div', {
+					title: e.args || '',
+					style: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'
+				}, [
+					E('span', { style: 'color:' + color + '; font-weight:600;' }, icon + ' #' + (e.idx || '') + ' [' + (e.fam || 'other') + '] ' + badge),
+					E('span', { style: 'color:#8b949e;' }, '  ' + truncArgs(e.args || '', 88))
+				]));
+			});
+			batchLogEl.style.display = 'block';
+			if (st.running) batchLogEl.scrollTop = batchLogEl.scrollHeight;
+		}
 		function updateBatchUI() {
 			var count = uniqueStrategiesCount || 0;
 			if (count > 0 && batchTargetSupported()) {
 				batchBar.style.display = 'flex';
 				btnBatchApply.style.display = '';
 				btnBatchApply.textContent = '🔁 Перебрать все найденные (' + count + ')';
+				if (lastBatchStatus && lastBatchStatus.target && lastBatchStatus.target !== currentTarget) {
+					batchWinnersEl.style.display = 'none';
+					batchLogEl.style.display = 'none';
+				} else if (lastBatchStatus && lastBatchStatus.target === currentTarget) {
+					renderBatchEntries(lastBatchStatus);
+				}
 			} else {
 				batchBar.style.display = 'none';
 				btnBatchStop.style.display = 'none';
@@ -3097,47 +3382,82 @@ return view.extend({
 		function confirmBatchApply() {
 			var count = uniqueStrategiesCount || 0;
 			if (!count) return;
+			var modeSelect = E('select', { class: 'cbi-input-select', style: 'width:100%;margin-top:8px;' }, [
+				E('option', { value: 'fast', selected: 'selected' }, '⚡ До первой стабильной (3/3) — быстрее'),
+				E('option', { value: 'best' }, '🏆 Лучшая по скорости (проверить все N и выбрать лидера)')
+			]);
 			var limitSelect = E('select', { class: 'cbi-input-select', style: 'width:100%;margin-top:8px;' }, [
-				E('option', { value: '10', selected: 'selected' }, '10 кандидатов — быстрый перебор (~20–40 мин)'),
-				E('option', { value: '20' }, '20 кандидатов — дольше'),
-				E('option', { value: String(count) }, 'все ' + count + ' — может занять часы')
+				E('option', { value: '10', selected: 'selected' }, '10 кандидатов — быстрый перебор (~15–30 мин)'),
+				E('option', { value: '20' }, '20 кандидатов — шире охват'),
+				E('option', { value: String(count) }, 'все ' + count + ' — полный прогон')
 			]);
 			bcwShowModal('Перебрать найденные стратегии?', [
 				E('p', { style: 'font-size: 13px; line-height: 1.5;' },
-					'Для «' + batchTargetLabel() + '» найдено ' + count + ' вариантов. Будет по очереди применена и проверена выбранная часть; перебор остановится на первой подтверждённой стратегии.'),
+					'Для «' + batchTargetLabel() + '» найдено ' + count + ' вариантов. Кандидаты чередуются по разным семействам DPI (по 1 лучшему от каждого приёма), забаненные и текущая стратегия пропускаются.'),
 				E('p', { style: 'font-size: 12px; color: #e5c07b; line-height: 1.5;' },
-					'Служба перезапускается при каждой попытке — обход на это время прерывается. Перебор можно остановить; при остановке/ошибке возвращается прежняя конфигурация.'),
+					'Служба перезапускается при каждой попытке (лимит 4 мин/кандидат, контроль стабильности 3/3). При остановке или провале возвращается исходный конфиг с рестартом службы.'),
+				E('div', { style: 'font-size: 12px; font-weight: 600; margin-top: 8px;' }, 'Режим перебора:'),
+				modeSelect,
+				E('div', { style: 'font-size: 12px; font-weight: 600; margin-top: 8px;' }, 'Количество кандидатов:'),
 				limitSelect
 			], [
-				E('button', { class: 'cbi-button cbi-button-action', click: function() { var lim = parseInt(limitSelect.value, 10) || 10; ui.hideModal(); beginBatchApply(lim); } }, 'Начать перебор'),
+				E('button', { class: 'cbi-button cbi-button-action', click: function() { var lim = parseInt(limitSelect.value, 10) || 10; var md = modeSelect.value || 'fast'; ui.hideModal(); beginBatchApply(lim, md); } }, 'Начать перебор'),
 				E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Отмена')
 			]);
 		}
 
-		function beginBatchApply(limit) {
+		function beginBatchApply(limit, mode) {
+			batchApplyRunning = true;
+			batchRunId = '';
 			btnBatchApply.disabled = true;
 			btnBatchStop.disabled = false;
 			btnBatchStop.style.display = '';
-			batchInfoEl.textContent = '⏳ Запускаю перебор…';
-			var batchArgs = ['apply_all_bg', '--target', currentTarget];
+			lastBatchStatus = null;
+			batchWinnersEl.style.display = 'none';
+			while (batchWinnersEl.firstChild) batchWinnersEl.removeChild(batchWinnersEl.firstChild);
+			batchLogEl.style.display = 'none';
+			while (batchLogEl.firstChild) batchLogEl.removeChild(batchLogEl.firstChild);
+			batchInfoEl.textContent = '⏳ Запускаю перебор (' + (mode === 'best' ? 'лучшая по скорости' : 'до 3/3') + ')…';
+			if (unifiedScanCard && monitorCard && scanLogWrapEl && scanLogPreEl) {
+				unifiedScanCard.style.display = '';
+				monitorCard.style.display = 'block';
+				scanLogWrapEl.style.display = '';
+				if (monitorSuccessAlertEl) monitorSuccessAlertEl.style.display = 'none';
+				if (btnCopyDiagOnError) btnCopyDiagOnError.style.display = 'none';
+				if (lineParamsBoxEl) lineParamsBoxEl.style.display = 'none';
+				if (progressPhaseEl) { progressPhaseEl.textContent = 'Перебор стратегий (' + (mode === 'best' ? 'лучшая по скорости' : 'до 3/3') + ')'; progressPhaseEl.style.color = '#00d1b2'; }
+				if (progressBarEl) { progressBarEl.style.background = 'linear-gradient(90deg, #3273dc, #00d1b2)'; progressBarEl.style.width = '5%'; }
+				if (progressPercentEl) progressPercentEl.textContent = '5%';
+				if (progressTextEl) progressTextEl.textContent = 'Подготовка списка кандидатов…';
+				if (scanLogStateEl) { scanLogStateEl.textContent = '● идёт перебор'; scanLogStateEl.style.color = '#00d1b2'; }
+				scanLogPreEl.textContent = 'Запуск перебора найденных стратегий…';
+			}
+			var batchArgs = ['apply_all_bg', '--target', currentTarget, '--mode', mode || 'fast'];
 			if (limit > 0) batchArgs.push('--limit', String(limit));
 			fs.exec(HELPER_BIN, batchArgs).then(function(res) {
 				var out = parseHelperJson(res) || {};
 				if (!out.success) {
+					batchApplyRunning = false;
 					batchInfoEl.textContent = '✗ ' + (out.error || 'не удалось запустить перебор');
+					if (scanLogStateEl) { scanLogStateEl.textContent = '✗ ошибка'; scanLogStateEl.style.color = '#ff3860'; }
+					if (scanLogPreEl) scanLogPreEl.textContent = 'Ошибка запуска перебора: ' + (out.error || 'неизвестно');
 					btnBatchApply.disabled = false;
 					btnBatchStop.style.display = 'none';
 					return;
 				}
+				batchRunId = out.id || '';
 				pollBatchApply(0);
 			}).catch(function() {
+				batchApplyRunning = false;
 				batchInfoEl.textContent = '✗ ошибка вызова helper';
 				btnBatchApply.disabled = false;
+				btnBatchStop.style.display = 'none';
 			});
 		}
 
 		function initBatchFromStatus(st) {
 			if (!st || !st.running) return;
+			if (!batchRunId && st.run_id) batchRunId = 'applyall_' + st.run_id;
 			batchBar.style.display = 'flex';
 			btnBatchApply.disabled = true;
 			btnBatchStop.disabled = false;
@@ -3145,20 +3465,26 @@ return view.extend({
 			var i = st.index || 0, total = st.total || 0;
 			batchInfoEl.textContent = '⏳ Перебор продолжается после перезагрузки: ' + i + '/' + total +
 				(st.current ? (' · ' + truncArgs(st.current, 80)) : '');
+			renderBatchEntries(st);
+			renderBatchToScanMonitor(st);
 			pollBatchApply(0);
 		}
 
 		function pollBatchApply(iter) {
 			if (applyAllPoller) clearTimeout(applyAllPoller);
 			applyAllPoller = setTimeout(function() {
-				fs.exec(HELPER_BIN, ['apply_all_status']).then(function(res) {
+				var stArgs = ['apply_all_status'];
+				if (batchRunId) stArgs.push('--id', batchRunId);
+				fs.exec(HELPER_BIN, stArgs).then(function(res) {
 					var st = parseHelperJson(res) || {};
+					renderBatchEntries(st);
+					renderBatchToScanMonitor(st);
 					if (st.running || st.result === 'running') {
 						var i = st.index || 0, total = st.total || 0;
 						batchInfoEl.textContent = '⏳ Проверяю ' + i + '/' + total +
-							(st.current ? (' · ' + truncArgs(st.current, 90)) : '') +
-							' — перезапуск службы и проверка, обычно 2–4 минуты…';
-						if (iter > 1200) {
+							(st.best_stab ? (' · лидер ' + (st.best_fam || '') + ' ' + st.best_stab) : '') +
+							(st.current ? (' · ' + truncArgs(st.current, 80)) : '');
+						if (iter > 2400) {
 							batchInfoEl.textContent = '⚠ Перебор идёт слишком долго — можно нажать «Остановить».';
 							applyAllPoller = null;
 							return;
@@ -3184,6 +3510,8 @@ return view.extend({
 					}
 					applyAllPoller = null;
 					batchApplyRunning = false;
+					batchRunId = '';
+					renderBatchEntries(st);
 					if (typeof renderRepairBanner === 'function') renderRepairBanner();
 					getDoctor().then(function(d) { doctorInfo = d; if (typeof renderRepairBanner === 'function') renderRepairBanner(); }).catch(function() {});
 					setTimeout(function() {
@@ -6474,12 +6802,13 @@ var lastScanPercent = 0;
 			bcwShowModal('✗ Стратегия не применена — ' + label, body, actions);
 		}
 
-		function applyStrategyFromCard(args, btn) {
-			var label = (PRESET_DEFS[currentTarget] && PRESET_DEFS[currentTarget].name) || currentTarget;
+		function applyStrategyFromCard(args, btn, targetOverride) {
+			var tgt = targetOverride || currentTarget;
+			var label = (PRESET_DEFS[tgt] && PRESET_DEFS[tgt].name) || tgt;
 			var oldText = btn.textContent;
 			btn.disabled = true;
 			btn.textContent = '⏳ Применяю и проверяю видео...';
-			startApplyCore(currentTarget, args).then(function(out) {
+			startApplyCore(tgt, args).then(function(out) {
 				if (!out) {
 					ui.addNotification(null, E('p', {}, '✗ Не удалось запустить применение'), 'danger');
 					return null;
@@ -6493,7 +6822,7 @@ var lastScanPercent = 0;
 							? ('✗ Не удалось применить: ' + (out.error || 'ошибка'))
 							: '⚠ Стратегия записана, но трафик не подтвердился. Открыл подробности.');
 					ui.addNotification(null, E('p', {}, shortMsg), (out.success || out.rolled_back) ? 'warning' : 'danger');
-					showApplyFailureModal({ applyResult: out, label: label, retry: function() { applyStrategyFromCard(args, btn); } });
+					showApplyFailureModal({ applyResult: out, label: label, retry: function() { applyStrategyFromCard(args, btn, tgt); } });
 				}
 				return getZapretInfo().catch(function() { return null; });
 			}).then(function(info) {
@@ -7675,6 +8004,14 @@ var lastScanPercent = 0;
 
 		if (batchApplyRunning) {
 			setTimeout(function() { initBatchFromStatus(applyAllData); }, 50);
+		} else if (applyAllData && applyAllData.target && Array.isArray(applyAllData.entries) && applyAllData.entries.length) {
+			setTimeout(function() {
+				lastBatchStatus = applyAllData;
+				if (applyAllData.target === currentTarget) {
+					renderBatchEntries(applyAllData);
+					renderBatchToScanMonitor(applyAllData);
+				}
+			}, 80);
 		}
 		renderRepairBanner();
 		if (scanRunningOnLoad || batchApplyRunning || repairCard.style.display !== 'none') scheduleRepairPoll();

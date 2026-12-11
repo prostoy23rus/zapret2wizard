@@ -1706,7 +1706,7 @@ _scan_foreign_conflicts() {
     own=" $(our_engines | tr "\n" " ") "
     nft list tables 2>/dev/null | while read -r _ fam name; do
         case "$name" in
-            zapret2wizard|blockcheckw|bcw_quic|fw4|filter|nat) continue ;;
+            zapret2wizard|blockcheckw|bcw_quic|bcwprobe|fw4|filter|nat) continue ;;
         esac
         nft list table "$fam" "$name" 2>/dev/null | grep -q 'queue' && echo "nft:$fam/$name"
     done
@@ -1715,7 +1715,7 @@ _scan_foreign_conflicts() {
         [ "$(cat "$p" 2>/dev/null)" = "nfqws2" ] || continue
         p=${p#/proc/}; p=${p%/comm}
         cmd=$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)
-        case "$cmd" in *--uid=65534*) continue ;; esac
+        case "$cmd" in *--uid=65534*|*--qnum=65302*) continue ;; esac
         case "$own" in *" $p "*) continue ;; esac
         echo "nfqws2:$p"
     done
@@ -4038,13 +4038,15 @@ cmd_apply_bg() {
     # P1: каждая заявка получает собственный run_id и каталог состояния.
     # Глобальные /tmp/bcw_apply_* больше не используются: две вкладки LuCI
     # не стирают и не читают результат друг друга.
-    local id dir n=0
+    local id dir n=0 ops_dir
+    ops_dir="${BCW_OPS_DIR:-/var/run/bcw_ops}"
+    mkdir -p "$ops_dir" 2>/dev/null || true
     id="apply_$(date +%s 2>/dev/null)_$$"
-    dir="/var/run/bcw_ops/$id"
+    dir="$ops_dir/$id"
     while ! mkdir "$dir" 2>/dev/null; do
         n=$((n + 1))
         [ "$n" -gt 50 ] && { echo '{"success":false,"error":"не удалось выделить id применения"}'; return 1; }
-        id="apply_$(date +%s 2>/dev/null)_$$_$n"; dir="/var/run/bcw_ops/$id"
+        id="apply_$(date +%s 2>/dev/null)_$$_$n"; dir="$ops_dir/$id"
     done
     : > "$dir/started"
     export BCW_APPLY_DIR="$dir"
@@ -4101,171 +4103,693 @@ cmd_apply_status() {
 # ============================================================================
 
 # ---------- A) Перебор всех найденных стратегий ----------
-# Применяет по очереди стратегии из сохранённых результатов поиска,
-# останавливается на первой подтверждённой, провалившиеся уходят в бан.
-# Прогресс пишется в /tmp/bcw_apply_all.state для UI.
+# Применяет по очереди стратегии из сохранённых результатов поиска:
+# чередует семейства round-robin, пропускает забаненные и активную, проверяет
+# стабильность (3/3 в режиме fast, либо выбирает быстрейшую из N в режиме best).
 APPLY_ALL_CFG_PKG=""
+APPLY_ALL_CFG_DIR=""
 APPLY_ALL_ORIG=""
+APPLY_ALL_STATE_FLAG=""
+APPLY_ALL_LOCK_DIR=""
+APPLY_ALL_CUR_FILE=""
 APPLY_ALL_SVC_WAS=""
 APPLY_ALL_FINAL=""
 
+_apply_all_paths_init() {
+    APPLY_ALL_LOCK_DIR="${BCW_APPLYALL_LOCK:-/var/run/bcw_applyall.lock}"
+    APPLY_ALL_CUR_FILE="${BCW_APPLYALL_CUR:-/tmp/bcw_apply_all.current}"
+    if [ -n "${BCW_APPLYALL_RUN_DIR:-}" ]; then
+        APPLY_ALL_ORIG="$BCW_APPLYALL_RUN_DIR/backup.uci"
+        APPLY_ALL_STATE_FLAG="$BCW_APPLYALL_RUN_DIR/state"
+    else
+        APPLY_ALL_ORIG="/var/run/bcw_applyall/backup.uci"
+        APPLY_ALL_STATE_FLAG="/var/run/bcw_applyall/state"
+    fi
+    APPLY_ALL_CFG_DIR="${BCW_CFG_DIR:-/etc/config}"
+}
+
+_apply_all_restore_cfg() {
+    local cfg_file="$APPLY_ALL_CFG_DIR/$APPLY_ALL_CFG_PKG"
+    cp -f "$APPLY_ALL_ORIG" "$cfg_file" 2>/dev/null || true
+    if [ -z "${BCW_CFG_DIR:-}" ]; then
+        uci -q commit "$APPLY_ALL_CFG_PKG" >/dev/null 2>&1 || true
+    else
+        uci -c "$APPLY_ALL_CFG_DIR" -q commit "$APPLY_ALL_CFG_PKG" >/dev/null 2>&1 || true
+    fi
+    "${BCW_UCI2CONFIG_BIN:-/usr/share/zapret2wizard/uci2config}" >/dev/null 2>&1 || true
+}
+
 apply_all_cleanup() {
     # Never leave the user on the last unverified candidate: on stop/failure/
-    # interruption restore the exact config that was active before the batch.
+    # interruption restore the exact config that was active before the batch
+    # and unconditionally restart the live DPI engine so old rules take effect.
+    local did_restore=0
     if [ "$APPLY_ALL_FINAL" != "applied" ] && [ -n "$APPLY_ALL_ORIG" ] && [ -s "$APPLY_ALL_ORIG" ]; then
-        cp -f "$APPLY_ALL_ORIG" "/etc/config/$APPLY_ALL_CFG_PKG" 2>/dev/null || true
-        uci -q commit "$APPLY_ALL_CFG_PKG" >/dev/null 2>&1 || true
-        /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
+        _apply_all_restore_cfg
+        did_restore=1
     fi
-    if [ "$APPLY_ALL_SVC_WAS" = "1" ] && ! _svc_running; then
-        restart_dpi_service
+    if [ "$APPLY_ALL_SVC_WAS" = "1" ]; then
+        if [ "$did_restore" = "1" ] || ! _svc_running; then
+            restart_dpi_service
+            if [ -z "${BCW_CFG_DIR:-}" ] && command -v nft >/dev/null 2>&1; then
+                local _cw=0
+                while [ "$_cw" -lt 15 ]; do
+                    if _svc_running && nft list table inet zapret2wizard >/dev/null 2>&1; then
+                        break
+                    fi
+                    sleep 1
+                    _cw=$((_cw + 1))
+                done
+            fi
+        fi
     fi
-    rm -rf /var/run/bcw_applyall.lock /tmp/bcw_apply_all.current 2>/dev/null || true
-    rm -f "$APPLY_ALL_ORIG" /var/run/bcw_applyall/state 2>/dev/null || true
+    rm -rf "${APPLY_ALL_LOCK_DIR:-/var/run/bcw_applyall.lock}" "${APPLY_ALL_CUR_FILE:-/tmp/bcw_apply_all.current}" 2>/dev/null || true
+    rm -f "$APPLY_ALL_ORIG" "$APPLY_ALL_STATE_FLAG" /tmp/bcw_applyall_out.* /tmp/bcw_applyall_rc.* 2>/dev/null || true
+}
+
+_apply_all_log_line() {
+    local rf="${1:-}" msg="${2:-}" ts
+    [ -n "$rf" ] || return 0
+    ts=$(date '+%H:%M:%S' 2>/dev/null || echo "--:--:--")
+    printf '[%s] %s\n' "$ts" "$msg" >> "$rf" 2>/dev/null || true
+}
+
+_apply_all_run_apply() {
+    local t_sec="$1" tgt="$2" cand="$3" out_f="$4" rc_f="$5" run_log="${6:-}" tag="${7:-}"
+    rm -f "$out_f" "$rc_f"
+    (
+        cmd_apply --target "$tgt" --script "$cand" >"$out_f" 2>/dev/null
+        echo "$?" > "$rc_f"
+    ) &
+    local apid=$!
+    if [ "${t_sec:-0}" -gt 0 ] 2>/dev/null; then
+        (
+            local el=0 step=20
+            while [ "$el" -lt "$t_sec" ]; do
+                local chunk=$((t_sec - el))
+                [ "$chunk" -gt "$step" ] && chunk="$step"
+                sleep "$chunk" &
+                local spid=$!
+                trap 'kill "$spid" 2>/dev/null || true; exit 0' TERM INT
+                wait "$spid" 2>/dev/null || exit 0
+                kill -0 "$apid" 2>/dev/null || exit 0
+                el=$((el + chunk))
+                if [ "$el" -lt "$t_sec" ] && [ -n "$run_log" ]; then
+                    _apply_all_log_line "$run_log" "… кандидат $tag ещё проверяется (${el}с)"
+                fi
+            done
+            if kill -0 "$apid" 2>/dev/null; then
+                echo 124 > "$rc_f"
+                kill -TERM "$apid" 2>/dev/null || true
+                sleep 1
+                kill -KILL "$apid" 2>/dev/null || true
+            fi
+        ) &
+        local wpid=$!
+        wait "$apid" 2>/dev/null || true
+        kill "$wpid" 2>/dev/null || true
+        wait "$wpid" 2>/dev/null || true
+    else
+        wait "$apid" 2>/dev/null || true
+    fi
+    if [ -s "$rc_f" ]; then
+        local _rc
+        _rc=$(tr -dc '0-9' < "$rc_f" 2>/dev/null)
+        [ -n "$_rc" ] && return "$_rc"
+    fi
+    return 1
+}
+
+_apply_all_append_log() {
+    local log_f="$1" idx="$2" fam="$3" status="$4" stab="$5" ms="$6" bytes="$7" args="$8" note="${9:-}"
+    lua - "$log_f" "$idx" "$fam" "$status" "$stab" "$ms" "$bytes" "$args" "$note" <<'LOGLUA' 2>/dev/null
+local j = require("luci.jsonc")
+local f = io.open(arg[1], "a")
+if not f then return end
+f:write(j.stringify({
+    idx = tonumber(arg[2]) or 0,
+    fam = arg[3] or "other",
+    status = arg[4] or "fail",
+    stab = arg[5] or "0/3",
+    ms = tonumber(arg[6]) or 0,
+    bytes = tonumber(arg[7]) or 0,
+    args = arg[8] or "",
+    note = arg[9] or ""
+}) .. "\n")
+f:close()
+LOGLUA
+}
+
+_apply_all_write_state() {
+    local state_f="$1" target="$2" mode="$3" idx="$4" total="$5" res="$6" msg="$7" sb="$8" sa="$9"
+    shift 9
+    local bfam="${1:-}" bstab="${2:-}" bms="${3:-0}"
+    {
+        printf 'target=%s\n' "$target"
+        printf 'mode=%s\n' "$mode"
+        printf 'index=%s\n' "$idx"
+        printf 'total=%s\n' "$total"
+        printf 'skipped_banned=%s\n' "${sb:-0}"
+        printf 'skipped_active=%s\n' "${sa:-0}"
+        printf 'best_fam=%s\n' "$bfam"
+        printf 'best_stab=%s\n' "$bstab"
+        printf 'best_ms=%s\n' "${bms:-0}"
+        printf 'result=%s\n' "$res"
+        [ -n "$msg" ] && printf 'message=%s\n' "$msg"
+        true
+    } > "$state_f"
 }
 
 cmd_apply_all() {
-    local target="" limit=0
+    local target="" limit=0 mode="fast" skip_active=1
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --target) target="$2"; shift 2 ;;
             --limit) limit="$2"; shift 2 ;;
+            --mode) mode="$2"; shift 2 ;;
+            --skip-active) skip_active="$2"; shift 2 ;;
             *) shift ;;
         esac
     done
+    case "$mode" in
+        fast|best) ;;
+        *) mode="fast" ;;
+    esac
     [ -n "$target" ] || { echo '{"success":false,"error":"missing --target"}'; return 1; }
     if scan_busy; then echo '{"success":false,"error":"идёт подбор — перебор недоступен"}'; return 1; fi
-    if ! mkdir /var/run/bcw_applyall.lock 2>/dev/null; then
+    _apply_all_paths_init
+    if ! mkdir "$APPLY_ALL_LOCK_DIR" 2>/dev/null; then
         echo '{"success":false,"error":"перебор уже идёт"}'; return 1
     fi
+    local _self_pid=""
+    read -r _self_pid _ < /proc/self/stat 2>/dev/null || _self_pid=$$
+    local _self_rid="${BCW_APPLYALL_ID#applyall_}"
+    [ -n "$_self_rid" ] || _self_rid="$_self_pid"
+    echo "$_self_rid" > "$APPLY_ALL_LOCK_DIR/run_id" 2>/dev/null || true
+    echo "$_self_pid" > "$APPLY_ALL_LOCK_DIR/pid" 2>/dev/null || true
+
+    local state_file="${BCW_APPLYALL_STATE:-/tmp/bcw_apply_all.state}"
+    local stop_file="${BCW_APPLYALL_STOP:-/tmp/bcw_apply_all.stop}"
+    local log_jsonl="${BCW_APPLYALL_LOG:-/tmp/bcw_apply_all.log.jsonl}"
+    local run_log="${BCW_APPLYALL_RUNLOG:-/tmp/bcw_apply_all.run.log}"
+    local per_cand_timeout="${BCW_APPLYALL_TIMEOUT:-240}"
+    local stab_rounds="${BCW_APPLYALL_STABILITY_ROUNDS:-3}"
+    case "$per_cand_timeout" in ''|*[!0-9]*) per_cand_timeout=240 ;; esac
+    case "$stab_rounds" in ''|*[!0-9]*) stab_rounds=3 ;; esac
+    [ "$stab_rounds" -ge 1 ] 2>/dev/null || stab_rounds=3
+
     # state-файл НЕ удаляем: UI читает финальный результат (applied/failed/stopped).
     APPLY_ALL_CFG_PKG=$(_strategy_pkg)
-    mkdir -p /var/run/bcw_applyall
-    APPLY_ALL_ORIG="/var/run/bcw_applyall/backup.uci"
+    mkdir -p "$(dirname "$APPLY_ALL_ORIG")" 2>/dev/null || true
     # Crash-recovery: если прошлый прогон был убит (SIGKILL), возвращаем
     # исходный конфиг до начала нового перебора.
-    if [ -s "$APPLY_ALL_ORIG" ] && [ -f /var/run/bcw_applyall/state ]; then
-        cp -f "$APPLY_ALL_ORIG" "/etc/config/$APPLY_ALL_CFG_PKG" 2>/dev/null || true
-        uci -q commit "$APPLY_ALL_CFG_PKG" >/dev/null 2>&1 || true
-        /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
+    if [ -s "$APPLY_ALL_ORIG" ] && [ -f "$APPLY_ALL_STATE_FLAG" ]; then
+        _apply_all_restore_cfg
     fi
     APPLY_ALL_SVC_WAS=0
     _svc_running && APPLY_ALL_SVC_WAS=1
-    cp -f "/etc/config/$APPLY_ALL_CFG_PKG" "$APPLY_ALL_ORIG" 2>/dev/null || APPLY_ALL_ORIG=""
-    echo running > /var/run/bcw_applyall/state 2>/dev/null || true
+    cp -f "$APPLY_ALL_CFG_DIR/$APPLY_ALL_CFG_PKG" "$APPLY_ALL_ORIG" 2>/dev/null || APPLY_ALL_ORIG=""
+    echo running > "$APPLY_ALL_STATE_FLAG" 2>/dev/null || true
     trap 'apply_all_cleanup' EXIT INT TERM
-    rm -f /tmp/bcw_apply_all.stop
+    rm -f "$stop_file"
+    : > "$log_jsonl" 2>/dev/null || true
+
     local dom=$(target_domain "$target")
     [ -n "$dom" ] || dom="$target"
-    local args_list
-    args_list=$(cmd_results "$target" | lua -e 'local j=require("luci.jsonc"); local s=io.read("*a"); local ok,d=pcall(j.parse,s); if not ok or not d then return end; for _,x in ipairs(d.strategies or {}) do local a=(type(x)=="table" and x.args) or x; if type(a)=="string" and a:sub(1,2)=="--" then print(a) end end' 2>/dev/null)
-    local total
-    total=$(printf '%s\n' "$args_list" | grep -c '^--')
+    local sec active_script=""
+    sec=$(_strategy_section "$target")
+    if [ -n "$sec" ]; then
+        if [ -z "${BCW_CFG_DIR:-}" ]; then
+            active_script=$(uci -q get "$APPLY_ALL_CFG_PKG.$sec.script" 2>/dev/null)
+        else
+            active_script=$(uci -c "$APPLY_ALL_CFG_DIR" -q get "$APPLY_ALL_CFG_PKG.$sec.script" 2>/dev/null)
+        fi
+    fi
+
+    local mem_file="${BCW_STRATEGY_MEMORY_FILE:-/etc/zapret2wizard/strategy_memory.json}"
+    local res_tmp="/tmp/bcw_applyall_res.$$"
+    cmd_results "$target" > "$res_tmp" 2>/dev/null || true
+    local ordered_raw
+    ordered_raw=$(lua - "$res_tmp" "$dom" "$active_script" "$mem_file" "$skip_active" <<'ORDLUA' 2>/dev/null
+local j = require("luci.jsonc")
+local res_path = arg[1] or ""
+local dom = arg[2] or ""
+local active_raw = arg[3] or ""
+local mem_path = arg[4] or ""
+local skip_active = (arg[5] ~= "0")
+
+local function norm(s)
+    return (tostring(s or "")):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function mem_hash(s)
+    local x = 5381
+    s = norm(s)
+    for i = 1, #s do x = (x * 33 + s:byte(i)) % 2147483647 end
+    return "h" .. tostring(x)
+end
+
+local function classify_fam(strat)
+    local sl = tostring(strat or ""):lower()
+    if sl:find("poly_rotor") then return "wizard_poly"
+    elseif sl:find("tls_rec_poison") then return "wizard_recpoison"
+    elseif sl:find("temporal_choke") then return "wizard_temporal"
+    elseif sl:find("sni_shadow_overlap") then return "wizard_shadow"
+    elseif sl:find("data_phase_shield") then return "wizard_shield"
+    elseif sl:find("tls_client_hello_clone") then return "clone"
+    elseif sl:find("send:repeats=") then return "send_echo"
+    elseif sl:find("badsum:pos=2:nodrop", 1, true) then return "data_badsum"
+    elseif sl:find("ipfrag") then return "ipfrag"
+    elseif sl:find("hostfakesplit") or sl:find("hostfake") then return "hostfake"
+    elseif sl:find("pos=8,12", 1, true) or sl:find("pos=1,8,12", 1, true) or sl:find("8,12", 1, true) then return "geneva"
+    elseif sl:find("seqovl") then return "seqovl"
+    elseif sl:find("tcp_md5") then return "tcp_md5"
+    elseif sl:find("autottl") or sl:find("ip_autottl") then return "autottl"
+    elseif sl:find("multidisorder") or sl:find("fakeddisorder") then return "multidisorder"
+    elseif sl:find("fake:") or sl:find("badsum") then return "fake"
+    elseif sl:find("oob:") or sl:find("urp=") then return "oob"
+    elseif sl:find("syndata") then return "syndata"
+    elseif sl:find("wssize") then return "wssize"
+    elseif sl:find("multisplit") or sl:find("fakedsplit") then return "multisplit"
+    else return "other"
+    end
+end
+
+local rf = io.open(res_path, "r")
+if not rf then return end
+local raw_in = rf:read("*a")
+rf:close()
+local ok, d = pcall(j.parse, raw_in)
+if not ok or type(d) ~= "table" then return end
+
+local banned = {}
+do
+    local mf = io.open(mem_path, "r")
+    if mf then
+        local mok, md = pcall(j.parse, mf:read("*a"))
+        mf:close()
+        if mok and type(md) == "table" and type(md.banned) == "table" then
+            local now_ts = os.time()
+            local ban_ttl = 7 * 24 * 3600
+            for _, item in ipairs(md.banned[dom] or {}) do
+                local kh = (type(item) == "table") and item.h or item
+                local ts = (type(item) == "table") and (tonumber(item.ts) or 0) or 0
+                if kh and (ts == 0 or (now_ts - ts) <= ban_ttl) then
+                    banned[kh] = true
+                end
+            end
+        end
+    end
+end
+
+local active_norm = norm(active_raw)
+local seen, unbanned = {}, {}
+local skipped_banned, skipped_active = 0, 0
+for _, x in ipairs(d.strategies or {}) do
+    local a = (type(x) == "table" and x.args) or x
+    if type(a) == "string" then
+        a = norm(a)
+        if a:sub(1, 2) == "--" and not seen[a] then
+            seen[a] = true
+            if banned[mem_hash(a)] then
+                skipped_banned = skipped_banned + 1
+            else
+                unbanned[#unbanned + 1] = a
+            end
+        end
+    end
+end
+
+local pool = {}
+for _, a in ipairs(unbanned) do
+    if skip_active and active_norm ~= "" and a == active_norm and #unbanned > 1 then
+        skipped_active = skipped_active + 1
+    else
+        pool[#pool + 1] = a
+    end
+end
+
+-- Round-robin чередование по семействам DPI: 1-й проход берёт по одному
+-- лучшему представителю каждого приёма, затем 2-й круг и т.д.
+local fam_order, buckets = {}, {}
+for _, a in ipairs(pool) do
+    local fam = classify_fam(a)
+    if not buckets[fam] then
+        buckets[fam] = {}
+        fam_order[#fam_order + 1] = fam
+    end
+    buckets[fam][#buckets[fam] + 1] = a
+end
+
+print(string.format("META|%d|%d", skipped_banned, skipped_active))
+local depth = 1
+local emitted = true
+while emitted do
+    emitted = false
+    for _, fam in ipairs(fam_order) do
+        local item = buckets[fam][depth]
+        if item then
+            print(fam .. "|" .. item)
+            emitted = true
+        end
+    end
+    depth = depth + 1
+end
+ORDLUA
+)
+    rm -f "$res_tmp"
+    local meta_line skipped_banned=0 skipped_active=0
+    meta_line=$(printf '%s\n' "$ordered_raw" | head -n 1)
+    case "$meta_line" in
+        META\|*)
+            skipped_banned=$(printf '%s' "$meta_line" | cut -d'|' -f2)
+            skipped_active=$(printf '%s' "$meta_line" | cut -d'|' -f3)
+            ;;
+    esac
+    case "$skipped_banned" in ''|*[!0-9]*) skipped_banned=0 ;; esac
+    case "$skipped_active" in ''|*[!0-9]*) skipped_active=0 ;; esac
+
+    local args_list total
+    args_list=$(printf '%s\n' "$ordered_raw" | grep '^[a-z0-9_]*|--' || true)
+    total=$(printf '%s\n' "$args_list" | grep -c '|--')
     total=${total:-0}
-    [ "$total" -gt 0 ] || { echo '{"success":false,"error":"нет сохранённых результатов поиска — сначала запустите поиск"}'; return 1; }
+    if [ "$total" -eq 0 ]; then
+        apply_all_cleanup
+        if [ "$skipped_banned" -gt 0 ] || [ "$skipped_active" -gt 0 ]; then
+            echo '{"success":false,"error":"все найденные стратегии уже в бане или активны — запустите новый поиск"}'
+        else
+            echo '{"success":false,"error":"нет сохранённых результатов поиска — сначала запустите поиск"}'
+        fi
+        return 1
+    fi
     [ "$limit" -gt 0 ] && [ "$limit" -lt "$total" ] && total=$limit
-    printf 'target=%s\nindex=0\ntotal=%s\nresult=running\n' "$target" "$total" > /tmp/bcw_apply_all.state
-    local idx=0 cand res
-    while IFS= read -r cand; do
+    {
+        printf '=== Перебор найденных стратегий · %s ===\n' "$(date '+%d.%m %H:%M:%S' 2>/dev/null)"
+        printf '  цель:       %s (%s)\n' "$target" "$dom"
+        printf '  режим:      %s · кандидатов: %s (пропущено из бана: %s, текущая: %s)\n' \
+            "$([ "$mode" = "best" ] && echo "лучшая по скорости (все N)" || echo "до первой стабильной (${stab_rounds}/${stab_rounds})")" \
+            "$total" "$skipped_banned" "$skipped_active"
+        printf '  порядок:    round-robin по семействам DPI · таймаут: %sс/кандидат\n' "$per_cand_timeout"
+    } > "$run_log" 2>/dev/null || true
+    _apply_all_write_state "$state_file" "$target" "$mode" 0 "$total" "running" "" "$skipped_banned" "$skipped_active" "" "" 0
+
+    local idx=0 row fam cand res apply_rc passed_cnt=0
+    local best_cand="" best_fam="" best_ok=0 best_tot="$stab_rounds" best_ms=999999 best_bytes=0
+    local last_applied="" last_fam="" last_ok=0 last_tot="$stab_rounds" last_ms=0
+    local tmp_out="/tmp/bcw_applyall_out.$$"
+    local tmp_rc="/tmp/bcw_applyall_rc.$$"
+    while IFS= read -r row; do
+        [ -n "$row" ] || continue
+        fam="${row%%|*}"
+        cand="${row#*|}"
         [ -n "$cand" ] || continue
-        idx=$((idx + 1))
-        [ "$limit" -gt 0 ] && [ "$idx" -gt "$limit" ] && break
-        if [ -f /tmp/bcw_apply_all.stop ]; then
-            printf 'target=%s\nindex=%s\ntotal=%s\nresult=stopped\nmessage=остановлено пользователем (проверено %s из %s); прежняя конфигурация восстановлена\n' "$target" "$idx" "$total" "$((idx - 1))" "$total" > /tmp/bcw_apply_all.state
+        [ "$limit" -gt 0 ] && [ "$idx" -ge "$limit" ] && break
+        if [ -f "$stop_file" ]; then
+            _apply_all_log_line "$run_log" "⏹ Остановлено пользователем (проверено $idx/$total) — восстанавливаю исходный конфиг"
+            _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "stopped" \
+                "остановлено пользователем (проверено $idx из $total); прежняя конфигурация восстановлена" \
+                "$skipped_banned" "$skipped_active" "$best_fam" "$([ "$best_ok" -gt 0 ] && echo "$best_ok/$best_tot" || echo "")" \
+                "$([ "$best_ok" -gt 0 ] && [ "$best_ms" -ne 999999 ] && echo "$best_ms" || echo 0)"
             APPLY_ALL_FINAL="stopped"
             echo "[blockcheckw-helper] apply_all: остановлено пользователем" >> "$LOG_FILE" 2>/dev/null || true
             return 0
         fi
-        printf '%s' "$cand" > /tmp/bcw_apply_all.current
-        printf 'target=%s\nindex=%s\ntotal=%s\nresult=running\n' "$target" "$idx" "$total" > /tmp/bcw_apply_all.state
-        echo "[blockcheckw-helper] apply_all: кандидат $idx/$total — $cand" >> "$LOG_FILE" 2>/dev/null || true
-        res=$(cmd_apply --target "$target" --script "$cand" 2>/dev/null)
-        if printf '%s' "$res" | grep -q '"accepted":true'; then
-            local ms
-            ms=$(cmd_test "$target" "" 2>/dev/null | awk -F'"time_sec":"' '{if (NF>1) {split($2,a,"\""); print int(a[1]*1000)}}' | head -1)
-            [ -n "$ms" ] || ms=0
-            mem put "$dom" "$(domain_ip "$dom")" "$cand" 1 "$ms" >/dev/null 2>&1 || true
-            printf 'target=%s\nindex=%s\ntotal=%s\nresult=applied\nmessage=применена и проверена (кандидат %s из %s)\n' "$target" "$idx" "$total" "$idx" "$total" > /tmp/bcw_apply_all.state
-            APPLY_ALL_FINAL="applied"
-            rm -f /tmp/bcw_apply_all.current
-            echo "[blockcheckw-helper] apply_all: успех на кандидате $idx/$total" >> "$LOG_FILE" 2>/dev/null || true
-            return 0
+        idx=$((idx + 1))
+
+        printf '%s' "$cand" > "$APPLY_ALL_CUR_FILE"
+        _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "running" "" \
+            "$skipped_banned" "$skipped_active" "$best_fam" "$([ "$best_ok" -gt 0 ] && echo "$best_ok/$best_tot" || echo "")" \
+            "$([ "$best_ok" -gt 0 ] && [ "$best_ms" -ne 999999 ] && echo "$best_ms" || echo 0)"
+        _apply_all_log_line "$run_log" "[$idx/$total] проверяю [$fam]: $cand"
+        echo "[blockcheckw-helper] apply_all[$mode]: кандидат $idx/$total [$fam] — $cand" >> "$LOG_FILE" 2>/dev/null || true
+
+        _apply_all_run_apply "$per_cand_timeout" "$target" "$cand" "$tmp_out" "$tmp_rc" "$run_log" "$idx/$total"
+        apply_rc=$?
+        res=$(cat "$tmp_out" 2>/dev/null || echo "")
+        rm -f "$tmp_out" "$tmp_rc"
+
+        if [ "$apply_rc" -eq 124 ]; then
+            _apply_all_append_log "$log_jsonl" "$idx" "$fam" "timeout" "0/$stab_rounds" 0 0 "$cand" "таймаут ${per_cand_timeout}с"
+            _apply_all_log_line "$run_log" "TIME [$idx/$total] [$fam] таймаут (>${per_cand_timeout}с) · $cand"
+            continue
         fi
-        mem ban "$dom" "$cand" "перебор всех: не подтвердилась" >/dev/null 2>&1 || true
+
+        if [ "$apply_rc" -eq 0 ] && bcw_apply_accepted "$res" "$target" "$cand"; then
+            passed_cnt=$((passed_cnt + 1))
+            local stab_json s_ok s_tot ms sz status_lbl
+            sz=$(printf '%s' "$res" | sed -n 's/.*"size_bytes":\([0-9]*\).*/\1/p' | head -n 1)
+            [ -n "$sz" ] || sz=0
+            ms=$(printf '%s' "$res" | awk -F'"time_sec":"?' '{if (NF>1) {split($2,a,"[,}\"]"); printf "%d", a[1]*1000}}' | head -n 1)
+            if [ "$stab_rounds" -gt 1 ]; then
+                stab_json=$(cmd_stability "$target" "$stab_rounds" 2>/dev/null)
+                s_ok=$(printf '%s' "$stab_json" | sed -n 's/.*"ok":\([0-9]*\).*/\1/p' | head -n 1)
+                s_tot=$(printf '%s' "$stab_json" | sed -n 's/.*"total":\([0-9]*\).*/\1/p' | head -n 1)
+                [ -n "$s_ok" ] || s_ok=1
+                [ -n "$s_tot" ] || s_tot="$stab_rounds"
+            else
+                s_ok=1; s_tot=1
+            fi
+            if [ -z "$ms" ] || [ "$ms" -le 0 ] 2>/dev/null; then
+                ms=$(cmd_test "$target" "" 2>/dev/null | awk -F'"time_sec":"?' '{if (NF>1) {split($2,a,"[,}\"]"); printf "%d", a[1]*1000}}' | head -n 1)
+            fi
+            [ -n "$ms" ] || ms=0
+            last_applied="$cand"; last_fam="$fam"; last_ok="$s_ok"; last_tot="$s_tot"; last_ms="$ms"
+            if [ "$s_ok" -ge "$s_tot" ]; then status_lbl="ok"; else status_lbl="unstable"; fi
+            _apply_all_append_log "$log_jsonl" "$idx" "$fam" "$status_lbl" "${s_ok}/${s_tot}" "$ms" "$sz" "$cand" ""
+
+            local is_better=0
+            if [ -z "$best_cand" ] || [ "$s_ok" -gt "$best_ok" ]; then
+                is_better=1
+            elif [ "$s_ok" -eq "$best_ok" ]; then
+                if [ "$ms" -gt 0 ] && { [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -lt "$best_ms" ]; }; then
+                    is_better=1
+                fi
+            fi
+            if [ "$is_better" = "1" ]; then
+                best_cand="$cand"; best_fam="$fam"; best_ok="$s_ok"; best_tot="$s_tot"; best_ms="$ms"; best_bytes="$sz"
+            fi
+            if [ "$status_lbl" = "ok" ]; then
+                _apply_all_log_line "$run_log" "OK   [$idx/$total] [$fam] ${s_ok}/${s_tot} · ${ms} мс · ${sz} Б$([ "$is_better" = "1" ] && echo " ★ лидер") · $cand"
+            else
+                _apply_all_log_line "$run_log" "PART [$idx/$total] [$fam] ${s_ok}/${s_tot} · ${ms} мс · нестабильно · $cand"
+            fi
+
+            if [ "$mode" = "fast" ] && [ "$s_ok" -ge "$s_tot" ]; then
+                mem put "$dom" "$(domain_ip "$dom")" "$cand" 1 "$ms" >/dev/null 2>&1 || true
+                _apply_all_log_line "$run_log" "✓ Итог: применена стабильная стратегия [$fam] ${s_ok}/${s_tot} · ${ms} мс"
+                _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "applied" \
+                    "применена стабильная стратегия ($fam, ${s_ok}/${s_tot}, ${ms} мс; кандидат $idx из $total)" \
+                    "$skipped_banned" "$skipped_active" "$fam" "${s_ok}/${s_tot}" "$ms"
+                APPLY_ALL_FINAL="applied"
+                rm -f "$APPLY_ALL_CUR_FILE"
+                echo "[blockcheckw-helper] apply_all: успех на кандидате $idx/$total [$fam] ${s_ok}/${s_tot} (${ms}мс)" >> "$LOG_FILE" 2>/dev/null || true
+                return 0
+            fi
+        else
+            local err_note=""
+            err_note=$(printf '%s' "$res" | lua -e 'local j=require("luci.jsonc"); local ok,d=pcall(j.parse,io.read("*a")); if ok and type(d)=="table" then print(tostring(d.error or d.reason or "")) end' 2>/dev/null)
+            _apply_all_append_log "$log_jsonl" "$idx" "$fam" "fail" "0/$stab_rounds" 0 0 "$cand" "$err_note"
+            _apply_all_log_line "$run_log" "FAIL [$idx/$total] [$fam] не подтвердилась${err_note:+ ($err_note)} · $cand"
+            case "$res" in
+                *"veth unsupported"*|*"netns unsupported"*|*"probe busy"*|*"Применение стратегии уже выполняется"*|*"Найден сторонний DPI"*|*"Дождитесь завершения проверки движка"*) ;;
+                *) mem ban "$dom" "$cand" "перебор всех: не подтвердилась" >/dev/null 2>&1 || true ;;
+            esac
+        fi
     done <<APPLYLIST
 $args_list
 APPLYLIST
-    rm -f /tmp/bcw_apply_all.current
+
+    rm -f "$APPLY_ALL_CUR_FILE"
+    if [ -f "$stop_file" ]; then
+        _apply_all_log_line "$run_log" "⏹ Остановлено пользователем (проверено $idx/$total) — восстанавливаю исходный конфиг"
+        _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "stopped" \
+            "остановлено пользователем (проверено $idx из $total); прежняя конфигурация восстановлена" \
+            "$skipped_banned" "$skipped_active" "$best_fam" "$([ "$best_ok" -gt 0 ] && echo "$best_ok/$best_tot" || echo "")" \
+            "$([ "$best_ok" -gt 0 ] && [ "$best_ms" -ne 999999 ] && echo "$best_ms" || echo 0)"
+        APPLY_ALL_FINAL="stopped"
+        echo "[blockcheckw-helper] apply_all: остановлено пользователем перед финализацией" >> "$LOG_FILE" 2>/dev/null || true
+        return 0
+    fi
+    local win_err=""
+    if [ -n "$best_cand" ] && [ "$best_ok" -ge 1 ]; then
+        local winner_ok=0
+        if [ "$last_applied" = "$best_cand" ]; then
+            winner_ok=1
+        else
+            _apply_all_log_line "$run_log" "→ Применяю победителя [$best_fam] (${best_ok}/${best_tot}, ${best_ms} мс)…"
+            local _wtry=1
+            while [ "$_wtry" -le 2 ]; do
+                [ "$_wtry" -gt 1 ] && sleep "${BCW_APPLYALL_RETRY_DELAY:-3}"
+                _apply_all_run_apply "$per_cand_timeout" "$target" "$best_cand" "$tmp_out" "$tmp_rc" "$run_log" "winner"
+                apply_rc=$?
+                res=$(cat "$tmp_out" 2>/dev/null || echo "")
+                rm -f "$tmp_out" "$tmp_rc"
+                if [ "$apply_rc" -eq 0 ] && bcw_apply_accepted "$res" "$target" "$best_cand"; then
+                    winner_ok=1
+                    break
+                fi
+                win_err=$(printf '%s' "$res" | lua -e 'local j=require("luci.jsonc"); local ok,d=pcall(j.parse,io.read("*a")); if ok and type(d)=="table" then print(tostring(d.error or d.reason or "")) end' 2>/dev/null)
+                _apply_all_log_line "$run_log" "⚠ Попытка $_wtry применения победителя [$best_fam] не удалась (rc=$apply_rc${win_err:+, $win_err})"
+                _wtry=$((_wtry + 1))
+            done
+        fi
+        if [ "$winner_ok" = "1" ]; then
+            local save_ms="$best_ms"
+            [ "$save_ms" -eq 999999 ] 2>/dev/null && save_ms=0
+            mem put "$dom" "$(domain_ip "$dom")" "$best_cand" 1 "$save_ms" >/dev/null 2>&1 || true
+            local lbl_kind="лучшая"
+            [ "$mode" = "fast" ] && lbl_kind="частично стабильная"
+            _apply_all_log_line "$run_log" "✓ Итог: применена $lbl_kind стратегия [$best_fam] ${best_ok}/${best_tot} · ${save_ms} мс"
+            _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "applied" \
+                "применена $lbl_kind стратегия ($best_fam, ${best_ok}/${best_tot}, ${save_ms} мс; проверено $idx из $total)" \
+                "$skipped_banned" "$skipped_active" "$best_fam" "${best_ok}/${best_tot}" "$save_ms"
+            APPLY_ALL_FINAL="applied"
+            echo "[blockcheckw-helper] apply_all: применён лидер [$best_fam] ${best_ok}/${best_tot} (${save_ms}мс)" >> "$LOG_FILE" 2>/dev/null || true
+            return 0
+        elif [ -n "$last_applied" ] && [ "${last_ok:-0}" -ge 1 ] && _svc_running; then
+            local fb_ms="${last_ms:-0}"
+            mem put "$dom" "$(domain_ip "$dom")" "$last_applied" 1 "$fb_ms" >/dev/null 2>&1 || true
+            _apply_all_log_line "$run_log" "⚠ Победитель [$best_fam] не применился повторно — оставлена подтверждённая [$last_fam] (${last_ok}/${last_tot}, ${fb_ms} мс)"
+            _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "applied" \
+                "оставлена подтверждённая стратегия ($last_fam, ${last_ok}/${last_tot}, ${fb_ms} мс; победитель $best_fam не подтвердился повторно)" \
+                "$skipped_banned" "$skipped_active" "$last_fam" "${last_ok}/${last_tot}" "$fb_ms"
+            APPLY_ALL_FINAL="applied"
+            echo "[blockcheckw-helper] apply_all: оставлена подтверждённая [$last_fam] ${last_ok}/${last_tot}" >> "$LOG_FILE" 2>/dev/null || true
+            return 0
+        fi
+    fi
+
     APPLY_ALL_FINAL="failed"
-    printf 'target=%s\nindex=%s\ntotal=%s\nresult=failed\nmessage=ни одна из %s не подтвердилась; прежняя конфигурация восстановлена\n' "$target" "$total" "$total" "$total" > /tmp/bcw_apply_all.state
-    echo "[blockcheckw-helper] apply_all: ни одна из $total не подтвердилась" >> "$LOG_FILE" 2>/dev/null || true
+    local fail_msg
+    if [ "$passed_cnt" -gt 0 ]; then
+        fail_msg="найдено $passed_cnt рабочих, но повторное применение победителя ($best_fam) не удалось${win_err:+ ($win_err)}; прежняя конфигурация восстановлена"
+    else
+        fail_msg="ни одна из $total проверенных стратегий не подтвердилась; прежняя конфигурация восстановлена"
+    fi
+    _apply_all_log_line "$run_log" "✗ $fail_msg"
+    _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "failed" \
+        "$fail_msg" \
+        "$skipped_banned" "$skipped_active" "" "" 0
+    echo "[blockcheckw-helper] apply_all: $fail_msg" >> "$LOG_FILE" 2>/dev/null || true
     return 0
 }
 
 cmd_apply_all_bg() {
-    local id dir n=0
+    local id dir n=0 ops_dir
+    _apply_all_paths_init
+    ops_dir="${BCW_OPS_DIR:-/var/run/bcw_ops}"
+    mkdir -p "$ops_dir" 2>/dev/null || true
     id="applyall_$(date +%s 2>/dev/null)_$$"
-    dir="/var/run/bcw_ops/$id"
+    dir="$ops_dir/$id"
     while ! mkdir "$dir" 2>/dev/null; do
         n=$((n + 1)); [ "$n" -gt 50 ] && { echo '{"success":false,"error":"не удалось выделить id перебора"}'; return 1; }
-        id="applyall_$(date +%s 2>/dev/null)_$$_$n"; dir="/var/run/bcw_ops/$id"
+        id="applyall_$(date +%s 2>/dev/null)_$$_$n"; dir="$ops_dir/$id"
     done
     : > "$dir/started"
     export BCW_APPLYALL_DIR="$dir"
+    export BCW_APPLYALL_ID="$id"
     if command -v setsid >/dev/null 2>&1; then
-        setsid sh -c '/usr/bin/blockcheckw-helper apply_all "$@" >"$BCW_APPLYALL_DIR/log" 2>&1; echo done >"$BCW_APPLYALL_DIR/done"' bcw "$@" </dev/null >/dev/null 2>&1 &
+        setsid sh -c 'exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; /usr/bin/blockcheckw-helper apply_all "$@" >"$BCW_APPLYALL_DIR/log" 2>&1; echo done >"$BCW_APPLYALL_DIR/done"' bcw "$@" </dev/null >/dev/null 2>&1 &
     else
-        sh -c '/usr/bin/blockcheckw-helper apply_all "$@" >"$BCW_APPLYALL_DIR/log" 2>&1; echo done >"$BCW_APPLYALL_DIR/done"' bcw "$@" </dev/null >/dev/null 2>&1 &
+        sh -c 'exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; /usr/bin/blockcheckw-helper apply_all "$@" >"$BCW_APPLYALL_DIR/log" 2>&1; echo done >"$BCW_APPLYALL_DIR/done"' bcw "$@" </dev/null >/dev/null 2>&1 &
     fi
     _ab_pid=$!
     sleep 1
-    if [ -d /var/run/bcw_applyall.lock ]; then
-        echo "$_ab_pid" > /var/run/bcw_applyall.lock/run_id 2>/dev/null || true
-        awk '{print $5}' "/proc/$_ab_pid/stat" 2>/dev/null > /var/run/bcw_applyall.lock/pgid 2>/dev/null || true
-        awk '{print $22}' "/proc/$_ab_pid/stat" 2>/dev/null > /var/run/bcw_applyall.lock/starttime 2>/dev/null || true
+    if [ -f "$dir/done" ] && grep -q '"success":false' "$dir/log" 2>/dev/null; then
+        grep -m 1 '"success":false' "$dir/log" 2>/dev/null
+        return 1
+    fi
+    if [ -d "$APPLY_ALL_LOCK_DIR" ]; then
+        echo "${id#applyall_}" > "$APPLY_ALL_LOCK_DIR/run_id" 2>/dev/null || true
+        echo "$_ab_pid" > "$APPLY_ALL_LOCK_DIR/pid" 2>/dev/null || true
+        awk '{print $5}' "/proc/$_ab_pid/stat" 2>/dev/null > "$APPLY_ALL_LOCK_DIR/pgid" 2>/dev/null || true
+        awk '{print $22}' "/proc/$_ab_pid/stat" 2>/dev/null > "$APPLY_ALL_LOCK_DIR/starttime" 2>/dev/null || true
     fi
     echo '{"success":true,"started":true,"id":"'"$id"'"}'
 }
 
 cmd_apply_all_status() {
-    local id="" dir=""
+    local id="" dir="" ops_dir
     while [ "$#" -gt 0 ]; do case "$1" in --id) id="$2"; shift 2;; *) shift;; esac; done
+    _apply_all_paths_init
+    ops_dir="${BCW_OPS_DIR:-/var/run/bcw_ops}"
     if [ -n "$id" ]; then
         case "$id" in *[!A-Za-z0-9_.-]*) echo '{"running":false,"error":"некорректный id перебора"}'; return 1;; esac
-        dir="/var/run/bcw_ops/$id"
+        dir="$ops_dir/$id"
     fi
     local running=0
-    [ -d /var/run/bcw_applyall.lock ] && running=1
-    local _rid=$(cat /var/run/bcw_applyall.lock/run_id 2>/dev/null)
+    [ -d "$APPLY_ALL_LOCK_DIR" ] && running=1
+    local _rid=$(cat "$APPLY_ALL_LOCK_DIR/run_id" 2>/dev/null)
     if [ -n "$id" ]; then
         if [ -f "$dir/done" ]; then running=0;
-        elif [ -f "$dir/started" ] && [ "$_rid" != "${id#applyall_}" ] && [ -n "$_rid" ] && [ -d /var/run/bcw_applyall.lock ]; then
+        elif [ -n "$_rid" ] && [ "$_rid" != "${id#applyall_}" ] && [ -d "$APPLY_ALL_LOCK_DIR" ]; then
             echo '{"running":false,"busy":true,"run_id":"'"$_rid"'","error":"перебор принадлежит другому запуску"}'; return 0
         fi
     fi
-    lua - "$running" "$_rid" /tmp/bcw_apply_all.state /tmp/bcw_apply_all.current <<'LUA'
+    local state_file="${BCW_APPLYALL_STATE:-/tmp/bcw_apply_all.state}"
+    local log_jsonl="${BCW_APPLYALL_LOG:-/tmp/bcw_apply_all.log.jsonl}"
+    local run_log="${BCW_APPLYALL_RUNLOG:-/tmp/bcw_apply_all.run.log}"
+    lua - "$running" "$_rid" "$state_file" "$APPLY_ALL_CUR_FILE" "$log_jsonl" "$run_log" <<'LUA'
 local j = require("luci.jsonc")
 local running = arg[1] == "1"
 local rid = arg[2] or ""
-local st, cur = {}, ""
+local st, cur, entries, log_lines = {}, "", {}, {}
 local f = io.open(arg[3], "r")
-if f then for line in f:lines() do local k, v = line:match("^(%w+)=(.*)$"); if k then st[k] = v end end f:close() end
+if f then for line in f:lines() do local k, v = line:match("^([%w_]+)=(.*)$"); if k then st[k] = v end end f:close() end
 local cf = io.open(arg[4], "r")
 if cf then cur = cf:read("*a") or ""; cf:close() end
+local lf = io.open(arg[5], "r")
+if lf then
+    for line in lf:lines() do
+        if line ~= "" then
+            local ok, item = pcall(j.parse, line)
+            if ok and type(item) == "table" then
+                entries[#entries + 1] = item
+                if #entries > 64 then table.remove(entries, 1) end
+            end
+        end
+    end
+    lf:close()
+end
+local rlf = io.open(arg[6], "r")
+if rlf then
+    for line in rlf:lines() do
+        log_lines[#log_lines + 1] = line
+        if #log_lines > 120 then table.remove(log_lines, 1) end
+    end
+    rlf:close()
+end
 if not running and st.result == "running" then st.result = "interrupted"; st.message = "перебор прерван (служба/процесс остановлены)" end
-print(j.stringify({running = running, run_id = rid, target = st.target, index = tonumber(st.index) or 0,
-    total = tonumber(st.total) or 0, result = st.result or "", message = st.message or "", current = cur}))
+print(j.stringify({
+    running = running,
+    run_id = rid,
+    target = st.target,
+    mode = st.mode or "fast",
+    index = tonumber(st.index) or 0,
+    total = tonumber(st.total) or 0,
+    skipped_banned = tonumber(st.skipped_banned) or 0,
+    skipped_active = tonumber(st.skipped_active) or 0,
+    best_fam = st.best_fam or "",
+    best_stab = st.best_stab or "",
+    best_ms = tonumber(st.best_ms) or 0,
+    result = st.result or "",
+    message = st.message or "",
+    current = cur,
+    entries = entries,
+    log = table.concat(log_lines, "\n"),
+}))
 LUA
 }
 
 cmd_apply_all_stop() {
     local id="" _rid=""
+    _apply_all_paths_init
     while [ "$#" -gt 0 ]; do case "$1" in --id) id="$2"; shift 2;; *) shift;; esac; done
-    _rid=$(cat /var/run/bcw_applyall.lock/run_id 2>/dev/null)
+    _rid=$(cat "$APPLY_ALL_LOCK_DIR/run_id" 2>/dev/null)
     if [ -n "$id" ] && [ -n "$_rid" ] && [ "$_rid" != "${id#applyall_}" ]; then
         echo '{"ok":false,"error":"перебор принадлежит другому запуску","run_id":"'"$_rid"'"}'; return 1
     fi
-    : > /tmp/bcw_apply_all.stop 2>/dev/null || true
+    : > "${BCW_APPLYALL_STOP:-/tmp/bcw_apply_all.stop}" 2>/dev/null || true
     echo '{"ok":true,"stopping":true,"run_id":"'"$_rid"'"}'
 }
 
@@ -11698,7 +12222,7 @@ cmd_canary_run() {
         elif tspu_running; then
             echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: идёт классификация" >> "$CANARY_LOG"
             lastres="пропуск"
-        elif [ -f /tmp/bcw_scan_paused ] || [ -d /var/run/bcw_scan.lock ] || [ -d /var/run/bcw_engine_repair.lock ] || [ -d /var/run/bcw_apply_runtime.lock ]; then
+        elif [ -f /tmp/bcw_scan_paused ] || [ -d /var/run/bcw_scan.lock ] || [ -d /var/run/bcw_engine_repair.lock ] || [ -d /var/run/bcw_apply_runtime.lock ] || [ -d /var/run/bcw_applyall.lock ]; then
             echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: сервис временно на паузе (идёт подбор/применение)" >> "$CANARY_LOG"
             lastres="пропуск"
         elif _svc_running && [ ! -e /var/run/bcw_service.stopped ]; then

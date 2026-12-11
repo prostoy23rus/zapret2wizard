@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.3] (2026-12-11)
+- **feat(apply_all,helper):** переработан алгоритм «Перебрать найденные стратегии» — round-robin чередование по семействам DPI, пропуск забаненных и активной стратегии, режимы `fast` (до первой 3/3) и `best` (проверить N и выбрать лидера по скорости), лимит 240 с/кандидат с heartbeat каждые 20 с, пауза canary на время перебора (`/var/run/bcw_applyall.lock`) и защита от бана при таймауте/инфра-сбое.
+- **fix(apply_all,helper):** гарантированный перезапуск службы и ожидание `nft`-таблицы `zapret2wizard` при откате (`apply_all_cleanup`), игнор собственной таблицы `bcwprobe` и `--qnum=65302` в `_scan_foreign_conflicts()`, авто-создание `/var/run/bcw_ops` в `cmd_apply_bg`/`cmd_apply_all_bg`, ретрай (2 попытки с паузой 3 с) и автоматический fallback на уже активного проверенного кандидата при сбое переприменения лидера, плюс согласование `run_id` (`${id#applyall_}`) и закрытие FD `3..9`.
+- **feat(ui):** в модальном окне перебора добавлен выбор режима (`fast`/`best`), живой поток лога перебора в «Журнале прогона» (`renderBatchToScanMonitor`) и отдельная панель **«🏆 Подтверждённые кандидаты перебора»** (`#bcw-batch-winners`, `renderBatchWinners`) с сортировкой по стабильности и скорости и кнопками `📋` / `⚡ Применить` для каждого кандидата.
+- **fix(ui):** исправлено выравнивание правой панели шапки (`.bcw-header-actions`) и переведено всплывающее окно «🔔 События автопилота» на viewport-aware позиционирование (`positionNotifPopover`), исключающее обрезание за левым краем экрана при переносе элементов шапки.
+- **test(ci):** добавлен набор из 5 офлайн-тестов `tools/test_apply_all.py` в `.github/workflows/ci.yml`.
+
 ## [0.50.2] (2026-12-11)
 - **feat(scan,helper):** добавлен 5-секундный `diagnose_block_type()` (pre-flight диагноз `ip_blocked` / `sni_blocked` / `data_throttle` / `open_or_soft`) с приоритизацией data-фазы при дросселировании; в Фазе 1 добавлено покрытие `tls12` для семейств 10–13 и строгая фильтрация корпуса под активные протоколы домена.
 - **feat(scan,fingerprint):** отпечаток DPI (`probe_eval`) и адаптивный генератор Фазы 2 (`generate_adaptive_corpus`) расширены на семейства `ipfrag`, `reverse`, TSPU 3.0 (`clone`, `send_echo`, `data_badsum`) и все 5 приёмов Wizard Lua DPI (`wizard_temporal`, `wizard_shadow`, `wizard_recpoison`, `wizard_poly`, `wizard_shield`), а также используют измеренный `fake_ttl` и вычитают уже проверенных кандидатов Фазы 1.

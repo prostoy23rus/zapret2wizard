@@ -117,6 +117,7 @@ jobs:
           python3 tools/test_apply_run_id.py
           python3 tools/test_v050_redesign.py
           python3 tools/test_selection_algorithm.py
+          python3 tools/test_apply_all.py
           node tools/test_dead_clusters_ui.js
           node tools/test_results_spoiler_ui.js
           node tools/test_lifecycle_ui.js
