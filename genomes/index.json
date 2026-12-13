@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "updated_at": 1796881368,
+  "updated_at": 1797123784,
   "providers": {
     "AS12389": {
       "file": "AS12389.json",
-      "provider": "ASN_AS12389_sni_blocked",
-      "count": 13,
-      "exported_at": 1795639313
+      "provider": "AS12389_PJSC_Rostelecom_Krasnodar_Krasnodar_Krai_RU_sni_blocked",
+      "count": 16,
+      "exported_at": 1797123784
     },
     "AS25490": {
       "file": "AS25490.json",
