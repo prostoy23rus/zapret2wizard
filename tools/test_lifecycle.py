@@ -419,6 +419,32 @@ class Lifecycle(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(json.loads(r.stdout)["success"])
 
+    def test_stale_policy_lock_is_evicted(self):
+        lock = self.root / "var/run/bcw_policy.lock"
+        lock.mkdir(parents=True)
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        self.assertNotEqual(self.run_shell("bcw_lifecycle_policy_lock_active").returncode, 0)
+        self.assert_ok(self.run_shell("bcw_lifecycle_policy_lock same-shell"))
+        self.assertTrue((lock / "pid").is_file())
+        self.assert_ok(self.run_shell("bcw_lifecycle_policy_unlock"))
+        self.assertFalse(lock.exists())
+
+    def test_dead_owner_policy_lock_is_evicted(self):
+        lock = self.root / "var/run/bcw_policy.lock"
+        lock.mkdir(parents=True)
+        (lock / "pid").write_text("999999\n")
+        self.assertNotEqual(self.run_shell("bcw_lifecycle_policy_lock_active").returncode, 0)
+        self.assert_ok(self.run_shell("bcw_lifecycle_policy_lock same-shell"))
+        self.assert_ok(self.run_shell("bcw_lifecycle_policy_unlock"))
+
+    def test_live_owner_policy_lock_blocks(self):
+        lock = self.root / "var/run/bcw_policy.lock"
+        lock.mkdir(parents=True)
+        (lock / "pid").write_text(str(os.getpid()) + "\n")
+        self.assert_ok(self.run_shell("bcw_lifecycle_policy_lock_active"))
+        (lock / "pid").unlink(); lock.rmdir()
+
     def test_policy_after_terminal_stop_refused(self):
         self.assert_ok(self.run_shell("bcw_lifecycle_service stop"))
         for action in ("dns_pin_host new.example 192.0.2.1", "cmd_quic_mode reject", "cmd_canary_start"):

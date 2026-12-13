@@ -10140,8 +10140,17 @@ pkg_update_latest_tag() {
         "https://api.github.com/repos/prostoy23rus/zapret2wizard/releases/latest" 2>/dev/null \
         | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1
 }
+pkg_update_policy_lock_busy() {
+    local lock=/var/run/bcw_policy.lock pid now mtime age
+    [ -d "$lock" ] || return 1
+    pid=$(cat "$lock/pid" 2>/dev/null)
+    if [ -n "$pid" ]; then kill -0 "$pid" 2>/dev/null && return 0; return 1; fi
+    now=$(date +%s 2>/dev/null || echo 0); [ "$now" -gt 0 ] || return 0
+    mtime=$(date -r "$lock" +%s 2>/dev/null || echo "$now"); age=$((now - mtime))
+    [ "$age" -lt 120 ]
+}
 pkg_update_busy() {
-    if scan_busy 2>/dev/null || [ -d /var/run/bcw_apply_runtime.lock ] || [ -d /var/run/bcw_policy.lock ] || [ -e /var/run/bcw_service.removing ]; then
+    if scan_busy 2>/dev/null || [ -d /var/run/bcw_apply_runtime.lock ] || pkg_update_policy_lock_busy || [ -e /var/run/bcw_service.removing ]; then
         return 0
     fi
     local ep

@@ -305,7 +305,7 @@ start_service() {
 	# Never replace rc.common caller traps. Every callback return releases here;
 	# an interrupted shell leaves a fail-closed runtime lock, cleared on reboot.
 	start_service_locked; rc=$?
-	rmdir "${BCW_LIFECYCLE_ROOT:-}/var/run/bcw_policy.lock" || rc=1
+	bcw_lifecycle_policy_unlock
 	unset BCW_POLICY_LOCK_HELD
 	return "$rc"
 }

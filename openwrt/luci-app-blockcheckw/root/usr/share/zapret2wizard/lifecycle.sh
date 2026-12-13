@@ -11,15 +11,45 @@ bcw_lifecycle_root() {
 }
 # A single mutation lock joins admission/commit with Stop teardown. An old worker
 # either finishes before teardown or is refused after Stop; lock timeout is failure.
+# A killed writer must not brick Start/Stop/Remove forever: only a provably live
+# owner (pid) or a fresh legacy lock blocks. A stale lock is evicted by the owner.
+bcw_lifecycle_policy_lock_active() {
+    local lock="${BCW_LIFECYCLE_ROOT:-}/var/run/bcw_policy.lock" pid now mtime age
+    [ -d "$lock" ] || return 1
+    pid=$(cat "$lock/pid" 2>/dev/null)
+    if [ -n "$pid" ]; then
+        kill -0 "$pid" 2>/dev/null && return 0
+        return 1
+    fi
+    # No pid: lock written by an older release or crashed between mkdir and pid.
+    # Fresh empty lock stays active to keep the mkdir/pid-write race safe.
+    now=$(date +%s 2>/dev/null || echo 0)
+    [ "$now" -gt 0 ] || return 0
+    mtime=$(date -r "$lock" +%s 2>/dev/null || echo "$now")
+    age=$((now - mtime))
+    [ "$age" -lt 120 ]
+}
+bcw_lifecycle_policy_unlock() {
+    rm -rf "${BCW_LIFECYCLE_ROOT:-}/var/run/bcw_policy.lock" 2>/dev/null || true
+    BCW_POLICY_LOCK_HELD=0
+    export BCW_POLICY_LOCK_HELD
+}
 bcw_lifecycle_policy_lock() {
-    local lock="${BCW_LIFECYCLE_ROOT:-}/var/run/bcw_policy.lock" n=0
+    local lock="${BCW_LIFECYCLE_ROOT:-}/var/run/bcw_policy.lock" n=0 stale=0
     mkdir -p "${BCW_LIFECYCLE_ROOT:-}/var/run" || return 1
     while ! mkdir "$lock" 2>/dev/null; do
+        if ! bcw_lifecycle_policy_lock_active; then
+            rm -rf "$lock" 2>/dev/null || true
+            stale=$((stale + 1))
+            [ "$stale" -le 3 ] || return 1
+            continue
+        fi
         [ "$n" -lt 10 ] || return 1
         sleep 1; n=$((n + 1))
     done
+    printf '%s\n' "$" > "$lock/pid" 2>/dev/null || true
     BCW_POLICY_LOCK_HELD=1; export BCW_POLICY_LOCK_HELD
-    [ "${1:-}" = same-shell ] || trap 'rmdir "${BCW_LIFECYCLE_ROOT:-}/var/run/bcw_policy.lock"' EXIT
+    [ "${1:-}" = same-shell ] || trap 'bcw_lifecycle_policy_unlock' EXIT
 }
 bcw_lifecycle_transaction() (
     bcw_lifecycle_root || exit 1
