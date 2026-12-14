@@ -1,12 +1,11 @@
 {
-  "version": "0.50.6",
+  "version": "0.50.7",
   "release_date": "2026-12-14",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(dead_clusters,autopilot): Мёртвые кластеры googlevideo 2.0 — пассивный перехват зависших SYN_SENT/[UNREPLIED] к Google GGC из conntrack раз в 60 с, проба по TCP + TLS <= 1.8 с, самовосстанавливающееся слияние (merge) и исправление счётчика правил RST в живом статусе",
-    "feat(youtube,ranking,evolve): защита data-фазы YouTube против обрывов Shorts/Onesie (ERR_INCOMPLETE_CHUNKED_ENCODING) — приоритет wssize/data_phase_shield при автоподборе, переборе и в Эволюции, плюс проверка GGC TLS/latency <= 2.5 с",
-    "feat(diagnostics,ui): детектор гео-рассинхрона и стороннего прокси на youtubei.googleapis.com (декодирование страны из visitorData в чистом Lua 5.1 + аномалия TCP/TLS) в аудите YouTube, Автопилоте, doctor и полосе Автозащиты LuCI",
-    "fix(init,doctor): удалены неработающие межтабличные правила flow add @ft из init.d/zapret2wizard, добавлены точные подсказки по отключению sw/hw Flow Offloading в doctor"
+    "feat(overlap,lua): добавлен read-only анализатор пересечений пресетов со сторонними службами роутера (service_overlap.lua + blockcheckw-helper service_overlap_audit) — находит Podkop, sing-box, Xray, PBR, HomeProxy, Passwall, Mihomo, AdGuardHome, VPN-туннели, Fake-IP (198.18.0.0/15), DNS-блокировки, TPROXY-прокси (TCP <= 25 мс / TLS >= 150 мс) и гео-рассинхрон youtubei",
+    "feat(ui,diag): во вкладке «Диагностика и Система» добавлена карточка «🔀 Пересечения со сторонними службами» с режимом «Все пресеты», раскрывающимися разборами по доменам и копированием исключений в 1 клик (список доменов + JSON direct для sing-box/Podkop), а на «Пульте» — кликабельный бейдж «⚠ Конфликт с прокси»",
+    "feat(autopilot,diag): фоновый Автопилот обновляет карту пересечений раз в час только при наличии сторонних прокси/туннелей на роутере и добавляет сводку в диагностический отчёт"
   ]
 }

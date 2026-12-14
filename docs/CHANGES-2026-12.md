@@ -1,6 +1,6 @@
-# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.50.6`)
+# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.50.7`)
 
-Единая техническая сводка изменений с `v0.48.10` по `v0.50.6` для сопровождения кода, упаковки и регрессионного тестирования.
+Единая техническая сводка изменений с `v0.48.10` по `v0.50.7` для сопровождения кода, упаковки и регрессионного тестирования.
 
 ## 1. Установщик, зависимости и жизненный цикл (`v0.48.10`–`v0.48.12`)
 
@@ -112,3 +112,10 @@
 - **Детектор гео-рассинхрона и стороннего прокси `youtubei` (`blockcheckw-helper`, `main.js`):** `cmd_yt_geo_check` (чистый Lua 5.1) декодирует 2-байтный код страны из protobuf `visitorData` (`www.youtube.com` vs `youtubei.googleapis.com/youtubei/v1/guide`) и фиксирует прокси-аномалию `TCP ≤ 25 мс / TLS ≥ 150 мс`; результаты встроены в `youtube_audit`, Автопилот (кэш 30 мин + уведомление), `doctor` и полосу «⚡ Автозащита YouTube».
 - **Flow Offloading (`init.d/zapret2wizard`, `blockcheckw-helper`):** удалены неработающие межтабличные правила `flow add @ft`, добавлены предупреждение в `syslog` и раздельные подсказки по отключению `sw`/`hw` Flow Offloading в `cmd_doctor`.
 - **Тесты (`tools/test_youtube_optimizations.sh`):** добавлен офлайн-набор проверок `conntrack`/`merge`, TCP+TLS пробы, `yt_geo_check` (`RU`/`DE` `visitorData`) и `init.d`, подключён в `.github/workflows/ci.yml`.
+
+## 12. Аудит пересечений со сторонними службами роутера (`v0.50.7`)
+
+- **Анализатор пересечений (`service_overlap.lua`, `blockcheckw-helper`):** добавлен строго read-only аудит `service_overlap_audit [--all|--cached|--cached-only]` — собирает сторонние процессы (`sing-box`, `xray`, `mihomo`, `AdGuardHome`, `byedpi` и др.), nft-таблицы (`podkop`, `homeproxy`, `passwall`, `pbr`), туннельные интерфейсы, правила `dnsmasq` (`nftset`/`ipset`/`address`), подсказки из конфигов прокси и живые сетевые замеры (IP/Fake-IP `198.18.0.0/15`, `ip route get`, `TCP ≤ 25 мс / TLS ≥ 150 мс`, гео-рассинхрон `youtubei`).
+- **Классификация и Автопилот (`blockcheckw-helper`):** каждый пресет получает статус `partial_conflict` (🔴), `dns_issue` (🟠), `full_tunnel` (🟡) или `clean` (🟢) с готовым списком `exclude_domains`; Автопилот обновляет кэш `/tmp/bcw_service_overlap.json` раз в час только при наличии сторонних служб, а `cmd_live_health` и `cmd_diag` подтягивают сводку.
+- **Интерфейс LuCI (`main.js`):** во вкладке «🩺 Диагностика и Система» добавлена карточка `#bcw-overlap-card` («🔀 Пересечения со сторонними службами») с режимом «Все пресеты», детализацией по доменам и 1-клик копированием исключений (обычный список + JSON `domain_suffix` для `sing-box`/`Podkop`); на «🎛 Пульт и Сканер» добавлен кликабельный бейдж `⚠ Конфликт с прокси`.
+- **Тесты (`tools/test_service_overlap.sh`):** офлайн-проверка парсера `dnsmasq`, всех 4 статусов пресетов + Fake-IP, e2e `cmd_service_overlap_audit` и привязок `main.js` под `sh` и `busybox ash`.

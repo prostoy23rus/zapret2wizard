@@ -8810,6 +8810,244 @@ YTGEOLUA
     printf '%s\n' "$out"
 }
 
+# Быстрая проверка (без сети): есть ли на роутере сторонние прокси/туннели/DNS-фильтры,
+# чтобы Автопилот не делал лишние фоновые проверки на «чистых» роутерах.
+_overlap_has_foreign_services() {
+    local c p
+    for c in /proc/[0-9]*/comm; do
+        [ -r "$c" ] || continue
+        p=$(cat "$c" 2>/dev/null)
+        case "$p" in
+            sing-box|xray|mihomo|clash|AdGuardHome|stubby|dnscrypt-proxy|byedpi|tpws|youtubeUnblock)
+                return 0 ;;
+        esac
+    done
+    if command -v nft >/dev/null 2>&1; then
+        if nft list tables 2>/dev/null | grep -qiE 'podkop|homeproxy|passwall|mihomo|openclash|nekobox|pbr|table inet zapret$'; then
+            return 0
+        fi
+    fi
+    if command -v ip >/dev/null 2>&1; then
+        if ip -o link show up 2>/dev/null | awk -F': ' '{print $2}' | grep -qE '^(tun|sing|wg|awg|utun|tailscale|ovpn)'; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+# Аудит пересечений доменов пресетов со сторонними службами роутера (Podkop, sing-box,
+# Xray, PBR, HomeProxy, Passwall, Mihomo, AdGuardHome, dnsmasq, VPN-туннели).
+# Строго read-only: чужие службы и конфиги не изменяет.
+# Использование: cmd_service_overlap_audit [--all] [--cached] [--cached-only]
+cmd_service_overlap_audit() {
+    local check_all=0 use_cache=0 cached_only=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --all|all) check_all=1 ;;
+            --cached) use_cache=1 ;;
+            --cached-only) cached_only=1 ;;
+        esac
+        shift
+    done
+
+    local mod="${BCW_OVERLAP_MODULE:-/usr/share/zapret2wizard/service_overlap.lua}"
+    local cache="${BCW_OVERLAP_CACHE:-/tmp/bcw_service_overlap.json}"
+    if [ "$cached_only" = "1" ]; then
+        if [ -s "$cache" ]; then
+            cat "$cache"
+        else
+            echo '{"ok":false,"cached":false}'
+        fi
+        return 0
+    fi
+    if [ "$use_cache" = "1" ] && [ -s "$cache" ]; then
+        local now mtime
+        now=$(date +%s 2>/dev/null || echo 0)
+        mtime=$(date -r "$cache" +%s 2>/dev/null || echo 0)
+        if [ "$mtime" -gt 0 ] 2>/dev/null && [ $((now - mtime)) -lt 3600 ]; then
+            cat "$cache"
+            return 0
+        fi
+    fi
+
+    command -v lua >/dev/null 2>&1 || { echo '{"ok":false,"error":"lua_missing"}'; return 1; }
+    [ -r "$mod" ] || { echo '{"ok":false,"error":"module_missing"}'; return 1; }
+
+    local tmpdir="/tmp/bcw_overlap.$$"
+    mkdir -p "$tmpdir" 2>/dev/null || { echo '{"ok":false,"error":"tmpdir"}'; return 1; }
+    local tsv="$tmpdir/input.tsv"
+    : > "$tsv"
+
+    # 1. WAN-интерфейс по умолчанию
+    local wan_dev=""
+    if command -v ip >/dev/null 2>&1; then
+        wan_dev=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+    fi
+    printf 'WAN|%s\n' "${wan_dev:-}" >> "$tsv"
+
+    # 2. Обнаружение сторонних процессов, nft-таблиц и туннельных интерфейсов (read-only)
+    local c pname
+    for c in /proc/[0-9]*/comm; do
+        [ -r "$c" ] || continue
+        pname=$(cat "$c" 2>/dev/null)
+        case "$pname" in
+            sing-box) printf 'SERVICE|sing-box|proxy|процесс\n' >> "$tsv" ;;
+            xray) printf 'SERVICE|Xray|proxy|процесс\n' >> "$tsv" ;;
+            mihomo|clash) printf 'SERVICE|Mihomo/Clash|proxy|процесс\n' >> "$tsv" ;;
+            AdGuardHome) printf 'SERVICE|AdGuardHome|dns|процесс\n' >> "$tsv" ;;
+            stubby) printf 'SERVICE|Stubby (DoT)|dns|процесс\n' >> "$tsv" ;;
+            dnscrypt-proxy) printf 'SERVICE|DNSCrypt|dns|процесс\n' >> "$tsv" ;;
+            byedpi|tpws|youtubeUnblock) printf 'SERVICE|%s|dpi|процесс\n' "$pname" >> "$tsv" ;;
+        esac
+    done
+    if command -v nft >/dev/null 2>&1; then
+        local tline tname
+        nft list tables 2>/dev/null | while IFS= read -r tline; do
+            tname=$(printf '%s' "$tline" | awk '{print $3}')
+            case "$tname" in
+                ""|zapret2wizard|bcw_quic|dead_ggc|bcwprobe|fw4|filter|nat|mangle|raw) continue ;;
+                *podkop*) printf 'SERVICE|Podkop|proxy|nft %s\n' "$tname" >> "$tsv" ;;
+                *homeproxy*) printf 'SERVICE|HomeProxy|proxy|nft %s\n' "$tname" >> "$tsv" ;;
+                *passwall*) printf 'SERVICE|Passwall|proxy|nft %s\n' "$tname" >> "$tsv" ;;
+                *mihomo*|*clash*) printf 'SERVICE|Mihomo/Clash|proxy|nft %s\n' "$tname" >> "$tsv" ;;
+                *pbr*) printf 'SERVICE|PBR|tunnel|nft %s\n' "$tname" >> "$tsv" ;;
+                *zapret*) printf 'SERVICE|zapret (чужой)|dpi|nft %s\n' "$tname" >> "$tsv" ;;
+                *) printf 'SERVICE|%s|nft|nft %s\n' "$tname" "$tname" >> "$tsv" ;;
+            esac
+        done
+    fi
+    if command -v ip >/dev/null 2>&1; then
+        local ifn
+        ip -o link show up 2>/dev/null | awk -F': ' '{print $2}' | sed 's/@.*//' | while IFS= read -r ifn; do
+            case "$ifn" in
+                tun*|sing*|wg*|awg*|utun*|tailscale*|ovpn*)
+                    printf 'SERVICE|%s|tunnel|интерфейс\n' "$ifn" >> "$tsv" ;;
+            esac
+        done
+    fi
+
+    # 3. Статические правила dnsmasq и конфиги сторонних прокси (read-only)
+    local dns_concat="$tmpdir/dnsmasq.all"
+    : > "$dns_concat"
+    local df
+    for df in /etc/dnsmasq.conf /tmp/etc/dnsmasq.conf* /tmp/dnsmasq.d/* /tmp/dnsmasq.cfg*/*; do
+        [ -r "$df" ] && [ -f "$df" ] && head -c 131072 "$df" >> "$dns_concat" 2>/dev/null && printf '\n' >> "$dns_concat"
+    done
+    [ -s "$dns_concat" ] && printf 'DNSMASQ_FILE|%s\n' "$dns_concat" >> "$tsv"
+
+    local pcfg
+    for pcfg in \
+        "Podkop|/etc/config/podkop" \
+        "PBR|/etc/config/pbr" \
+        "HomeProxy|/etc/config/homeproxy" \
+        "Passwall|/etc/config/passwall" \
+        "sing-box|/etc/sing-box/config.json" \
+        "sing-box|/tmp/sing-box/config.json"; do
+        local psvc="${pcfg%%|*}" ppath="${pcfg#*|}"
+        [ -r "$ppath" ] && printf 'PROXY_CFG|%s|%s\n' "$psvc" "$ppath" >> "$tsv"
+    done
+
+    # 4. Гео-проверка youtubei (кэшированная/живая) для точного выявления DE != RU
+    local yt_web_gl="" yt_api_gl=""
+    local geo_j
+    geo_j=$(cmd_yt_geo_check --cached 2>/dev/null || true)
+    if [ -n "$geo_j" ]; then
+        yt_web_gl=$(printf '%s' "$geo_j" | sed -n 's/.*"web_gl":"\([A-Z][A-Z]\)".*/\1/p' | head -n 1)
+        yt_api_gl=$(printf '%s' "$geo_j" | sed -n 's/.*"api_gl":"\([A-Z][A-Z]\)".*/\1/p' | head -n 1)
+    fi
+
+    # 5. Список пресетов для проверки
+    local pkg=$(_strategy_pkg)
+    local targets="preset_youtube preset_discord preset_instagram preset_x preset_twitch builtin"
+    local cp_id
+    for cp_id in $(uci -q show zapret2wizard 2>/dev/null | sed -n 's/^zapret2wizard\.\(custom_[a-z0-9_]*\)=custom_preset$/\1/p'); do
+        targets="$targets $cp_id"
+    done
+
+    local tgt sec en pname doms d ip rdev meta hcode tc ta conn_ms tls_ms gw ga
+    for tgt in $targets; do
+        sec=$(_strategy_section "$tgt")
+        en="0"
+        [ -n "$sec" ] && [ "$(uci -q get "$pkg.$sec.enabled" 2>/dev/null)" = "1" ] && en="1"
+        [ "$check_all" = "1" ] || [ "$en" = "1" ] || continue
+
+        case "$tgt" in
+            preset_youtube)
+                pname="YouTube"
+                doms="www.youtube.com youtubei.googleapis.com jnn-pa.googleapis.com i.ytimg.com googlevideo.com clients4.google.com"
+                ;;
+            preset_discord)
+                pname="Discord"
+                doms="discord.com gateway.discord.gg cdn.discordapp.com"
+                ;;
+            preset_instagram)
+                pname="Instagram"
+                doms="www.instagram.com i.instagram.com scontent.cdninstagram.com"
+                ;;
+            preset_x)
+                pname="X (Twitter)"
+                doms="x.com api.x.com pbs.twimg.com"
+                ;;
+            preset_twitch)
+                pname="Twitch"
+                doms="www.twitch.tv gql.twitch.tv static-cdn.jtvnw.net"
+                ;;
+            builtin)
+                pname="Общие сайты"
+                local uhl=$(_hostlist_path "builtin")
+                doms=""
+                [ -r "$uhl" ] && doms=$(grep -Ev '^[[:space:]]*(#|$|[0-9.]+$|\^)' "$uhl" 2>/dev/null | head -n 3 | tr '\n' ' ')
+                [ -n "$doms" ] || doms="rutracker.org"
+                ;;
+            custom_*)
+                pname=$(uci -q get "zapret2wizard.$tgt.name" 2>/dev/null || echo "$tgt")
+                local chl=$(_hostlist_path "$tgt")
+                doms=""
+                [ -r "$chl" ] && doms=$(grep -Ev '^[[:space:]]*(#|$|[0-9.]+$|\^)' "$chl" 2>/dev/null | head -n 3 | tr '\n' ' ')
+                [ -n "$doms" ] || continue
+                ;;
+            *) continue ;;
+        esac
+
+        printf 'PRESET|%s|%s|%s\n' "$tgt" "$pname" "$en" >> "$tsv"
+        for d in $doms; do
+            ip=$(nslookup "$d" 2>/dev/null | awk '/^Address( 1)?: /{print $NF}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+            rdev=""
+            if [ -n "$ip" ] && [ "$ip" != "0.0.0.0" ] && [ "$ip" != "127.0.0.1" ] && command -v ip >/dev/null 2>&1; then
+                rdev=$(ip -4 route get "$ip" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+            fi
+            hcode="000"; conn_ms="0"; tls_ms="0"
+            case "$ip" in
+                ""|0.0.0.0|127.0.0.1|198.18.*|198.19.*)
+                    # Sinkhole / Fake-IP / NXDOMAIN — не тратим время на curl
+                    ;;
+                *)
+                    meta=$(curl -4 -k -sS -o /dev/null --connect-timeout 2 --max-time 4 \
+                        -w "%{http_code}|%{time_connect}|%{time_appconnect}" "https://$d/" 2>/dev/null || echo "000|0|0")
+                    hcode=$(printf '%s' "$meta" | cut -d'|' -f1)
+                    tc=$(printf '%s' "$meta" | cut -d'|' -f2)
+                    ta=$(printf '%s' "$meta" | cut -d'|' -f3)
+                    conn_ms=$(awk -v v="${tc:-0}" 'BEGIN{printf "%d", v*1000+0.5}' 2>/dev/null || echo 0)
+                    tls_ms=$(awk -v v="${ta:-0}" 'BEGIN{printf "%d", v*1000+0.5}' 2>/dev/null || echo 0)
+                    ;;
+            esac
+            gw=""; ga=""
+            if [ "$d" = "youtubei.googleapis.com" ]; then
+                gw="$yt_web_gl"; ga="$yt_api_gl"
+            fi
+            printf 'PROBE|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+                "$tgt" "$d" "${ip:-}" "${rdev:-}" "${hcode:-000}" "${conn_ms:-0}" "${tls_ms:-0}" "$gw" "$ga" >> "$tsv"
+        done
+    done
+
+    local out
+    out=$(lua "$mod" analyze "$tsv" 2>/dev/null || true)
+    rm -rf "$tmpdir" 2>/dev/null || true
+    [ -n "$out" ] || out='{"ok":false,"error":"analyze_failed"}'
+    printf '%s\n' "$out" > "$cache.tmp" 2>/dev/null && mv -f "$cache.tmp" "$cache" 2>/dev/null || true
+    printf '%s\n' "$out"
+}
+
 cmd_youtube_audit() {
     local score=0 total=0 checks="" name url code bytes sec ok advice="ok" advice_text="всё в порядке"
     local qm qr i=0 _probe_timeout_old="$PROBE_TIMEOUT"
@@ -11612,6 +11850,22 @@ if lf then
     log_tail = table.concat(sub, "\n")
 end
 
+local overlap_diag = "Not checked yet"
+do
+    local of = io.open("/tmp/bcw_service_overlap.json", "r")
+    if of then
+        local ok_o, ov = pcall(json.parse, of:read("*a"))
+        of:close()
+        if ok_o and type(ov) == "table" and ov.ok == true and type(ov.summary) == "table" then
+            local s = ov.summary
+            local svcs = {}
+            for _, x in ipairs(ov.detected_services or {}) do svcs[#svcs + 1] = tostring(x.name or "") end
+            overlap_diag = string.format("services=[%s] conflicts=%d dns_issues=%d full_tunnel=%d clean=%d",
+                table.concat(svcs, ", "), s.conflicts or 0, s.dns_issues or 0, s.full_tunnel or 0, s.clean or 0)
+        end
+    end
+end
+
 local report_lines = {
     "============================================================",
     "  ZAPRET2WIZARD DIAGNOSTIC REPORT (RouteRich / OpenWrt)",
@@ -11634,6 +11888,7 @@ local report_lines = {
     "--- Zapret2 & Services ---",
     "Zapret2 status:   " .. (zapret_status ~= "" and zapret_status or "stopped"),
     "ZeroBlock status: " .. (zeroblock_status ~= "" and zeroblock_status or "not installed / stopped"),
+    "Service overlaps: " .. overlap_diag,
     "Running nfqws2 processes:",
     nfqws_procs ~= "" and nfqws_procs or "  (none)",
     "Active scanner processes:",
@@ -12476,15 +12731,32 @@ cmd_live_health() {
             ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 1000>&-; /usr/bin/blockcheckw-helper canary_start preset_youtube "${c_iv:-60}" >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
         fi
     fi
-    lua - "$lh" "$alive" "$c_en" "$c_iv" << 'LUA' 2>/dev/null
+    lua - "$lh" "$alive" "$c_en" "$c_iv" "${BCW_OVERLAP_CACHE:-/tmp/bcw_service_overlap.json}" << 'LUA' 2>/dev/null
 local json = require("luci.jsonc")
-local path, alive, cen, civ = arg[1], arg[2] == "1", arg[3] ~= "0", tonumber(arg[4]) or 60
+local path, alive, cen, civ, ov_path = arg[1], arg[2] == "1", arg[3] ~= "0", tonumber(arg[4]) or 60, arg[5]
 local data = { updated_at = 0, wan_ok = true, services = {}, ytapi = nil, dead_ggc = {} }
 local f = io.open(path, "r")
 if f then
     local ok, parsed = pcall(json.parse, f:read("*a"))
     f:close()
     if ok and type(parsed) == "table" then data = parsed end
+end
+if ov_path and ov_path ~= "" then
+    local of = io.open(ov_path, "r")
+    if of then
+        local ok_o, ov = pcall(json.parse, of:read("*a"))
+        of:close()
+        if ok_o and type(ov) == "table" and ov.ok == true and type(ov.summary) == "table" then
+            data.service_overlap = {
+                checked_at = ov.checked_at or 0,
+                conflicts = ov.summary.conflicts or 0,
+                dns_issues = ov.summary.dns_issues or 0,
+                full_tunnel = ov.summary.full_tunnel or 0,
+                clean = ov.summary.clean or 0,
+                by_target = ov.summary.by_target or {}
+            }
+        end
+    end
 end
 data.ok = true
 data.canary_alive = alive
@@ -12973,6 +13245,12 @@ cmd_canary_run() {
                 dead_cnt=$(dead_clusters_element_count 2>/dev/null || echo 0)
                 case "$dead_cnt" in ''|*[!0-9]*) dead_cnt=0 ;; esac
 
+                # Раз в час обновляем карту пересечений со сторонними службами
+                # (только если на роутере реально обнаружены сторонние прокси/туннели/DNS).
+                if _overlap_has_foreign_services 2>/dev/null; then
+                    cmd_service_overlap_audit --cached >/dev/null 2>&1 || true
+                fi
+
                 if [ "$checked_cnt" -eq 0 ]; then
                     echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: нет включённых пресетов" >> "$CANARY_LOG"
                     lastres="пропуск"
@@ -13240,6 +13518,7 @@ optimize_dns) cmd_optimize_dns ;;
     clear_logs) cmd_clear_logs ;;
     youtube_audit) shift; cmd_youtube_audit "$@" ;;
     yt_geo_check) shift; cmd_yt_geo_check "$@" ;;
+    service_overlap_audit) shift; cmd_service_overlap_audit "$@" ;;
     dead_clusters_conntrack_tick) dead_clusters_conntrack_tick ;;
     tunnel_check) shift; cmd_tunnel_check "$@" ;;
     results) shift; cmd_results "$@" ;;

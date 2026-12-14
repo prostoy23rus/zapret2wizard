@@ -74,6 +74,8 @@ jobs:
           sh tools/test_netcheck.sh
           sh tools/test_youtube_optimizations.sh
           busybox ash tools/test_youtube_optimizations.sh
+          sh tools/test_service_overlap.sh
+          busybox ash tools/test_service_overlap.sh
           sh tools/test_engine_lifecycle.sh
           busybox ash tools/test_engine_lifecycle.sh
           sh tools/test_engine_helper.sh

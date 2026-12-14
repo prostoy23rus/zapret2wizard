@@ -67,6 +67,7 @@ function longJobTitle(args) {
 		selftest: 'диагностику',
 		speedtest: 'замер скорости',
 		youtube_audit: 'проверку YouTube',
+		service_overlap_audit: 'проверку пересечений со службами',
 		strategy_compare: 'сравнение стратегий',
 		fix_ytapi: 'починку API YouTube',
 		repair_now: 'авторемонт сервиса',
@@ -1735,6 +1736,7 @@ return view.extend({
 				refreshStatsCounts();
 				if (typeof renderTargetTiles === 'function') renderTargetTiles();
 				if (typeof updateYtAutoStrip === 'function') updateYtAutoStrip();
+				if (typeof updateOverlapBadge === 'function') updateOverlapBadge();
 			}).catch(function() {});
 		}
 
@@ -2434,6 +2436,50 @@ return view.extend({
 		var summaryTitleEl = E('strong', { style: 'color: var(--bcw-text-title); font-size: 16px;' }, '📺 YouTube');
 		var summaryDescEl = E('div', { style: 'font-size: 12px; color: var(--bcw-text-muted); margin-top: 2px;' }, 'googlevideo.com, i.ytimg.com, youtube.com');
 		var summaryStatusBadgeEl = E('span', { class: 'bcw-live-chip ok' }, '✓ Настроено');
+		var lastOverlapAuditData = null;
+		var summaryOverlapBadgeEl = E('button', {
+			type: 'button',
+			class: 'bcw-live-chip warn',
+			style: 'display:none;cursor:pointer;border:1px solid rgba(229,192,123,0.45);background:rgba(229,192,123,0.12);',
+			title: 'Открыть отчёт о пересечениях со сторонними службами в Диагностике',
+			click: function() {
+				if (typeof switchMainTab === 'function') switchMainTab('diag');
+				setTimeout(function() {
+					var el = document.getElementById('bcw-overlap-card');
+					if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+				}, 80);
+			}
+		}, '');
+		function updateOverlapBadge() {
+			if (!summaryOverlapBadgeEl) return;
+			var byT = (lastOverlapAuditData && lastOverlapAuditData.summary && lastOverlapAuditData.summary.by_target)
+				|| (liveHealthData && liveHealthData.service_overlap && liveHealthData.service_overlap.by_target)
+				|| null;
+			var info = (byT && currentTarget) ? byT[currentTarget] : null;
+			if (!info || !info.status || info.status === 'clean') {
+				summaryOverlapBadgeEl.style.display = 'none';
+				return;
+			}
+			summaryOverlapBadgeEl.style.display = 'inline-flex';
+			if (info.status === 'partial_conflict') {
+				summaryOverlapBadgeEl.className = 'bcw-live-chip bad';
+				summaryOverlapBadgeEl.style.borderColor = 'rgba(224,108,117,0.55)';
+				summaryOverlapBadgeEl.style.background = 'rgba(224,108,117,0.14)';
+				summaryOverlapBadgeEl.textContent = '⚠ Конфликт с прокси (' + (info.proxy_count || 1) + ')';
+			} else if (info.status === 'dns_issue') {
+				summaryOverlapBadgeEl.className = 'bcw-live-chip warn';
+				summaryOverlapBadgeEl.style.borderColor = 'rgba(229,192,123,0.5)';
+				summaryOverlapBadgeEl.style.background = 'rgba(229,192,123,0.12)';
+				summaryOverlapBadgeEl.textContent = '⚠ DNS-блокировка (' + (info.dns_count || 1) + ')';
+			} else if (info.status === 'full_tunnel') {
+				summaryOverlapBadgeEl.className = 'bcw-live-chip warn';
+				summaryOverlapBadgeEl.style.borderColor = 'rgba(229,192,123,0.45)';
+				summaryOverlapBadgeEl.style.background = 'rgba(229,192,123,0.10)';
+				summaryOverlapBadgeEl.textContent = '↪ Весь пресет в туннеле';
+			} else {
+				summaryOverlapBadgeEl.style.display = 'none';
+			}
+		}
 
 		var wsStratPreviewEl = E('pre', {
 			class: 'bcw-code-box',
@@ -2644,7 +2690,8 @@ return view.extend({
 				E('div', {}, [
 					E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
 						summaryTitleEl,
-						summaryStatusBadgeEl
+						summaryStatusBadgeEl,
+						summaryOverlapBadgeEl
 					]),
 					summaryDescEl
 				]),
@@ -5452,6 +5499,192 @@ return view.extend({
 			return card;
 		}
 
+		function buildServiceOverlapCard() {
+			var scopeCb = E('input', { type: 'checkbox', style: 'margin:0;cursor:pointer;' });
+			var metaEl = E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);display:flex;flex-wrap:wrap;gap:6px;align-items:center;' }, '');
+			var bodyEl = E('div', { style: 'display:flex;flex-direction:column;gap:8px;' }, '');
+			var runBtn = E('button', { type: 'button', class: 'bcw-diag-btn bcw-diag-btn-primary', id: 'bcw-overlap-btn' }, '🔍 Проверить пересечения');
+
+			function copyPlain(text, okMsg) {
+				function done() { ui.addNotification(null, E('p', {}, '✓ ' + okMsg), 'info'); }
+				function fallback() {
+					try {
+						var ta = document.createElement('textarea');
+						ta.value = text;
+						ta.style.position = 'fixed';
+						ta.style.opacity = '0';
+						document.body.appendChild(ta);
+						ta.select();
+						document.execCommand('copy');
+						document.body.removeChild(ta);
+						done();
+					} catch (e) {
+						ui.addNotification(null, E('p', {}, 'Не удалось скопировать в буфер'), 'warning');
+					}
+				}
+				if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+					navigator.clipboard.writeText(text).then(done).catch(fallback);
+				} else {
+					fallback();
+				}
+			}
+
+			function statusMeta(st) {
+				switch (st) {
+					case 'partial_conflict': return { icon: '🔴', cls: 'bad', border: 'rgba(224,108,117,0.45)', bg: 'rgba(224,108,117,0.08)' };
+					case 'dns_issue': return { icon: '🟠', cls: 'warn', border: 'rgba(229,192,123,0.45)', bg: 'rgba(229,192,123,0.08)' };
+					case 'full_tunnel': return { icon: '🟡', cls: 'warn', border: 'rgba(229,192,123,0.35)', bg: 'rgba(229,192,123,0.06)' };
+					default: return { icon: '🟢', cls: 'ok', border: 'var(--bcw-border-sub)', bg: 'transparent' };
+				}
+			}
+
+			function domainIcon(st) {
+				if (st === 'direct') return '🟢';
+				if (st === 'proxy' || st === 'fakeip') return '🔴';
+				if (st === 'tunnel') return '🟡';
+				if (st === 'dns_blocked') return '🟠';
+				return '⚪';
+			}
+
+			function renderOverlap(d) {
+				metaEl.innerHTML = '';
+				bodyEl.innerHTML = '';
+				if (!d || !d.ok) {
+					metaEl.textContent = (d && d.cached === false)
+						? 'Проверка ещё не запускалась — нажмите «🔍 Проверить пересечения».'
+						: '✗ Не удалось выполнить проверку пересечений.';
+					return;
+				}
+				lastOverlapAuditData = d;
+				if (typeof updateOverlapBadge === 'function') updateOverlapBadge();
+
+				var svcs = d.detected_services || [];
+				if (svcs.length) {
+					metaEl.appendChild(E('span', { style: 'font-weight:600;color:var(--bcw-text-main);' }, 'На роутере найдены:'));
+					svcs.forEach(function(s) {
+						metaEl.appendChild(E('span', { class: 'bcw-live-chip' }, s.name + (s.detail ? (' · ' + s.detail) : '')));
+					});
+				} else {
+					metaEl.appendChild(E('span', { class: 'bcw-live-chip ok' }, 'Сторонних прокси/туннелей не обнаружено'));
+				}
+				var sm = d.summary || {};
+				if (sm.conflicts > 0) metaEl.appendChild(E('span', { class: 'bcw-live-chip bad' }, '🔴 конфликтов: ' + sm.conflicts));
+				if (sm.dns_issues > 0) metaEl.appendChild(E('span', { class: 'bcw-live-chip warn' }, '🟠 DNS: ' + sm.dns_issues));
+				if (sm.full_tunnel > 0) metaEl.appendChild(E('span', { class: 'bcw-live-chip warn' }, '🟡 в туннеле: ' + sm.full_tunnel));
+				if (sm.clean > 0) metaEl.appendChild(E('span', { class: 'bcw-live-chip ok' }, '🟢 чисто: ' + sm.clean));
+				if (d.checked_at) {
+					try {
+						metaEl.appendChild(E('span', { style: 'margin-left:auto;font-size:11px;' }, 'проверено: ' + new Date(d.checked_at * 1000).toLocaleTimeString()));
+					} catch (e) {}
+				}
+
+				var presets = d.presets || [];
+				if (!presets.length) {
+					bodyEl.appendChild(E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);' }, 'Нет включённых пресетов для проверки. Включите пресет или поставьте галочку «Проверять все пресеты».'));
+					return;
+				}
+
+				presets.forEach(function(p) {
+					var m = statusMeta(p.status);
+					var det = E('details', {
+						style: 'border:1px solid ' + m.border + ';background:' + m.bg + ';border-radius:10px;padding:8px 12px;'
+					});
+					if (p.status === 'partial_conflict' || p.status === 'dns_issue') det.setAttribute('open', 'open');
+
+					var sum = E('summary', {
+						style: 'cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:600;color:var(--bcw-text-title);list-style:none;'
+					}, [
+						E('span', {}, m.icon + ' ' + p.name + (p.enabled ? '' : ' (выкл)')),
+						E('span', { class: 'bcw-live-chip ' + m.cls, style: 'font-weight:500;' }, p.status_label || p.status)
+					]);
+					det.appendChild(sum);
+
+					var rowsWrap = E('div', { style: 'margin-top:8px;display:flex;flex-direction:column;gap:4px;font-size:12px;' });
+					(p.domains || []).forEach(function(dom) {
+						rowsWrap.appendChild(E('div', {
+							style: 'display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;font-family:ui-monospace,monospace;font-size:11.5px;padding:3px 6px;border-radius:6px;background:rgba(0,0,0,0.14);'
+						}, [
+							E('span', {}, domainIcon(dom.status)),
+							E('span', { style: 'font-weight:600;color:var(--bcw-text-title);min-width:190px;' }, dom.domain),
+							E('span', { style: 'color:var(--bcw-text-main);' }, dom.via || dom.status),
+							dom.detail ? E('span', { style: 'color:var(--bcw-text-muted);' }, '· ' + dom.detail) : ''
+						]));
+					});
+					det.appendChild(rowsWrap);
+
+					if (p.advice) {
+						det.appendChild(E('div', { style: 'margin-top:8px;font-size:12px;color:var(--bcw-text-main);line-height:1.45;' }, p.advice));
+					}
+
+					var excl = p.exclude_domains || [];
+					if (excl.length && p.status !== 'clean') {
+						var btnCopyList = E('button', {
+							type: 'button',
+							class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+							click: function() {
+								copyPlain(excl.join('\n'), 'Скопировано ' + excl.length + ' доменов для исключений прокси/DNS');
+							}
+						}, '📋 Скопировать домены (' + excl.length + ')');
+						var btnCopySingbox = E('button', {
+							type: 'button',
+							class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+							click: function() {
+								var rule = JSON.stringify({ domain_suffix: excl, outbound: 'direct' }, null, 2);
+								copyPlain(rule, 'Скопировано JSON-правило direct для sing-box / Podkop');
+							}
+						}, '{} JSON (sing-box)');
+						det.appendChild(E('div', { style: 'margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;' }, [btnCopyList, btnCopySingbox]));
+					}
+					bodyEl.appendChild(det);
+				});
+			}
+
+			runBtn.addEventListener('click', function() {
+				runBtn.disabled = true;
+				runBtn.textContent = '⏳ Проверяю пересечения…';
+				metaEl.textContent = '⏳ Анализирую dnsmasq, конфиги прокси, маршруты и TCP/TLS-задержки…';
+				bodyEl.innerHTML = '';
+				var args = ['service_overlap_audit'];
+				if (scopeCb.checked) args.push('--all');
+				runLongHelper(args, 90).then(function(res) {
+					runBtn.disabled = false;
+					runBtn.textContent = '🔍 Проверить пересечения';
+					if (res && res.cancelled) { metaEl.textContent = '⏹ Проверка отменена'; return; }
+					var d = null;
+					try { d = JSON.parse((res && res.stdout) || '{}'); } catch (e) {}
+					renderOverlap(d);
+				}).catch(function() {
+					runBtn.disabled = false;
+					runBtn.textContent = '🔍 Проверить пересечения';
+					metaEl.textContent = '✗ Ошибка запуска проверки';
+				});
+			});
+
+			setTimeout(function() {
+				fs.exec(HELPER_BIN, ['service_overlap_audit', '--cached-only']).then(function(res) {
+					var d = null;
+					try { d = JSON.parse((res && res.stdout) || '{}'); } catch (e) {}
+					if (d && d.ok) renderOverlap(d);
+					else metaEl.textContent = 'Нажмите «🔍 Проверить пересечения», чтобы найти домены пресетов, попадающие в Podkop / sing-box / Xray / PBR / AdGuardHome.';
+				}).catch(function() {});
+			}, 1500);
+
+			return E('div', { class: 'bcw-card bcw-diag-card bcw-diag-card-full', id: 'bcw-overlap-card' }, [
+				E('div', { class: 'bcw-diag-card-hdr' }, [
+					E('h3', { class: 'bcw-diag-card-title' }, '🔀 Пересечения со сторонними службами'),
+					E('label', { style: 'display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--bcw-text-muted);cursor:pointer;' }, [
+						scopeCb,
+						'Проверять все пресеты (включая выключенные)'
+					])
+				]),
+				E('div', { class: 'bcw-diag-card-desc' },
+					'Находит домены ваших пресетов, которые перехватываются сторонним прокси, VPN-туннелем или DNS-фильтром на роутере (Podkop, sing-box, Xray, PBR, AdGuardHome) и вызывают рекламу в РФ, мёртвые GGC или залипание видео. Строго read-only — чужие службы не изменяет.'),
+				metaEl,
+				bodyEl,
+				E('div', { class: 'bcw-diag-card-footer' }, [runBtn])
+			]);
+		}
+
 		function switchMainTab(id) {
 			if (!mainTabPanels[id]) id = 'scan';
 			mainTabDefs.forEach(function(def) {
@@ -5732,6 +5965,8 @@ return view.extend({
 			try { _deadCard = buildDeadClustersCard(); } catch (e) {}
 			var _auditCard = null;
 			try { _auditCard = buildAuditCard(); } catch (e) {}
+			var _overlapCard = null;
+			try { _overlapCard = buildServiceOverlapCard(); } catch (e) {}
 			if (tspuCard && tspuCard.parentNode) tspuCard.parentNode.removeChild(tspuCard);
 
 			var grid = E('div', { class: 'bcw-diag-grid' }, [
@@ -5739,6 +5974,7 @@ return view.extend({
 				toolsCard,
 				_deadCard,
 				_auditCard,
+				_overlapCard,
 				tspuCard
 			].filter(Boolean));
 			diagPanel.appendChild(grid);
@@ -6216,6 +6452,7 @@ var lastScanPercent = 0;
 				testStrategyRow.style.display = (currentTarget === 'test_strategy') ? 'block' : 'none';
 			}
 			if (typeof updateYtAutoStrip === 'function') updateYtAutoStrip();
+			if (typeof updateOverlapBadge === 'function') updateOverlapBadge();
 
 			if (currentTarget === 'test_strategy') {
 				var chosen = testStrategySelectEl.value;
