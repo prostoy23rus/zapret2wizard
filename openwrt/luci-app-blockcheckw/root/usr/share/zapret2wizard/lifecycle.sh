@@ -66,6 +66,46 @@ bcw_lifecycle_policy_run() (
     shift
     "$@"
 )
+bcw_lifecycle_dns_is_owned() {
+    local key="$1" value="$2" journal="${BCW_LIFECYCLE_ROOT:-}/etc/zapret2wizard/dns-owned"
+    [ -f "$journal" ] || return 1
+    grep -qxF -e "${key}|${value}" "$journal" 2>/dev/null
+}
+bcw_lifecycle_dns_remove_owned() {
+    local key="$1" prefix="$2" current e journal="${BCW_LIFECYCLE_ROOT:-}/etc/zapret2wizard/dns-owned" tmp changed=0
+    case "$key" in server|address) ;; *) return 1 ;; esac
+    case "$prefix" in /*) ;; *) return 1 ;; esac
+    uci -q show dhcp >/dev/null 2>&1 || return 1
+    current=$(uci -q get "dhcp.@dnsmasq[0].$key" 2>/dev/null)
+    for e in $current; do
+        [ "${e%/*}" = "$prefix" ] || continue
+        bcw_lifecycle_dns_is_owned "$key" "$e" || continue
+        uci -q del_list "dhcp.@dnsmasq[0].$key=$e" || return 1
+        if [ -f "$journal" ]; then
+            tmp="$journal.bcw.$$"
+            awk -v row="${key}|${e}" '$0 != row { print }' "$journal" > "$tmp" && mv -f "$tmp" "$journal" || rm -f "$tmp"
+        fi
+        changed=1
+    done
+    BCW_LIFECYCLE_DNS_CHANGED="$changed"
+    return 0
+}
+bcw_lifecycle_dns_replace_owned() {
+    local key="$1" value="$2" current e journal="${BCW_LIFECYCLE_ROOT:-}/etc/zapret2wizard/dns-owned"
+    case "$key" in server|address) ;; *) return 1 ;; esac
+    case "$value" in /*/*) ;; *) return 1 ;; esac
+    uci -q show dhcp >/dev/null 2>&1 || return 1
+    current=$(uci -q get "dhcp.@dnsmasq[0].$key" 2>/dev/null)
+    for e in $current; do
+        [ "$e" != "$value" ] || return 0
+        if [ "${e%/*}" = "${value%/*}" ]; then
+            # Never override a user-owned pin/forwarder that is not in our journal.
+            bcw_lifecycle_dns_is_owned "$key" "$e" || return 1
+        fi
+    done
+    bcw_lifecycle_dns_remove_owned "$key" "${value%/*}" || return 1
+    bcw_lifecycle_dns_add "$key" "$value"
+}
 bcw_lifecycle_dns_add() {
     local key="$1" value="$2" current e journal="${BCW_LIFECYCLE_ROOT:-}/etc/zapret2wizard/dns-owned"
     case "$key" in server|address) ;; *) return 1 ;; esac

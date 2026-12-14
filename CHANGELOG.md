@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.51.1] (2026-12-15)
+- **fix(dns,lifecycle):** в `lifecycle.sh` добавлены `bcw_lifecycle_dns_replace_owned()` и `bcw_lifecycle_dns_remove_owned()` — ранее `bcw_lifecycle_dns_add()` отказывался перезаписывать даже собственный устаревший пин из `/etc/zapret2wizard/dns-owned`, навсегда замораживая заблокированный по IP адрес в `dnsmasq`; теперь собственные протухшие пины корректно заменяются или снимаются, а пользовательские записи (не из `dns-owned`) по-прежнему неприкосновенны.
+- **fix(dns,scan,autopilot):** единый механизм ремонта IP-блокировки (`_dns_doh4_all`, `_dns_ip_passes_neutral_tls`, `dns_pick_live_edge_ip`, `dns_fix_target_ip`) для **всех пресетов** (`Instagram`, `Discord`, `X`, `Twitch`, `YouTube`, `Общие сайты`, пользовательские пресеты):
+  - сбор свежих IPv4 через DoH (`1.1.1.1/dns-query`, `8.8.8.8/resolve`) + расширенные пулы разных подсетей CDN (`31.13.*`, `157.240.224.*`, `163.70.*`, `162.159.*`, `172.66.*`, `151.101.*`) с отсечением Fake-IP (`198.18.0.0/15`);
+  - проверка каждого кандидата реальным **TLS handshake с нейтральным SNI (`www.cloudflare.com`, `time_appconnect > 0`)**, достоверно отличающая SNI-блок от IP-блока;
+  - при отсутствии живых IP собственный мёртвый пин снимается (возврат к системному DoH/`https_dns_proxy`) вместо принудительного хардкода мёртвого `157.240.205.174`;
+  - автоматический вызов `dns_fix_target_ip` в pre-flight перед сканом (`cmd_start`) и на Этапе 1 Автопилота (`_canary_auto_heal`) при обнаружении `ip_blocked` на любом пресете.
+- **fix(ui):** в модалке «Результат поиска» ([main.js](file:///E:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js)) убран вывод буквального `null` и добавлена честная диагностика при `block_type = ip_blocked` вместо ложного сообщения «✓ Текущая стратегия работает».
+- **test(ci):** добавлен набор офлайн-тестов `tools/test_dns_edge_repair.sh` (`sh` + `busybox ash`) в `.github/workflows/ci.yml`.
+
 ## [0.51.0] (2026-12-14)
 - **feat(engine):** встроенный движок `nfqws2` (все 8 архитектур OpenWrt: `arm`, `arm64`, `mips`, `mips64`, `mipsel`, `ppc`, `riscv64`, `x86_64`) и стандартные скрипты `zapret-*.lua` обновлены с `zapret2 v1.0.7` до **`zapret2 v1.0.9`** (проверено по официальному `sha256sum.txt`):
   - исправления ядра `nfqws2`: пересчёт `ip_len`/`ip6_len` во фрагментах (`ipfrag2`), запрет нулевой UDP checksum (`0x0000` → `0xFFFF`), фиксы `conntrack`/`OOB`/`unaligned read` и `luaL_error`;

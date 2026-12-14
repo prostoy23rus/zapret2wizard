@@ -2311,7 +2311,19 @@ EOF
         [ -n "$block_diag" ] || block_diag="unknown"
         case "$block_diag" in
             ip_blocked)
-                echo "[blockcheckw-helper] Pre-flight: возможен IP-блок ($domain: TCP connect timeout, rc=$diag_rc) — обход SNI/TLS может не сработать" >> "$LOG_FILE"
+                echo "[blockcheckw-helper] Pre-flight: обнаружен IP-блок ($domain: TCP connect timeout, rc=$diag_rc) — пробую подобрать живой edge-IP через DoH…" >> "$LOG_FILE"
+                local _repaired_ip=""
+                _repaired_ip=$(dns_fix_target_ip "$target" "$domain" 2>/dev/null | tail -n 1 || true)
+                if [ -n "$_repaired_ip" ]; then
+                    diag_raw=$(diagnose_block_type "$domain" 2>/dev/null || echo "unknown|000|0|0")
+                    IFS='|' read -r block_diag diag_code diag_bytes diag_rc <<EOF
+$diag_raw
+EOF
+                    [ -n "$block_diag" ] || block_diag="unknown"
+                    echo "[blockcheckw-helper] Pre-flight: переключил $domain на живой edge-IP $_repaired_ip (новый тип блокировки: $block_diag)" >> "$LOG_FILE"
+                else
+                    echo "[blockcheckw-helper] Pre-flight: живой edge-IP для $domain не найден (возможен IP-блок подсети — DPI-стратегии могут не сработать)" >> "$LOG_FILE"
+                fi
                 ;;
             sni_blocked)
                 echo "[blockcheckw-helper] Pre-flight: SNI/TLS-блок ($domain: TCP OK, TLS срыв, code=$diag_code, rc=$diag_rc)" >> "$LOG_FILE"
@@ -3375,15 +3387,32 @@ EOF
             else
                 # Новых вариантов нет — но это не значит, что обход не работает:
                 # ранее применённая стратегия остаётся в конфиге. Проверяем её.
+                # При ip_blocked требуем 2 подтверждения подряд, чтобы разовый проскок не вводил в заблуждение.
+                local _final_btype=""
+                [ -s "$OUTPUT_SCAN" ] && _final_btype=$(grep -o '"block_type":[[:space:]]*"[^"]*"' "$OUTPUT_SCAN" 2>/dev/null | head -n 1 | sed 's/.*"block_type":[[:space:]]*"\([^"]*\)".*/\1/')
+                [ -n "$_final_btype" ] || _final_btype="${block_diag:-unknown}"
                 _svc_running || _svc_start_bg
                 local cur_test=$(cmd_test "$target" "" 2>/dev/null | tail -n 1)
+                local _cur_ok=0
                 if printf '%s' "$cur_test" | grep -q '"all_ok":true'; then
+                    _cur_ok=1
+                    if [ "$_final_btype" = "ip_blocked" ]; then
+                        # Перепроверяем ещё раз при зафиксированном сканером ip_blocked
+                        local _cur_test2=$(cmd_test "$target" "" 2>/dev/null | tail -n 1)
+                        printf '%s' "$_cur_test2" | grep -q '"all_ok":true' || _cur_ok=0
+                    fi
+                fi
+                if [ "$_cur_ok" = "1" ] && [ "$_final_btype" != "ip_blocked" ]; then
                     save_results "$target" "[]"
-                    write_status "done" 100 "Новых стратегий не найдено — текущая конфигурация уже работает" ",\"strategies\":[],\"current_ok\":true"
+                    write_status "done" 100 "Новых стратегий не найдено — текущая конфигурация уже работает" ",\"strategies\":[],\"current_ok\":true,\"block_type\":\"$_final_btype\""
                     echo "[blockcheckw-helper] 0 новых, текущая стратегия рабочая" >> "$LOG_FILE"
+                elif [ "$_final_btype" = "ip_blocked" ]; then
+                    save_results "$target" "[]"
+                    write_status "done" 100 "Обнаружена IP-блокировка ($domain) — DPI-стратегии не сработали." ",\"strategies\":[],\"current_ok\":false,\"block_type\":\"ip_blocked\""
+                    echo "[blockcheckw-helper] Scan completed with 0 matches (block_type=ip_blocked)." >> "$LOG_FILE"
                 else
                     save_results "$target" "[]"
-                    write_status "done" 100 "Поиск завершен. Ничего не подошло, попробуйте глубокий скан." ",\"strategies\":[],\"current_ok\":false"
+                    write_status "done" 100 "Поиск завершен. Ничего не подошло, попробуйте глубокий скан." ",\"strategies\":[],\"current_ok\":false,\"block_type\":\"$_final_btype\""
                     echo "[blockcheckw-helper] Scan completed with 0 matches." >> "$LOG_FILE"
                 fi
             fi
@@ -6837,8 +6866,88 @@ dns_pin_host() {
 }
 dns_pin_host_owned() {
     local host="$1" ip="$2" norestart="${3:-}"
-    bcw_lifecycle_dns_add address "/$host/$ip" && uci -q commit dhcp || return 1
+    bcw_lifecycle_dns_replace_owned address "/$host/$ip" && uci -q commit dhcp || return 1
     [ "$norestart" = norestart ] || safe_dns_restart >/dev/null 2>&1
+}
+
+dns_unpin_host() {
+    lifecycle_load || return 1
+    bcw_lifecycle_policy_run dns dns_unpin_host_owned "$@"
+}
+dns_unpin_host_owned() {
+    local host="$1" norestart="${2:-}"
+    bcw_lifecycle_dns_remove_owned address "/$host" || return 1
+    if [ "${BCW_LIFECYCLE_DNS_CHANGED:-0}" = "1" ]; then
+        uci -q commit dhcp || return 1
+        [ "$norestart" = norestart ] || safe_dns_restart >/dev/null 2>&1
+    fi
+    return 0
+}
+
+# Получение чистых IPv4-адресов домена через DoH (Cloudflare + Google) и резервный nslookup.
+# Фильтрует приватные, loopback и Fake-IP (198.18.0.0/15).
+_dns_doh4_all() {
+    local host="$1" r="" out="" srv rip hit
+    [ -n "$host" ] || return 1
+    if command -v curl >/dev/null 2>&1; then
+        r=$(curl -4 -s --connect-timeout 2 -m 4 -H "accept: application/dns-json" \
+            "https://1.1.1.1/dns-query?name=$host&type=A" 2>/dev/null || true)
+        hit=$(printf '%s' "$r" | grep -oE '"data":"([0-9]{1,3}\.){3}[0-9]{1,3}"' | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' || true)
+        out="$out $hit"
+        r=$(curl -4 -s --connect-timeout 2 -m 4 \
+            "https://8.8.8.8/resolve?name=$host&type=A" 2>/dev/null || true)
+        hit=$(printf '%s' "$r" | grep -oE '"data":"([0-9]{1,3}\.){3}[0-9]{1,3}"' | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' || true)
+        out="$out $hit"
+    fi
+    for srv in 1.1.1.1 8.8.8.8; do
+        rip=$(nslookup "$host" "$srv" 2>/dev/null | awk '/^Address( 1)?: /{print $NF}' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 4 | tr '\n' ' ' || true)
+        out="$out $rip"
+    done
+    printf '%s\n' $out \
+        | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' \
+        | grep -vE '^(0\.|127\.|10\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|198\.1[89]\.)' \
+        | awk '!seen[$0]++' | head -n 8 || true
+}
+
+# Честная проверка, что IP НЕ заблокирован по IP (SYN/TLS drop):
+# выполняем TLS handshake с нейтральным SNI (www.cloudflare.com) на порт 443.
+# Если сервер ответил TLS (time_appconnect > 0 или rc=0/51/60), значит маршрут до IP чист,
+# а возможная блокировка домена — по SNI (обходится nfqws2).
+_dns_ip_passes_neutral_tls() {
+    local ip="$1" app="" rc=0
+    [ -n "$ip" ] || return 1
+    app=$(curl -4 -k -s -o /dev/null --connect-timeout 2 --max-time 3 \
+        --resolve "www.cloudflare.com:443:$ip" \
+        -w '%{time_appconnect}' "https://www.cloudflare.com/" 2>/dev/null) || rc=$?
+    if awk -v v="${app:-0}" 'BEGIN{exit !(v+0 > 0)}' 2>/dev/null; then
+        return 0
+    fi
+    case "$rc" in 0|51|60) return 0 ;; esac
+    return 1
+}
+
+# Универсальный подбор живого edge-IP для любого домена:
+# сначала свежие записи из DoH (или явно переданные приоритетные IP с префиксом @),
+# затем резервный пул. Возвращает первый IP, прошедший нейтральный TLS handshake.
+# Никогда не возвращает мёртвый хардкод.
+dns_pick_live_edge_ip() {
+    local host="$1"; shift || true
+    local prio="" rest="" arg dyn c
+    for arg in "$@"; do
+        case "$arg" in
+            @*) prio="$prio ${arg#@}" ;;
+            *)  rest="$rest $arg" ;;
+        esac
+    done
+    dyn=$(_dns_doh4_all "$host" 2>/dev/null | tr '\n' ' ')
+    for c in $(printf '%s\n' $prio $dyn $rest | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | awk '!seen[$0]++'); do
+        if _dns_ip_passes_neutral_tls "$c"; then
+            printf '%s\n' "$c"
+            return 0
+        fi
+    done
+    return 1
 }
 
 dns_ip_works() {
@@ -6853,7 +6962,7 @@ dns_ip_works() {
 dns_pin_pool() {
     local host="$1" url="$2" min="$3" ip out code size best="" dyn seen=" "
     shift 3
-    dyn=$(nslookup "$host" 1.1.1.1 2>/dev/null | awk '/^Address: /{print $2}' | grep -E '^[0-9.]+$' | head -8)
+    dyn=$(_dns_doh4_all "$host" 2>/dev/null | tr '\n' ' ')
     for ip in $dyn "$@"; do
         case "$seen" in *" $ip "*) continue ;; esac
         seen="$seen$ip "
@@ -6877,16 +6986,26 @@ dns_fix_discord() {
     bcw_lifecycle_policy_run dns dns_fix_discord_locked "$@"
 }
 dns_fix_discord_locked() {
-    uci -q get zapret2wizard.BlockcheckW_Discord.enabled 2>/dev/null | grep -q '^1$' || return 0
-    # 162.159.136.232 стабильно отдаёт полный login/gateway через nfqws.
-    # 162.159.135.232 на части сетей отдаёт только ~15 КБ (обрезанный ответ),
-    # поэтому pool с роутерной проверкой выбирал нерабочий для клиента edge.
-    local ip="162.159.136.232"
-    dns_pin_host "discord.com" "$ip" norestart
-    dns_pin_host "discordapp.com" "$ip" norestart
-    dns_pin_host "gateway.discord.gg" "$ip" norestart
+    local force="${1:-}"
+    [ "$force" = force ] || uci -q get zapret2wizard.BlockcheckW_Discord.enabled 2>/dev/null | grep -q '^1$' || return 0
+    # 162.159.136.232 приоритетен как стабильный полный edge, но при IP-блоке
+    # автоматически переключаемся на живой Cloudflare-edge из DoH/пула.
+    local ip=""
+    ip=$(dns_pick_live_edge_ip "discord.com" @162.159.136.232 162.159.137.232 162.159.138.232 162.159.135.232 2>/dev/null || true)
+    if [ -n "$ip" ]; then
+        dns_pin_host_owned "discord.com" "$ip" norestart || true
+        dns_pin_host_owned "discordapp.com" "$ip" norestart || true
+        dns_pin_host_owned "gateway.discord.gg" "$ip" norestart || true
+        safe_dns_restart >/dev/null 2>&1 || true
+        echo "$ip"
+        return 0
+    fi
+    # Ни один edge не прошёл нейтральный TLS — снимаем наш протухший пин, возвращаем системный DNS/DoH.
+    dns_unpin_host_owned "discord.com" norestart || true
+    dns_unpin_host_owned "discordapp.com" norestart || true
+    dns_unpin_host_owned "gateway.discord.gg" norestart || true
     safe_dns_restart >/dev/null 2>&1 || true
-    return 0
+    return 1
 }
 
 dns_fix_instagram() {
@@ -6896,44 +7015,75 @@ dns_fix_instagram() {
 dns_fix_instagram_locked() {
     local force="${1:-}"
     [ "$force" = force ] || uci -q get zapret2wizard.BlockcheckW_Instagram.enabled 2>/dev/null | grep -q '^1$' || return 0
-    # Подбираем реально отвечающий по TCP Meta-edge вместо слепого хардкода одного IP
-    # (например, 57.144.248.34 на части провайдеров/Ростелекоме периодически дропается в SYN_SENT).
-    local cand_ips="" srv rip c ip="" cdn="" tc
-    for srv in 1.1.1.1 8.8.8.8; do
-        rip=$(nslookup www.instagram.com "$srv" 2>/dev/null | awk '/^Address( 1)?: /{print $NF}' \
-            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' \
-            | grep -vE '^(0\.|127\.|10\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|198\.1[89]\.)' \
-            | head -n 3 | tr '\n' ' ')
-        cand_ips="$cand_ips $rip"
-    done
-    cand_ips="$cand_ips 157.240.205.174 157.240.224.174 157.240.229.174 157.240.251.174 163.70.138.174 57.144.248.34"
-    for c in $(printf '%s\n' $cand_ips | awk 'NF && !seen[$0]++'); do
-        tc=$(curl -4 -k -s -o /dev/null --connect-timeout 2 --max-time 3 \
-            --resolve "www.instagram.com:443:$c" -w '%{time_connect}' "https://www.instagram.com/" 2>/dev/null || echo 0)
-        if awk -v v="${tc:-0}" 'BEGIN{exit !(v+0 > 0)}' 2>/dev/null; then
-            ip="$c"
-            break
-        fi
-    done
-    [ -n "$ip" ] || ip="157.240.205.174"
+    # Подбираем реально отвечающий по TLS (нейтральный SNI) Meta-edge из DoH и разных подсетей Meta.
+    # Если ни один IP не прошёл TLS — снимаем наш битый пин (не закрепляем мёртвый 157.240.205.174).
+    local ip="" cdn=""
+    ip=$(dns_pick_live_edge_ip "www.instagram.com" \
+        31.13.72.174 157.240.224.174 163.70.138.174 157.240.251.174 \
+        157.240.229.174 157.240.214.174 163.70.146.174 31.13.84.174 \
+        157.240.205.174 57.144.248.34 2>/dev/null || true)
+    cdn=$(dns_pick_live_edge_ip "scontent.cdninstagram.com" \
+        157.240.224.63 163.70.138.63 31.13.72.52 157.240.251.63 157.240.205.63 2>/dev/null || true)
 
-    for c in 157.240.224.63 157.240.205.63 157.240.251.63; do
-        tc=$(curl -4 -k -s -o /dev/null --connect-timeout 2 --max-time 3 \
-            --resolve "scontent.cdninstagram.com:443:$c" -w '%{time_connect}' "https://scontent.cdninstagram.com/" 2>/dev/null || echo 0)
-        if awk -v v="${tc:-0}" 'BEGIN{exit !(v+0 > 0)}' 2>/dev/null; then
-            cdn="$c"
-            break
-        fi
-    done
-    [ -n "$cdn" ] || cdn="157.240.224.63"
-
-    dns_pin_host "www.instagram.com" "$ip" norestart
-    dns_pin_host "instagram.com" "$ip" norestart
-    dns_pin_host "i.instagram.com" "$ip" norestart
-    dns_pin_host "cdninstagram.com" "$cdn" norestart
-    # Global AAAA filtering remains user-owned.
+    if [ -n "$ip" ]; then
+        dns_pin_host_owned "www.instagram.com" "$ip" norestart || true
+        dns_pin_host_owned "instagram.com" "$ip" norestart || true
+        dns_pin_host_owned "i.instagram.com" "$ip" norestart || true
+    else
+        dns_unpin_host_owned "www.instagram.com" norestart || true
+        dns_unpin_host_owned "instagram.com" norestart || true
+        dns_unpin_host_owned "i.instagram.com" norestart || true
+    fi
+    if [ -n "$cdn" ]; then
+        dns_pin_host_owned "cdninstagram.com" "$cdn" norestart || true
+    else
+        dns_unpin_host_owned "cdninstagram.com" norestart || true
+    fi
     safe_dns_restart >/dev/null 2>&1 || true
-    return 0
+    [ -n "$ip" ] && { echo "$ip"; return 0; }
+    return 1
+}
+
+# Универсальный ремонт IP-блокировки для ЛЮБОГО пресета/домена:
+# проверяет живой edge-IP через DoH + нейтральный TLS handshake и обновляет/снимает наш пин.
+dns_fix_target_ip() {
+    lifecycle_load || return 1
+    bcw_lifecycle_policy_run dns dns_fix_target_ip_locked "$@"
+}
+dns_fix_target_ip_locked() {
+    local tgt="$1" dom="${2:-}" ip="" pool=""
+    [ -n "$dom" ] || dom=$(target_domain "$tgt")
+    case "$tgt" in
+        preset_instagram|instagram)
+            dns_fix_instagram_locked force
+            return $?
+            ;;
+        preset_discord|discord)
+            dns_fix_discord_locked force
+            return $?
+            ;;
+        preset_x|x)
+            pool="172.66.0.227 162.159.140.229 104.244.42.1 104.244.42.65"
+            ;;
+        preset_twitch|twitch)
+            pool="151.101.2.167 151.101.66.167 151.101.130.167 151.101.194.167"
+            ;;
+        preset_youtube|youtube)
+            pool="142.250.74.46 142.251.39.46 172.217.16.142"
+            ;;
+    esac
+    [ -n "$dom" ] || return 1
+    # Сначала снимаем свой старый протухший пин (если был), чтобы не мешал системному DNS.
+    dns_unpin_host_owned "$dom" norestart || true
+    ip=$(dns_pick_live_edge_ip "$dom" $pool 2>/dev/null || true)
+    if [ -n "$ip" ]; then
+        dns_pin_host_owned "$dom" "$ip" norestart || true
+        safe_dns_restart >/dev/null 2>&1 || true
+        echo "$ip"
+        return 0
+    fi
+    safe_dns_restart >/dev/null 2>&1 || true
+    return 1
 }
 
 # Fallback без DoH: нестандартные порты публичных резолверов (идея tachyon-desync
@@ -13285,13 +13435,26 @@ _canary_auto_heal() {
             ;;
     esac
 
-    # Этап 1 (мгновенный, ~5–10 с): проверка DNS/nft/движка + рестарт без потери стратегии.
+    # Этап 1 (мгновенный, ~5–10 с): проверка DNS/edge-IP/nft/движка + рестарт без потери стратегии.
+    local tdom=$(target_domain "$tgt")
     case "$tgt" in
         preset_instagram|instagram) dns_fix_instagram force >/dev/null 2>&1 || true ;;
-        preset_discord|discord) dns_fix_discord >/dev/null 2>&1 || true ;;
+        preset_discord|discord) dns_fix_discord force >/dev/null 2>&1 || true ;;
         preset_youtube|youtube)
             if dead_clusters_enabled 2>/dev/null; then
                 cmd_dead_clusters_cron_run >/dev/null 2>&1 || true
+            fi
+            if [ -n "$tdom" ]; then
+                case "$(diagnose_block_type "$tdom" 2>/dev/null || echo unknown)" in
+                    ip_blocked*) dns_fix_target_ip "$tgt" "$tdom" >/dev/null 2>&1 || true ;;
+                esac
+            fi
+            ;;
+        *)
+            if [ -n "$tdom" ]; then
+                case "$(diagnose_block_type "$tdom" 2>/dev/null || echo unknown)" in
+                    ip_blocked*) dns_fix_target_ip "$tgt" "$tdom" >/dev/null 2>&1 || true ;;
+                esac
             fi
             ;;
     esac
@@ -13300,7 +13463,6 @@ _canary_auto_heal() {
         restart_dpi_service >/dev/null 2>&1 || true
         wait_dpi_ready 12 >/dev/null 2>&1 || true
     fi
-    local tdom=$(target_domain "$tgt")
     if [ -n "$tdom" ]; then
         local _p1 _ok1=0
         _p1=$(_canary_probe_url "https://$tdom/" 1)
@@ -13733,8 +13895,9 @@ gv_fix) cmd_gv_fix ;;
     gv_clear) cmd_gv_clear ;;
     prune_services) cmd_prune_services ;;
     ensure_instagram) cmd_ensure_instagram ;;
-    dns_fix_instagram) dns_fix_instagram ;;
-    dns_fix_discord) dns_fix_discord ;;
+    dns_fix_instagram) shift; dns_fix_instagram "$@" ;;
+    dns_fix_discord) shift; dns_fix_discord "$@" ;;
+    dns_fix_target) shift; dns_fix_target_ip "$@" ;;
     client_probe) shift; client_probe_output "$1" ;;
     client_probe_netns) shift; client_probe_netns "$@" ;;
     save_good) shift; cmd_save_good "$1" ;;

@@ -7247,17 +7247,30 @@ var lastScanPercent = 0;
 									failed: !!(st.apply_warning || st.apply_restored)
 								});
 							} else {
+								var isIpBlocked = (st.block_type === 'ip_blocked' || st.block_type === 'syn_blocked');
+								var modalTitleCls = isIpBlocked ? 'cbi-color-red' : (st.current_ok ? 'cbi-color-green' : 'cbi-color-yellow');
+								var modalTitleTxt = isIpBlocked
+									? '⚠️ Обнаружена IP-блокировка (SYN/TLS drop)'
+									: (st.current_ok ? '✓ Текущая стратегия работает' : '⚠️ Новых рабочих стратегий нет');
+								var modalDetails = [
+									E('div', {}, 'Проверено вариантов: ' + (st.tried || st.total || 0) + ' · найдено профилей: ' + (st.scan_found !== undefined ? st.scan_found : stratsCount)),
+									E('div', {}, 'Тип блокировки: ' + formatBlockType(st.block_type || 'не определён')),
+									E('div', {}, st.scan_limited ? 'Скан остановлен по лимиту времени — стратегий могло не хватить.' : 'Перебор завершён полностью.')
+								];
+								if ((st.target === 'builtin' || st.target === 'general') && !st.current_ok) {
+									modalDetails.push(E('div', { style: 'margin-top:6px; color:#e5c07b;' }, 'Общие хосты проверяются по одному домену-представителю. Выберите другой домен для пробы в настройках списка и повторите поиск.'));
+								}
+								if (isIpBlocked) {
+									modalDetails.push(E('div', { style: 'margin-top:6px; color:#ff6b81;' },
+										'Провайдер блокирует сам IP-адрес сервера (TCP/TLS не устанавливается ещё до SNI). Стратегии DPI не обходят IP-блок. Попробуйте «🚑 Починить сейчас» для смены edge-IP через DoH; если заблокирована вся подсеть сервиса — потребуется VPN/туннель.'));
+								} else {
+									modalDetails.push(E('div', { style: 'margin-top:6px;' }, (st.scan_found > 0 && stratsCount === 0)
+										? 'Сканер нашёл рабочие профили, но применение не подтвердилось. Откройте строку сервиса через ✎ и вставьте стратегию вручную.'
+										: (st.current_ok ? 'Сервис открывается с текущей стратегией — менять нечего.' : 'Проверьте доступность домена и повторите поиск; при повторе перебор идёт по расширенной матрице.')));
+								}
 								bcwShowModal('Результат поиска', [
-									E('p', { class: st.current_ok ? 'cbi-color-green' : 'cbi-color-yellow', style: 'font-weight: bold; font-size: 14px;' }, st.current_ok ? '✓ Текущая стратегия работает' : '⚠️ Новых рабочих стратегий нет'),
-									E('div', { style: 'font-size: 13px; color: #abb2bf; margin-top: 8px;' }, [
-										E('div', {}, 'Проверено вариантов: ' + (st.tried || st.total || 0) + ' · найдено профилей: ' + (st.scan_found !== undefined ? st.scan_found : stratsCount)),
-										E('div', {}, 'Тип блокировки: ' + (st.block_type || 'не определён')),
-										E('div', {}, st.scan_limited ? 'Скан остановлен по лимиту времени — стратегий могло не хватить.' : 'Перебор завершён полностью.'),
-										((st.target === 'builtin' || st.target === 'general') && !st.current_ok) ? E('div', { style: 'margin-top:6px; color:#e5c07b;' }, 'Встроенные хосты проверяются по одному домену-представителю. Если он у провайдера недоступен без обхода, 0 стратегий здесь ожидаем — проверьте другой домен через «Свои домены».') : null,
-										E('div', { style: 'margin-top:6px;' }, (st.scan_found > 0 && stratsCount === 0)
-											? 'Сканер нашёл рабочие профили, но применение не подтвердилось. Откройте строку сервиса через ✎ и вставьте стратегию вручную.'
-											: (st.current_ok ? 'Сервис открывается с текущей стратегией — менять нечего.' : 'Проверьте доступность домена и повторите поиск; при повторе перебор идёт по расширенной матрице.'))
-									])
+									E('p', { class: modalTitleCls, style: 'font-weight: bold; font-size: 14px;' }, modalTitleTxt),
+									E('div', { style: 'font-size: 13px; color: #abb2bf; margin-top: 8px;' }, modalDetails)
 								], [
 									E('button', {
 										class: 'cbi-button cbi-button-neutral',

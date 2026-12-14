@@ -219,17 +219,18 @@ grep -q '"ok":true' "$LIVE_HEALTH_FILE" || { echo "FAIL: live_health ok not flip
 nslookup() { printf 'Name: www.instagram.com\nAddress: 57.144.248.34\n'; }
 curl() {
     case "$*" in
-        *":57.144.248.34"*) echo "0.000000" ;;
-        *":157.240.205.174"*) echo "0.055000" ;;
-        *":157.240.224.63"*) echo "0.060000" ;;
-        *) echo "0.000000" ;;
+        *":57.144.248.34"*) echo "0.000000"; return 28 ;;
+        *":157.240.205.174"*) echo "0.055000"; return 0 ;;
+        *":157.240.224.63"*) echo "0.060000"; return 0 ;;
+        *) echo "0.000000"; return 28 ;;
     esac
 }
 PIN_LOG="$TMP/pins.log"
 : > "$PIN_LOG"
-dns_pin_host() { printf '%s=%s\n' "$1" "$2" >> "$PIN_LOG"; }
+dns_pin_host_owned() { printf '%s=%s\n' "$1" "$2" >> "$PIN_LOG"; }
+dns_unpin_host_owned() { :; }
 safe_dns_restart() { :; }
-dns_fix_instagram_locked force
+dns_fix_instagram_locked force >/dev/null
 grep -Fxq 'www.instagram.com=157.240.205.174' "$PIN_LOG" || { echo "FAIL: expected reachable Meta IP 157.240.205.174, got: $(cat "$PIN_LOG")"; exit 1; }
 grep -Fxq 'cdninstagram.com=157.240.224.63' "$PIN_LOG" || { echo "FAIL: expected reachable CDN IP 157.240.224.63"; exit 1; }
 

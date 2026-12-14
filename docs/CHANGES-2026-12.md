@@ -1,6 +1,6 @@
-# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.51.0`)
+# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.51.1`)
 
-Единая техническая сводка изменений с `v0.48.10` по `v0.51.0` для сопровождения кода, упаковки и регрессионного тестирования.
+Единая техническая сводка изменений с `v0.48.10` по `v0.51.1` для сопровождения кода, упаковки и регрессионного тестирования.
 
 ## 1. Установщик, зависимости и жизненный цикл (`v0.48.10`–`v0.48.12`)
 
@@ -144,3 +144,11 @@
 - **Отрицательная длина блоба `-#hs1` (`blockcheckw-helper`, `evolve.lua`, `scripts/merge_genome_catalog.py`, `cloudflare/genome-relay/worker.js`):** добавлены пробы и мутации `tls_client_hello_clone:blob=hs1` + `fake:blob=hs1:tcp_seq=-#hs1:badsum|tcp_md5`, а символ `#` разрешён в белом списке `--lua-desync=` каталога геномов.
 - **Локальные исключения `!` / `^` и проверка профилей (`blockcheckw-helper`, `main.js`, `uci2config`):** `_hl_entry_valid` и `parseDomainTokens` принимают `!домен`, `^домен`, `!^`/`^!` (при этом `probe_domain` и запуск скана отфильтровывают `!`-исключения); `uci2config --check` выполняет `nfqws2 --dry-run` и выводит предупреждения о недостижимых профилях.
 - **Тесты (`tools/test_zapret2_v109.sh`):** 29 офлайн-проверок (`sh` + `busybox ash`) в `.github/workflows/ci.yml` и обновление Lua-мока в `tools/test_wizard_dpi.py`.
+
+## 16. Универсальный ремонт IP-блокировок через DoH + нейтральный TLS для всех пресетов (`v0.51.1`)
+
+- **Замена и снятие собственных протухших DNS-пинов (`lifecycle.sh`):** добавлены `bcw_lifecycle_dns_is_owned`, `bcw_lifecycle_dns_remove_owned` и `bcw_lifecycle_dns_replace_owned`. Ранее `bcw_lifecycle_dns_add` отказывался перезаписывать даже наш собственный мёртвый пин из `/etc/zapret2wizard/dns-owned`, навсегда оставляя заблокированный по IP адрес в `dnsmasq`. Пользовательские записи вне `dns-owned` по-прежнему защищены от изменений.
+- **Универсальный подбор живых edge-IP (`blockcheckw-helper`):** `_dns_doh4_all` (DoH Cloudflare/Google + резервный `nslookup` с фильтром Fake-IP), `_dns_ip_passes_neutral_tls` (проверка реального TLS handshake с нейтральным SNI `www.cloudflare.com`), `dns_pick_live_edge_ip` и `dns_fix_target_ip` охватывают **все пресеты** (`Instagram`, `Discord`, `X`, `Twitch`, `YouTube`, `Общие сайты`, пользовательские пресеты). При провале всех IP собственный мёртвый пин снимается вместо принудительного хардкода `157.240.205.174`.
+- **Pre-flight перед сканом и Автопилот (`blockcheckw-helper`):** при `diagnose_block_type == ip_blocked` на любом пресете `cmd_start` и Этап 1 `_canary_auto_heal` автоматически запускают `dns_fix_target_ip` и перепроверяют доступность.
+- **Модалка «Результат поиска» (`main.js`):** убран вывод буквального `null`, при `block_type = ip_blocked` выводится честное предупреждение об IP-блокировке (вместо ложного «✓ Текущая стратегия работает»).
+- **Тесты (`tools/test_dns_edge_repair.sh`):** 7 офлайн-проверок (`sh` + `busybox ash`) в `.github/workflows/ci.yml`.
