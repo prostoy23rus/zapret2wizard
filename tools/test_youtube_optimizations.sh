@@ -173,4 +173,64 @@ if grep -v '^[[:space:]]*#' "$INITD" | grep -q 'flow add @ft'; then
     exit 1
 fi
 
+# ------------------------------------------------------------------
+# 5. Canary grace + live-health immediate recovery + smart Instagram Meta IP pool
+# ------------------------------------------------------------------
+export BCW_CANARY_GRACE_FILE="$TMP/grace.ts"
+echo 1 > /tmp/bcw_canary_fails.test_tmp_ig
+_canary_post_op_grace
+[ -s "$TMP/grace.ts" ] || { echo "FAIL: grace file not written"; exit 1; }
+[ ! -e /tmp/bcw_canary_fails.test_tmp_ig ] || { echo "FAIL: canary fails not cleared by grace"; exit 1; }
+
+# _canary_lh_mark_target flips repairing -> ok immediately
+cat > "$TMP/lualib/luci/jsonc.lua" <<'EOF'
+local M = {}
+function M.parse(s)
+    -- minimal parser for fixed test payload
+    return {
+        updated_at = 1,
+        services = {
+            preset_instagram = { ok = false, state = "repairing", fails = 2, code = "000", time_s = 0 }
+        }
+    }
+end
+local function esc(s) return tostring(s):gsub('\\', '\\\\'):gsub('"', '\\"') end
+function M.stringify(v)
+    local t = type(v)
+    if t == "boolean" then return v and "true" or "false"
+    elseif t == "number" then return tostring(v)
+    elseif t == "string" then return '"' .. esc(v) .. '"'
+    elseif t == "table" then
+        local p = {}
+        for k, val in pairs(v) do p[#p + 1] = '"' .. esc(k) .. '":' .. M.stringify(val) end
+        return "{" .. table.concat(p, ",") .. "}"
+    end
+    return "null"
+end
+return M
+EOF
+export LIVE_HEALTH_FILE="$TMP/live_health.json"
+printf '{"updated_at":1,"services":{"preset_instagram":{"ok":false,"state":"repairing","fails":2,"code":"000","time_s":0}}}\n' > "$LIVE_HEALTH_FILE"
+_canary_lh_mark_target "preset_instagram" "ok" 1 "200" "0.42"
+grep -q '"state":"ok"' "$LIVE_HEALTH_FILE" || { echo "FAIL: live_health state not flipped to ok"; exit 1; }
+grep -q '"ok":true' "$LIVE_HEALTH_FILE" || { echo "FAIL: live_health ok not flipped to true"; exit 1; }
+
+# dns_fix_instagram_locked skips dead 57.144.248.34 and pins reachable 157.240.205.174
+nslookup() { printf 'Name: www.instagram.com\nAddress: 57.144.248.34\n'; }
+curl() {
+    case "$*" in
+        *":57.144.248.34"*) echo "0.000000" ;;
+        *":157.240.205.174"*) echo "0.055000" ;;
+        *":157.240.224.63"*) echo "0.060000" ;;
+        *) echo "0.000000" ;;
+    esac
+}
+PIN_LOG="$TMP/pins.log"
+: > "$PIN_LOG"
+dns_pin_host() { printf '%s=%s\n' "$1" "$2" >> "$PIN_LOG"; }
+safe_dns_restart() { :; }
+dns_fix_instagram_locked force
+grep -Fxq 'www.instagram.com=157.240.205.174' "$PIN_LOG" || { echo "FAIL: expected reachable Meta IP 157.240.205.174, got: $(cat "$PIN_LOG")"; exit 1; }
+grep -Fxq 'cdninstagram.com=157.240.224.63' "$PIN_LOG" || { echo "FAIL: expected reachable CDN IP 157.240.224.63"; exit 1; }
+
 echo "OK: youtube_optimizations"

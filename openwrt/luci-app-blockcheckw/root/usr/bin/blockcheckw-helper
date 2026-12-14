@@ -137,7 +137,13 @@ ensure_dpi_service() {
     logger -t zapret2wizard "служба была остановлена подбором и поднята автоматически"
 }
 
+_canary_post_op_grace() {
+    date +%s > "${BCW_CANARY_GRACE_FILE:-/tmp/bcw_canary_grace.ts}" 2>/dev/null || true
+    rm -f /tmp/bcw_canary_fails.* 2>/dev/null || true
+}
+
 restart_dpi_service() {
+    _canary_post_op_grace
     [ -x /usr/share/zapret2wizard/uci2config ] && /usr/share/zapret2wizard/uci2config >/dev/null 2>&1 || true
     # Перезапуск в фоне: procd-lock может быть занят, и sync-вызов подвесил бы подбор.
     if [ -x /etc/init.d/zapret2wizard ]; then
@@ -6725,10 +6731,37 @@ dns_fix_instagram() {
 dns_fix_instagram_locked() {
     local force="${1:-}"
     [ "$force" = force ] || uci -q get zapret2wizard.BlockcheckW_Instagram.enabled 2>/dev/null | grep -q '^1$' || return 0
-    # Проверка curl с роутера идёт мимо forward-очереди nfqws и часто
-    # забраковывает рабочий для клиентов edge. Для Instagram используем
-    # проверенную пару Meta-адресов; при смене сети — health/scan.
-    local ip="57.144.248.34" cdn="157.240.224.63"
+    # Подбираем реально отвечающий по TCP Meta-edge вместо слепого хардкода одного IP
+    # (например, 57.144.248.34 на части провайдеров/Ростелекоме периодически дропается в SYN_SENT).
+    local cand_ips="" srv rip c ip="" cdn="" tc
+    for srv in 1.1.1.1 8.8.8.8; do
+        rip=$(nslookup www.instagram.com "$srv" 2>/dev/null | awk '/^Address( 1)?: /{print $NF}' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' \
+            | grep -vE '^(0\.|127\.|10\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|198\.1[89]\.)' \
+            | head -n 3 | tr '\n' ' ')
+        cand_ips="$cand_ips $rip"
+    done
+    cand_ips="$cand_ips 157.240.205.174 157.240.224.174 157.240.229.174 157.240.251.174 163.70.138.174 57.144.248.34"
+    for c in $(printf '%s\n' $cand_ips | awk 'NF && !seen[$0]++'); do
+        tc=$(curl -4 -k -s -o /dev/null --connect-timeout 2 --max-time 3 \
+            --resolve "www.instagram.com:443:$c" -w '%{time_connect}' "https://www.instagram.com/" 2>/dev/null || echo 0)
+        if awk -v v="${tc:-0}" 'BEGIN{exit !(v+0 > 0)}' 2>/dev/null; then
+            ip="$c"
+            break
+        fi
+    done
+    [ -n "$ip" ] || ip="157.240.205.174"
+
+    for c in 157.240.224.63 157.240.205.63 157.240.251.63; do
+        tc=$(curl -4 -k -s -o /dev/null --connect-timeout 2 --max-time 3 \
+            --resolve "scontent.cdninstagram.com:443:$c" -w '%{time_connect}' "https://scontent.cdninstagram.com/" 2>/dev/null || echo 0)
+        if awk -v v="${tc:-0}" 'BEGIN{exit !(v+0 > 0)}' 2>/dev/null; then
+            cdn="$c"
+            break
+        fi
+    done
+    [ -n "$cdn" ] || cdn="157.240.224.63"
+
     dns_pin_host "www.instagram.com" "$ip" norestart
     dns_pin_host "instagram.com" "$ip" norestart
     dns_pin_host "i.instagram.com" "$ip" norestart
@@ -12996,6 +13029,41 @@ for _, a in ipairs(out) do print(a) end
 LUA
 }
 
+# Мгновенно обновляет статус пресета (или ytapi) в bcw_live_health.json после
+# завершения авторемонта, чтобы в UI не висело «чинится» до следующего тика сторожа.
+_canary_lh_mark_target() {
+    local tgt="$1" st="${2:-ok}" okf="${3:-1}" code="${4:-200}" tt="${5:-0}"
+    local lh="${LIVE_HEALTH_FILE:-/tmp/bcw_live_health.json}"
+    [ -r "$lh" ] || return 0
+    lua - "$lh" "$tgt" "$st" "$okf" "$code" "$tt" <<'LHLUA' 2>/dev/null || true
+local json = require("luci.jsonc")
+local path, tgt, st, okf, code, tt = arg[1], arg[2], arg[3], arg[4] == "1", arg[5], tonumber(arg[6]) or 0
+local f = io.open(path, "r")
+if not f then return end
+local ok, d = pcall(json.parse, f:read("*a"))
+f:close()
+if not ok or type(d) ~= "table" then return end
+d.updated_at = os.time()
+if tgt == "preset_youtubei" or tgt == "youtubei" or tgt == "ytapi" then
+    d.ytapi = d.ytapi or {}
+    d.ytapi.ok = okf
+    if code and code ~= "" then d.ytapi.code = code end
+else
+    d.services = d.services or {}
+    local row = d.services[tgt] or {}
+    row.state = st
+    row.ok = okf
+    if okf then row.fails = 0 end
+    if code and code ~= "" then row.code = code end
+    if tt and tt > 0 then row.time_s = tt end
+    d.services[tgt] = row
+end
+local tmp = path .. ".tmp"
+local out = io.open(tmp, "w")
+if out then out:write(json.stringify(d)); out:close(); os.rename(tmp, path) end
+LHLUA
+}
+
 _canary_auto_heal() {
     local tgt="$1"
     local now=$(date +%s 2>/dev/null || echo 0)
@@ -13024,11 +13092,13 @@ _canary_auto_heal() {
             case "$_api_out" in
                 *'"success":true'*)
                     echo 0 > /tmp/bcw_canary_fails.ytapi 2>/dev/null || true
+                    _canary_lh_mark_target "preset_youtubei" "ok" 1 "405" "0"
                     bcw_notify_push "ok" "preset_youtube" "Авторемонт API YouTube завершён" "Профиль YTApi автоматически восстановлен." >/dev/null 2>&1 || true
                     history_add "autopilot" "youtubei" "API YouTube (youtubei) автоматически восстановлен" >/dev/null 2>&1 || true
                     ;;
                 *)
                     printf '%s|7200\n' "$now" > "$cd_file"
+                    _canary_lh_mark_target "preset_youtubei" "fail" 0 "000" "0"
                     bcw_notify_push "error" "preset_youtube" "Не удалось автопочинить API YouTube" "Попробуйте ручной подбор или «Починить сейчас» в панели." >/dev/null 2>&1 || true
                     ;;
             esac
@@ -13061,7 +13131,10 @@ _canary_auto_heal() {
             [ "$(printf '%s' "$_pyt" | cut -d'|' -f1)" = "1" ] || _ok1=0
         fi
         if [ "$_ok1" = "1" ]; then
+            local _c1=$(printf '%s' "$_p1" | cut -d'|' -f2)
+            local _t1=$(printf '%s' "$_p1" | cut -d'|' -f3)
             echo 0 > "/tmp/bcw_canary_fails.${tgt}" 2>/dev/null || true
+            _canary_lh_mark_target "$tgt" "ok" 1 "${_c1:-200}" "${_t1:-0}"
             history_add "autopilot" "$(metric_target_key "$tgt")" "Этап 1: сервис восстановлен (DNS/NFT/перезапуск)" >/dev/null 2>&1 || true
             bcw_notify_push "ok" "$tgt" "Автопилот восстановил $tgt" "Этап 1 (DNS/NFT/перезапуск) вернул доступ без перебора стратегий." >/dev/null 2>&1 || true
             return 0
@@ -13079,6 +13152,7 @@ _canary_auto_heal() {
             fb_res=$(cmd_apply --target "$tgt" --script "$fb_sc" 2>/dev/null | tail -n 1)
             if bcw_apply_accepted "$fb_res" "$tgt" "$fb_sc"; then
                 echo 0 > "/tmp/bcw_canary_fails.${tgt}" 2>/dev/null || true
+                _canary_lh_mark_target "$tgt" "ok" 1 "200" "0"
                 history_add "autopilot" "$(metric_target_key "$tgt")" "Этап 2: применена проверенная резервная стратегия" >/dev/null 2>&1 || true
                 bcw_notify_push "ok" "$tgt" "Автопилот переключил $tgt на резерв" "Применена и подтверждена резервная стратегия из памяти." >/dev/null 2>&1 || true
                 return 0
@@ -13094,9 +13168,11 @@ FBLIST
         /usr/bin/blockcheckw-helper evolve --target "$tgt" --count 8 --verify 6 --tests 2 --sleep 2 --confirm 0 >>/tmp/bcw_evolve.log 2>&1
         if tail -n 8 /tmp/bcw_evolve.log 2>/dev/null | grep -qE 'Применена новая стратегия|Текущая стратегия подтверждена'; then
             echo 0 > "/tmp/bcw_canary_fails.${tgt}" 2>/dev/null || true
+            _canary_lh_mark_target "$tgt" "ok" 1 "200" "0"
             bcw_notify_push "ok" "$tgt" "Автопилот подобрал новую стратегию ($tgt)" "Этап 3 (эволюция) успешно подтвердил и применил замену." >/dev/null 2>&1 || true
         else
             printf '%s|7200\n' "$(date +%s 2>/dev/null || echo "$now")" > "$cd_file" 2>/dev/null || true
+            _canary_lh_mark_target "$tgt" "fail" 0 "000" "0"
             bcw_notify_push "warn" "$tgt" "Автопилот не нашёл замену для $tgt" "Следующая автопопытка через 2 часа. Можно запустить ручной подбор." >/dev/null 2>&1 || true
         fi
     ) </dev/null >/dev/null 2>&1 &
@@ -13130,6 +13206,9 @@ cmd_canary_run() {
             lastres="пропуск"
         elif [ -f /tmp/bcw_scan_paused ] || [ -d /var/run/bcw_scan.lock ] || [ -d /var/run/bcw_engine_repair.lock ] || [ -d /var/run/bcw_apply_runtime.lock ] || [ -d /var/run/bcw_applyall.lock ]; then
             echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: сервис временно на паузе (идёт подбор/применение)" >> "$CANARY_LOG"
+            lastres="пропуск"
+        elif [ -f "${BCW_CANARY_GRACE_FILE:-/tmp/bcw_canary_grace.ts}" ] && [ $(( $(date +%s 2>/dev/null || echo 0) - $(cat "${BCW_CANARY_GRACE_FILE:-/tmp/bcw_canary_grace.ts}" 2>/dev/null || echo 0) )) -lt 20 ] 2>/dev/null; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: прогрев после перезапуска/скана (20 с)" >> "$CANARY_LOG"
             lastres="пропуск"
         elif _svc_running && [ ! -e /var/run/bcw_service.stopped ]; then
             # 0. Проверка интернета (WAN guard), чтобы при обрыве провайдера не ломать конфиг.
