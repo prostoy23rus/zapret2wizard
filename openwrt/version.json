@@ -1,11 +1,11 @@
 {
-  "version": "0.50.9",
+  "version": "0.51.0",
   "release_date": "2026-12-14",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(circular,ui,helper): отдельный Конструктор Circular-связки — 3-й режим перебора (--mode circular, топ-3 подтверждённых разных семейств с автооткатом на одиночного лидера), кнопка «Собрать Circular из победителей» в 1 клик, ручной выбор галочками 2–6 стратегий и предпросмотр параметров ротации (loop/rotor/final, fails) через circular_build",
-    "refactor(ui): убраны бесполезная кнопка «⚖️ Сравнение с текущей стратегией» (заменена на чекбокс выбора в Circular + 📋 Копировать) и выпадающий список «Circular-связка» с главной карточки Пульта",
-    "fix(ui,update): обрыв XHR-запроса при обновлении (XHR request aborted / 502-504 во время рестарта rpcd/uhttpd) теперь автоматически переживается опросом статуса воркера вместо ложного окна ошибки сети"
+    "feat(engine): встроенный движок zapret2 обновлён с v1.0.7 до v1.0.9 (все 8 архитектур OpenWrt + zapret-*.lua с проверкой SHA-256) — багфиксы ipfrag/checksum/conntrack/OOB, оптимизация CPU (b_debug), улучшенный standard_success_detector для Circular и починенный stopif",
+    "feat(dpi,nftables,evolve): внедрены новые техники zapret2 v1.0.9 — wssize_fixer (обход как wssize с автоматическим восстановлением полной скорости скачивания + авто-keepalive TCP 80/443 в init.d только при активном wssize_fixer) и точное смещение tcp_seq=-#hs1 для tls_client_hello_clone",
+    "feat(hostlists,check): поддержаны локальные исключения !домен и точное совпадение ^домен в редакторе списков доменов LuCI и бэкенде, а uci2config --check теперь гоняет nfqws2 --dry-run и предупреждает о недостижимых профилях"
   ]
 }

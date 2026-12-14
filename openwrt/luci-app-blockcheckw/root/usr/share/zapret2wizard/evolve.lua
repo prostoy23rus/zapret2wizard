@@ -168,7 +168,9 @@ local function genome_score(g)
             or (type(g.targets) == "table" and (g.targets["preset_youtube"] ~= nil or g.targets["youtube"] ~= nil)))
         if is_yt then
             local al = tostring(g.args or ""):lower()
-            if al:find("wssize", 1, true) or al:find("data_phase_shield", 1, true) then
+            if al:find("wssize_fixer", 1, true) then
+                bonus = 750
+            elseif al:find("wssize", 1, true) or al:find("data_phase_shield", 1, true) then
                 bonus = 600
             end
         end
@@ -330,8 +332,12 @@ end
 -- send-эхо / data-фаза payload=all), fake и нарезка в разном порядке.
 local function build_genome(rng)
     if rng < 0.15 then
-        local rep = math.random(3, 6)
+        local rep = math.random(2, 6)
         local extra = (math.random(1, 2) == 1) and (" --lua-desync=multidisorder:pos=" .. random_of(POS)) or ""
+        if math.random(1, 2) == 1 then
+            local cfool = (math.random(1, 2) == 1) and "badsum" or "tcp_md5"
+            return string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_seq=-#hs1:%s:repeats=%d%s", cfool, math.min(rep, 3), extra)
+        end
         return string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5:repeats=%d%s", rep, extra)
     elseif rng < 0.25 then
         return "--payload=tls_client_hello --lua-desync=send:repeats=2 --lua-desync=multidisorder:pos=" .. random_of(POS)
@@ -362,9 +368,10 @@ local function build_genome(rng)
         end
     end
 
+    local prefix = ""
     local parts = {}
-    if rng < 0.55 then
-        parts[#parts + 1] = "--lua-desync=wssize:wsize=1:scale=6"
+    if math.random(1, 3) == 1 then
+        prefix = (math.random(1, 2) == 1) and "--lua-desync=wssize_fixer:wsize=1:scale=6 " or "--lua-desync=wssize:wsize=1:scale=6 "
     end
 
     local order = math.random(1, 3)
@@ -399,7 +406,7 @@ local function build_genome(rng)
         parts[#parts + 1] = "--lua-desync=" .. split
     end
 
-    return "--payload=tls_client_hello " .. table.concat(parts, " ")
+    return prefix .. "--payload=tls_client_hello " .. table.concat(parts, " ")
 end
 
 -- -------------------------------------------------------------- режим gen ----

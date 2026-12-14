@@ -15,7 +15,7 @@ FORBIDDEN_TOKENS = ("--lua-init", "--hostlist", "--ipset", "--pidfile", "--user"
 PAYLOAD_RE = re.compile(r"^--payload=[A-Za-z0-9_,-]+$")
 OUT_RANGE_RE = re.compile(r"^--out-range=[A-Za-z0-9_,\-+:=<>]+$")
 IN_RANGE_RE = re.compile(r"^--in-range=[A-Za-z0-9_,\-+:=<>x]+$")
-DESYNC_RE = re.compile(r"^--lua-desync=[A-Za-z0-9_,.:\-+=]+$")
+DESYNC_RE = re.compile(r"^--lua-desync=[A-Za-z0-9_,.:\-+=#]+$")
 
 MAX_GENOMES_PER_SUBMISSION = 100
 MAX_GENOMES_PER_ASN = 100

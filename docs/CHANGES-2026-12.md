@@ -1,6 +1,6 @@
-# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.50.9`)
+# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.51.0`)
 
-Единая техническая сводка изменений с `v0.48.10` по `v0.50.9` для сопровождения кода, упаковки и регрессионного тестирования.
+Единая техническая сводка изменений с `v0.48.10` по `v0.51.0` для сопровождения кода, упаковки и регрессионного тестирования.
 
 ## 1. Установщик, зависимости и жизненный цикл (`v0.48.10`–`v0.48.12`)
 
@@ -134,3 +134,13 @@
   - В `main.js` убраны кнопка `⚖️` (заменена на чекбокс `☑` для Circular + `📋`) и блок `circularToggleBox` с Пульта; добавлены 3-й режим в модалке перебора, кнопка **«🔄 Собрать Circular из победителей»** в `#bcw-batch-winners`, кнопка **«🔄 Собрать Circular»** (`#bcw-btn-build-circular`) в `batchBar` и модалка `openCircularBuilderModal()` с предпросмотром и выбором `loop`/`rotor`/`final` + `fails`.
 - **Защита от обрыва XHR при обновлении (`main.js`):** `runLongHelper` и `doRunUpdate` обрабатывают `XHR request aborted` / `aborted by browser` / `502–504` во время перезапуска `rpcd`/`uhttpd` как временный разрыв связи и восстанавливают отслеживание статуса обновления.
 - **Тесты (`tools/test_circular_builder_modes.sh`):** офлайн-проверки `exact`-режима `circular-builder.lua`, `cmd_circular_build`, `cmd_apply_all --mode circular` (ранний выход + фоллбэк) и привязок `main.js` под `sh` и `busybox ash` в `.github/workflows/ci.yml`.
+
+## 15. Апгрейд движка до `zapret2 v1.0.9`, `wssize_fixer`, `-#hs1` и `!`/`^` в хостлистах (`v0.51.0`)
+
+- **Встроенный движок `zapret2 v1.0.9` (`openwrt/engine/nfqws2-linux-*`, `lua/zapret-*.lua`):** обновлены все 8 статических бинарников OpenWrt и 6 базовых Lua-модулей (с проверкой официального `sha256sum.txt`). Получены багфиксы `ipfrag2`/`ip_len`, ненулевой UDP checksum (`0xFFFF`), `conntrack`/`OOB`/`unaligned read`, оптимизация `b_debug`, починенный `stopif` и улучшенный `standard_success_detector` в `zapret-auto.lua`.
+- **`wssize_fixer` + авто-keepalive nftables (`init.d/zapret2wizard`, `blockcheckw-helper`, `evolve.lua`):**
+  - В `init.d/zapret2wizard` (`apply_nft_firewall`) при наличии `wssize_fixer` в сгенерированном конфиге автоматически снимается лимит `ct original packets 1-25` для TCP `80, 443` (`comment "wssize_fixer keepalive"`), сохраняя прежние правила без накладных расходов CPU для обычных стратегий.
+  - `wssize_fixer:wsize=1:scale=6` добавлен в Family 7 (non-discord), Фазу 2, YouTube-приоритет (`yt_data_tier=2`, выше обычного `wssize`), `circular-builder.lua` (`--payload=all`) и `evolve.lua` (исправлен порядок `prefix` перед `--payload=` в `build_genome`).
+- **Отрицательная длина блоба `-#hs1` (`blockcheckw-helper`, `evolve.lua`, `scripts/merge_genome_catalog.py`, `cloudflare/genome-relay/worker.js`):** добавлены пробы и мутации `tls_client_hello_clone:blob=hs1` + `fake:blob=hs1:tcp_seq=-#hs1:badsum|tcp_md5`, а символ `#` разрешён в белом списке `--lua-desync=` каталога геномов.
+- **Локальные исключения `!` / `^` и проверка профилей (`blockcheckw-helper`, `main.js`, `uci2config`):** `_hl_entry_valid` и `parseDomainTokens` принимают `!домен`, `^домен`, `!^`/`^!` (при этом `probe_domain` и запуск скана отфильтровывают `!`-исключения); `uci2config --check` выполняет `nfqws2 --dry-run` и выводит предупреждения о недостижимых профилях.
+- **Тесты (`tools/test_zapret2_v109.sh`):** 29 офлайн-проверок (`sh` + `busybox ash`) в `.github/workflows/ci.yml` и обновление Lua-мока в `tools/test_wizard_dpi.py`.

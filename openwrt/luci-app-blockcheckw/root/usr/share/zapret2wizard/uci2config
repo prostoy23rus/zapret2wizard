@@ -704,6 +704,30 @@ sed -i '/^DISABLE_[A-Z_]*=.*$/{ /^DISABLE_CUSTOM/!{ /^DISABLE_IPV6/!d; }; }' "$C
     exit 1
 }
 [ "$CHECK_ONLY" = "0" ] || {
+    _nfq_bin="${BCW_NFQWS_BIN:-}"
+    if [ -z "$_nfq_bin" ]; then
+        for _cand_bin in /usr/bin/nfqws2 "$ZAPRET_BASE/nfq2/nfqws2" /opt/zapret2/nfq2/nfqws2; do
+            [ -x "$_cand_bin" ] && { _nfq_bin="$_cand_bin"; break; }
+        done
+    fi
+    _lua_dir="${BCW_LUA_DIR:-/usr/share/zapret2wizard/lua}"
+    if [ -n "$_nfq_bin" ] && [ -x "$_nfq_bin" ] && [ -n "$NFQWS2_OPT" ] && [ -r "$_lua_dir/zapret-lib.lua" ]; then
+        _dry_lua="--lua-init=@$_lua_dir/zapret-lib.lua --lua-init=@$_lua_dir/zapret-antidpi.lua --lua-init=@$_lua_dir/zapret-auto.lua"
+        [ -r "$_lua_dir/zapret-wizard-dpi.lua" ] && _dry_lua="$_dry_lua --lua-init=@$_lua_dir/zapret-wizard-dpi.lua"
+        _dry_out=$("$_nfq_bin" --dry-run --qnum=300 $_dry_lua $NFQWS2_OPT 2>&1)
+        _dry_rc=$?
+        if [ "$_dry_rc" -ne 0 ]; then
+            echo "Error: nfqws2 --dry-run failed (rc=$_dry_rc):"
+            printf '%s\n' "$_dry_out"
+            exit 1
+        fi
+        case "$_dry_out" in
+            *[Ww][Aa][Rr][Nn][Ii][Nn][Gg]*|*unreachable*|*empty\ filter*|*empty\ profile*)
+                echo "Warning: nfqws2 profile check reported:"
+                printf '%s\n' "$_dry_out" | grep -iE 'warn|unreachable|empty|profile' || true
+                ;;
+        esac
+    fi
     echo "Config check passed: $TARGET_CONFIG_FILE"
     exit 0
 }

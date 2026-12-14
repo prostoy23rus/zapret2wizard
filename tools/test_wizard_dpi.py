@@ -96,6 +96,9 @@ function bu32(v)
     return string.char((v >> 24) & 0xff, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff)
 end
 function bu8(v) return string.char(v & 0xff) end
+function u8add(a, b) return ((a or 0) + (b or 0)) & 0xff end
+function u16add(a, b) return ((a or 0) + (b or 0)) & 0xffff end
+function u32add(a, b) return ((a or 0) + (b or 0)) & 0xffffffff end
 function brandom(n) return string.rep("\xaa", n) end
 function bitxor(a, b, c)
     local r = a ~ (b or 0)

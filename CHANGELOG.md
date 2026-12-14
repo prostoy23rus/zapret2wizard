@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.51.0] (2026-12-14)
+- **feat(engine):** встроенный движок `nfqws2` (все 8 архитектур OpenWrt: `arm`, `arm64`, `mips`, `mips64`, `mipsel`, `ppc`, `riscv64`, `x86_64`) и стандартные скрипты `zapret-*.lua` обновлены с `zapret2 v1.0.7` до **`zapret2 v1.0.9`** (проверено по официальному `sha256sum.txt`):
+  - исправления ядра `nfqws2`: пересчёт `ip_len`/`ip6_len` во фрагментах (`ipfrag2`), запрет нулевой UDP checksum (`0x0000` → `0xFFFF`), фиксы `conntrack`/`OOB`/`unaligned read` и `luaL_error`;
+  - `zapret-auto.lua`: новый `standard_success_detector` (не-DPI HTTP-ответы сразу засчитываются как успех, меньше ложных переключений в Circular), починенный `stopif`, `is_dpi_redirect` для IP/IPv6/без-SLD;
+  - оптимизация CPU (`if b_debug then DLOG(...) end` во всех `zapret-*.lua`).
+- **feat(dpi,nftables,evolve):** внедрены новые техники обхода **`zapret2 v1.0.9`**:
+  - **`wssize_fixer`** (обход как `wssize` + автоматическое восстановление полной скорости скачивания): добавлен в корпус проб, Фазу 2, рейтинг YouTube (`yt_data_tier=2`, приоритет выше обычного `wssize`), `circular-builder.lua` (с сохранением `--payload=all`) и `evolve.lua` (заодно исправлен порядок `--payload=` в `build_genome` при генерации `wssize`);
+  - в `init.d/zapret2wizard` добавлен автоматический keepalive-режим nftables для TCP `80, 443` (без ограничения `ct original packets 1-25`), который включается **только** когда в активных стратегиях используется `wssize_fixer` (нулевая лишняя нагрузка CPU для остальных стратегий);
+  - **`-#hs1` (отрицательная длина блоба):** добавлены пробы и мутации `tls_client_hello_clone:blob=hs1` + `fake:blob=hs1:tcp_seq=-#hs1:badsum|tcp_md5` в Family 12 (TSPU 3.0) и `evolve.lua`; символ `#` разрешён в белом списке `--lua-desync=` (`scripts/merge_genome_catalog.py` и `cloudflare/genome-relay/worker.js`).
+- **feat(hostlists,check):**
+  - в `_hl_collect`/`_hl_mutate` (`blockcheckw-helper`) и `parseDomainTokens` + редакторе вкладки «📋 Списки доменов» (`main.js`) поддержаны префиксы `zapret2`: **`!домен`** (локальное исключение поддомена внутри списка) и **`^домен`** (строго без поддоменов), при этом `probe_domain` и запуск скана безопасно отфильтровывают `!`-записи;
+  - `uci2config --check` теперь дополнительно выполняет `nfqws2 --dry-run` и выводит предупреждения `zapret2 v1.0.8+` о недостижимых/пустых профилях.
+- **test(ci):** добавлен набор офлайн-тестов `tools/test_zapret2_v109.sh` (29 проверок под `sh` и `busybox ash`) в `.github/workflows/ci.yml`, обновлён Lua-мок `tools/test_wizard_dpi.py` (`u8add`/`u16add`/`u32add`).
+
 ## [0.50.9] (2026-12-14)
 - **feat(circular,lua,helper,ui):** реализован полноценный **Конструктор Circular-связки** из найденных и перебранных стратегий:
   - 3-й режим в модальном окне «🔁 Перебрать найденные стратегии» (`--mode circular`): перебор по разным семействам DPI с ранним выходом после 3 подтверждённых `3/3` стратегий, автосборка через `circular-builder.lua`, живая проверка и автооткат на лучшего одиночного лидера, если связка не прошла проверку;

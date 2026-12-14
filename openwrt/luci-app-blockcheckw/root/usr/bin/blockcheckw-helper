@@ -1047,9 +1047,11 @@ curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-des
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multidisorder:pos=midsld,1
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=midsld:send:delay=50
 
-# --- Family 12: TSPU 3.0 (клон-фейк, send-эхо, двухсторонняя дробилка data-фазы с дозами badsum) ---
+# --- Family 12: TSPU 3.0 (клон-фейк + -#hs1 v1.0.9, send-эхо, двухсторонняя дробилка data-фазы с дозами badsum) ---
 curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5:repeats=6
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_md5:repeats=6
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_seq=-#hs1:badsum:repeats=2 --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs1 --lua-desync=fake:blob=hs1:tcp_seq=-#hs1:tcp_md5:repeats=2 --lua-desync=multisplit:pos=1,midsld
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=hs2 --lua-desync=fake:blob=hs2:tcp_md5:repeats=6 --lua-desync=multidisorder:pos=midsld
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=send:repeats=2 --lua-desync=multidisorder:pos=midsld
 curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
@@ -1088,9 +1090,13 @@ curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=data_phas
 EOF
     fi
 
-    # Family 7: Window Size Scaling (wssize) - STRICTLY for non-discord targets
+    # Family 7: Window Size Scaling (wssize + wssize_fixer v1.0.9) - STRICTLY for non-discord targets
     if [ "$is_discord" -eq 0 ]; then
         cat <<EOF >> "$probe_file"
+curl_test_https_tls12 ipv4 $domain : nfqws2 --lua-desync=wssize_fixer:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --lua-desync=wssize_fixer:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --lua-desync=wssize_fixer:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=1
+curl_test_https_tls13 ipv4 $domain : nfqws2 --lua-desync=wssize_fixer:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 curl_test_https_tls12 ipv4 $domain : nfqws2 --lua-desync=wssize:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld
 curl_test_https_tls13 ipv4 $domain : nfqws2 --lua-desync=wssize:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld
 curl_test_https_tls13 ipv4 $domain : nfqws2 --lua-desync=wssize:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
@@ -1459,10 +1465,12 @@ generate_adaptive_corpus() {
             add_cand("--payload=tls_client_hello --lua-desync=multidisorder:pos=sniext+1,1")
         end
 
-        -- 7. Window Size (wssize) - STRICTLY non-discord
+        -- 7. Window Size (wssize_fixer v1.0.9 + wssize) - STRICTLY non-discord
         if fams.wssize and not is_discord then
             for _, scale in ipairs({ "scale=6", "scale=7" }) do
                 for _, p in ipairs({ "pos=1,midsld", "pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1", "pos=1,midsld,1220" }) do
+                    add_cand(string.format("--lua-desync=wssize_fixer:wsize=1:%s --payload=tls_client_hello --lua-desync=multidisorder:%s", scale, p))
+                    add_cand(string.format("--lua-desync=wssize_fixer:wsize=1:%s --payload=tls_client_hello --lua-desync=multisplit:%s", scale, p))
                     add_cand(string.format("--lua-desync=wssize:wsize=1:%s --payload=tls_client_hello --lua-desync=multidisorder:%s", scale, p))
                     add_cand(string.format("--lua-desync=wssize:wsize=1:%s --payload=tls_client_hello --lua-desync=multisplit:%s", scale, p))
                 end
@@ -1508,6 +1516,8 @@ generate_adaptive_corpus() {
                         add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=%s --lua-desync=fake:blob=%s:%s:repeats=%d --lua-desync=multidisorder:pos=1,midsld", blob, blob, fool, rep))
                     end
                 end
+                add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=%s --lua-desync=fake:blob=%s:tcp_seq=-#%s:badsum:repeats=2 --lua-desync=multidisorder:pos=1,midsld", blob, blob, blob))
+                add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=%s --lua-desync=fake:blob=%s:tcp_seq=-#%s:tcp_md5:repeats=2 --lua-desync=multisplit:pos=1,midsld", blob, blob, blob))
                 add_cand(string.format("--payload=tls_client_hello --lua-desync=tls_client_hello_clone:blob=%s --lua-desync=fake:blob=%s:tcp_md5:repeats=4 --lua-desync=multisplit:pos=sniext+1", blob, blob))
             end
         end
@@ -2907,7 +2917,9 @@ end
 local function yt_data_tier_for(a)
     if not is_yt_target then return 0 end
     local sl = tostring(a or ""):lower()
-    if sl:find("wssize", 1, true) or sl:find("data_phase_shield", 1, true) then
+    if sl:find("wssize_fixer", 1, true) then
+        return 2
+    elseif sl:find("wssize", 1, true) or sl:find("data_phase_shield", 1, true) then
         return 1
     end
     return 0
@@ -4633,19 +4645,25 @@ ORDLUA
             local is_better=0
             local _cand_dp=0 _best_dp=0
             if [ "$target" = "preset_youtube" ] || [ "$target" = "youtube" ]; then
-                case "$cand" in *wssize*|*data_phase_shield*) _cand_dp=1 ;; esac
-                case "$best_cand" in *wssize*|*data_phase_shield*) _best_dp=1 ;; esac
+                case "$cand" in
+                    *wssize_fixer*) _cand_dp=2 ;;
+                    *wssize*|*data_phase_shield*) _cand_dp=1 ;;
+                esac
+                case "$best_cand" in
+                    *wssize_fixer*) _best_dp=2 ;;
+                    *wssize*|*data_phase_shield*) _best_dp=1 ;;
+                esac
             fi
             if [ -z "$best_cand" ] || [ "$s_ok" -gt "$best_ok" ]; then
                 is_better=1
             elif [ "$s_ok" -eq "$best_ok" ]; then
-                if [ "$_cand_dp" = "1" ] && [ "$_best_dp" = "0" ]; then
-                    # Для YouTube стратегия с защитой data-фазы (wssize/data_phase_shield)
+                if [ "$_cand_dp" -gt "$_best_dp" ]; then
+                    # Для YouTube стратегия с защитой data-фазы (wssize_fixer > wssize/data_phase_shield)
                     # предпочтительнее голой ClientHello-нарезки, если не медленнее >2x.
                     if [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -le 2500 ] || [ "$ms" -le $((best_ms * 2)) ]; then
                         is_better=1
                     fi
-                elif [ "$_cand_dp" = "0" ] && [ "$_best_dp" = "1" ]; then
+                elif [ "$_cand_dp" -lt "$_best_dp" ]; then
                     is_better=0
                 elif [ "$ms" -gt 0 ] && { [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -lt "$best_ms" ]; }; then
                     is_better=1
@@ -12150,7 +12168,7 @@ _hl_sanitize() {
     printf '%s' "$1" | tr -d ' \t\r\n' | tr 'A-Z' 'a-z' | sed 's/\.$//'
 }
 
-# Проверка домена. Поддерживает отменяющую запись с префиксом «^».
+# Проверка чистого домена (допустим префикс «^» без поддоменов).
 # Возвращает 0 для валидного, 1 — для мусора.
 _hl_valid() {
     local d="${1#^}"
@@ -12160,6 +12178,20 @@ _hl_valid() {
         *[!a-z0-9.-]*|.*|*.|*-) return 1 ;;
     esac
     printf '%s' "$d" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+}
+
+# Проверка записи хостлиста zapret2 v1.0.7+:
+# поддерживает префиксы «!» (локальное исключение), «^» (без поддоменов) и «!^»/«^!».
+_hl_entry_valid() {
+    local d="$1"
+    case "$d" in
+        "!^"*|"^!"*) d="${d#??}" ;;
+        "!"*|"^"*)   d="${d#?}" ;;
+    esac
+    case "$d" in
+        "!"*|"^"*) return 1 ;;
+    esac
+    _hl_valid "$d"
 }
 
 # Canonical storage/count; private locks serialize cooperating read/modify/write calls.
@@ -12299,7 +12331,7 @@ _hl_mutate() (
     [ "${4:-}" = --no-restart ] && no_restart=1
     file=$(_hostlist_path "$target")
     domain=$(_hl_sanitize "$domain")
-    _hl_valid "$domain" || { _hl_error invalid_domain; exit 1; }
+    _hl_entry_valid "$domain" || { _hl_error invalid_domain; exit 1; }
     _hl_begin || exit 1
     tmp="$lock/content"
     if [ -e "$file" ]; then cat "$file" > "$tmp" || { _hl_error read_failed; exit 1; }
@@ -12338,7 +12370,7 @@ _hl_collect() {
             token=$(_hl_sanitize "$token") || { [ "$_had_f" = 1 ] || set +f; return 1; }
             [ -n "$token" ] || continue
             case "$token" in "#"*) continue ;; esac
-            if ! _hl_valid "$token"; then skipped=$((skipped + 1)); continue; fi
+            if ! _hl_entry_valid "$token"; then skipped=$((skipped + 1)); continue; fi
             rc=0
             grep -qxF -e "$token" "$tmp" || rc=$?
             [ "$rc" -le 1 ] || { [ "$_had_f" = 1 ] || set +f; return 1; }

@@ -5,7 +5,7 @@ const FORBIDDEN_TOKENS = ['--lua-init', '--hostlist', '--ipset', '--pidfile', '-
 const PAYLOAD_RE = /^--payload=[A-Za-z0-9_,-]+$/;
 const OUT_RANGE_RE = /^--out-range=[A-Za-z0-9_,\-+:=<>]+$/;
 const IN_RANGE_RE = /^--in-range=[A-Za-z0-9_,\-+:=<>x]+$/;
-const DESYNC_RE = /^--lua-desync=[A-Za-z0-9_,.:\-+=]+$/;
+const DESYNC_RE = /^--lua-desync=[A-Za-z0-9_,.:\-+=#]+$/;
 
 const MAX_BODY_BYTES = 65536;
 const MAX_GENOMES = 100;

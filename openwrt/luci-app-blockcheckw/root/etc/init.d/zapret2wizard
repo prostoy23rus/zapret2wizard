@@ -63,6 +63,21 @@ apply_nft_firewall() {
 	# Atomically replace or clean old table
 	nft delete table inet zapret2wizard 2>/dev/null || true
 
+	local _wssize_fixer_on=0
+	local _cfg_check="$CONFIG_FILE"
+	[ -r "$_cfg_check" ] || _cfg_check="/opt/zapret2/config"
+	if [ -r "$_cfg_check" ] && grep -q 'wssize_fixer' "$_cfg_check" 2>/dev/null; then
+		_wssize_fixer_on=1
+	fi
+	local TCP_POSTNAT_RULE
+	if [ "$_wssize_fixer_on" = "1" ]; then
+		TCP_POSTNAT_RULE='meta nfproto ipv4 tcp dport { 80, 443 } meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300 comment "wssize_fixer keepalive"
+		meta nfproto ipv4 tcp dport { 853, 1024-65535 } ct original packets 1-25 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300'
+		logger -t zapret2wizard "nft: включён keepalive TCP 80/443 для wssize_fixer (полная скорость скачивания)"
+	else
+		TCP_POSTNAT_RULE='meta nfproto ipv4 tcp dport { 80, 443, 853, 1024-65535 } ct original packets 1-25 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300'
+	fi
+
 	nft -f - 2>/tmp/bcw_nft_apply.log <<EOF
 table inet zapret2wizard {
 	set zapret {
@@ -108,7 +123,7 @@ table inet zapret2wizard {
 		meta nfproto ipv4 udp dport 50000-50099 udp length 82 @ih,0,32 0x10046 @ih,64,128 0x0 @ih,192,128 0x0 @ih,320,128 0x0 @ih,448,128 0x0 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 65300
 		meta nfproto ipv4 udp dport 19294-19344 udp length 82 @ih,0,32 0x10046 @ih,64,128 0x0 @ih,192,128 0x0 @ih,320,128 0x0 @ih,448,128 0x0 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 65300
 		meta nfproto ipv4 udp dport { 53, 80, 88, 443, 1024-65535 } ct original packets 1-5 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300
-		meta nfproto ipv4 tcp dport { 80, 443, 853, 1024-65535 } ct original packets 1-25 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300
+		${TCP_POSTNAT_RULE}
 	}
 
 	chain postnat_hook {

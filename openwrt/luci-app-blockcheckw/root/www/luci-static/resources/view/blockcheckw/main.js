@@ -2298,16 +2298,25 @@ return view.extend({
 		// URL/строку из Telegram приводим к чистому домену; мусор отбрасываем.
 		function normalizeDomainToken(v) {
 			var t = String(v || '').trim().toLowerCase();
+			var pref = '';
+			var pm = /^([!^]+)/.exec(t);
+			if (pm) {
+				pref = pm[1];
+				t = t.slice(pref.length);
+				if (pref.length > 2 || pref === '!!' || pref === '^^') return '';
+			}
 			t = t.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#]/)[0].split(':')[0];
 			t = t.replace(/^\.+|\.+$/g, '');
-			return t;
+			return t ? (pref + t) : '';
 		}
 		function parseDomainTokens(raw) {
 			var out = [], skipped = 0;
 			String(raw || '').split(/[\s,;]+/).forEach(function(t) {
+				if (!t || !String(t).trim()) return;
 				var d = normalizeDomainToken(t);
-				if (!d) return;
-				if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d)) { skipped++; return; }
+				if (!d) { skipped++; return; }
+				var host = d.replace(/^[!^]{1,2}/, '');
+				if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host)) { skipped++; return; }
 				if (out.indexOf(d) === -1) out.push(d);
 			});
 			return { domains: out, skipped: skipped };
@@ -6077,6 +6086,8 @@ return view.extend({
 					E('span', { class: 'bcw-live-chip ' + (isOk ? 'ok' : 'warn') }, stateText + ' · ' + count + ' дом.')
 				]));
 				hlEditorEl.appendChild(ta);
+				hlEditorEl.appendChild(E('div', { style: 'font-size:11.5px;color:var(--bcw-text-muted);line-height:1.4;' },
+					'Поддерживаются префиксы zapret2: !sub.domain.com — исключить поддомен из этого списка · ^domain.com — только точный домен без поддоменов'));
 				hlEditorEl.appendChild(E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, [btnSave, btnScanThis, btnDelete, stLine].filter(Boolean)));
 
 				fs.exec(HELPER_BIN, ['read_hostlist', hl.key]).then(function(res) {
@@ -7056,7 +7067,8 @@ var lastScanPercent = 0;
 				domain = domain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
 			} else if (currentTarget === 'builtin' || String(currentTarget).indexOf('custom_') === 0) {
 				var taParsed = wsDomainsTa ? parseDomainTokens(wsDomainsTa.value || '') : { domains: [] };
-				if (taParsed.domains.length > 0) domain = taParsed.domains.join(' ');
+				var scanDoms = taParsed.domains.filter(function(x) { return x.charAt(0) !== '!'; }).map(function(x) { return x.replace(/^\^+/, ''); });
+				if (scanDoms.length > 0) domain = scanDoms.join(' ');
 				if (String(currentTarget).indexOf('custom_') === 0 && !domain && !(PRESET_DEFS[currentTarget] && PRESET_DEFS[currentTarget].domain)) {
 					ui.addNotification(null, E('p', {}, 'Добавьте хотя бы один домен в пресет перед поиском!'), 'warning');
 					return;
@@ -7715,8 +7727,8 @@ var lastScanPercent = 0;
 			} else if (currentTarget === 'builtin' || String(currentTarget).indexOf('custom_') === 0) {
 				var chosenP = (wsProbeSel && wsProbeSel.value) || pDef.domain || '';
 				if (!chosenP && wsDomainsTa) {
-					var pTokens = parseDomainTokens(wsDomainsTa.value || '').domains;
-					if (pTokens.length) chosenP = pTokens[0];
+					var pTokens = parseDomainTokens(wsDomainsTa.value || '').domains.filter(function(x) { return x.charAt(0) !== '!'; });
+					if (pTokens.length) chosenP = pTokens[0].replace(/^\^+/, '');
 				}
 				if (chosenP) url = /^https?:\/\//i.test(chosenP) ? chosenP : ('https://' + chosenP);
 			} else if (currentTarget === 'test_strategy') {
