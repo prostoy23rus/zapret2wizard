@@ -162,7 +162,18 @@ local function genome_score(g)
     local fail = tonumber(g and g.fail) or 0
     local stab = effective_stability(g)
     local best = tonumber(g and g.best) or 0
-    return wilson_lower(ok, fail) * 10000 + stab * 20 + math.min(best, 8388608) / 65536
+    local bonus = 0
+    if ok > 0 and type(g) == "table" then
+        local is_yt = (g.target == "preset_youtube" or g.target == "youtube"
+            or (type(g.targets) == "table" and (g.targets["preset_youtube"] ~= nil or g.targets["youtube"] ~= nil)))
+        if is_yt then
+            local al = tostring(g.args or ""):lower()
+            if al:find("wssize", 1, true) or al:find("data_phase_shield", 1, true) then
+                bonus = 600
+            end
+        end
+    end
+    return wilson_lower(ok, fail) * 10000 + stab * 20 + math.min(best, 8388608) / 65536 + bonus
 end
 
 -- ------------------------------------------------------- пространство генов --

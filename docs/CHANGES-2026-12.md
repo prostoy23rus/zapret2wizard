@@ -1,6 +1,6 @@
-# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.50.5`)
+# Журнал изменений архитектуры и подсистем (`v0.48.10`–`v0.50.6`)
 
-Единая техническая сводка изменений с `v0.48.10` по `v0.50.5` для сопровождения кода, упаковки и регрессионного тестирования.
+Единая техническая сводка изменений с `v0.48.10` по `v0.50.6` для сопровождения кода, упаковки и регрессионного тестирования.
 
 ## 1. Установщик, зависимости и жизненный цикл (`v0.48.10`–`v0.48.12`)
 
@@ -104,3 +104,11 @@
 - **Вкладка «🩺 Диагностика и Система» и ТСПУ (`main.js`, `blockcheckw-helper`):** единая 2-колоночная сетка `.bcw-diag-grid` / `.bcw-diag-card` и унифицированные кнопки `.bcw-diag-btn`, полноширинная карточка `#bcw-tspu-card` с исправленным выводом `tls12.notes`/`tls13.notes`, модалкой домена, прогресс-баром и FD-безопасным фоновым `cmd_tspu_class`.
 - **Автопилот 2.0 (`blockcheckw-helper`):** проба `_canary_probe_url` с диапазоном `0-32767`, контролем `5xx`/0 Б и 1 ретраем, проверкой YouTube CDN (`i.ytimg.com`), агрегацией статуса по всем включённым пресетам, 3-ступенчатым `_canary_auto_heal` (DNS/NFT/рестарт → проверенный резерв → прицельная эволюция с 2ч backoff) и авто-поднятием сторожа.
 - **Оптимизация Эволюции и спойлеры (`evolve.lua`, `blockcheckw-helper`, `main.js`):** исключено попадание `ok=0` кандидатов в таблицу проверенных геномов (24ч `failed`-кэш + автоочистка старого мусора), добавлена target-приоритизация в `mode_gen`, подсев из `/etc/zapret2wizard/results/<target>.json`, round-robin `shortlist` по семействам DPI, ранний выход при провале серии тестов, многокритериальный выбор лидера и сворачиваемые спойлеры `<details class="bcw-evo-spoiler">` во вкладке Эволюция.
+
+## 11. Оптимизация YouTube/Shorts, Мёртвые GGC 2.0 и детектор прокси `youtubei` (`v0.50.6`)
+
+- **Мёртвые кластеры googlevideo 2.0 (`dead_clusters.lua`, `blockcheckw-helper`):** добавлены режимы `conntrack` и `merge`, пассивный перехват зависших `SYN_SENT`/`[UNREPLIED]` подключений LAN-клиентов к Google GGC (`:443`) раз в 60 с в Автопилоте (`dead_clusters_conntrack_tick`) с исключением базовых Google web/API IP, проверка `dead_clusters_probe` по TCP + TLS ≤ 1.8 с и исправление счётчика `dead_ggc.blocked_count` в `bcw_live_health.json`.
+- **Защита data-фазы YouTube против обрывов Shorts/Onesie (`blockcheckw-helper`, `evolve.lua`):** приоритет стратегий с `wssize`/`data_phase_shield` при автоподборе (`BCW_PICK_TARGET`), в round-robin переборе `apply_all` и в рейтинге `evolve.lua`, плюс проверка GGC TLS/latency (`generate_204`, ≤ 2.5 с) в `probe_youtube_video_host`.
+- **Детектор гео-рассинхрона и стороннего прокси `youtubei` (`blockcheckw-helper`, `main.js`):** `cmd_yt_geo_check` (чистый Lua 5.1) декодирует 2-байтный код страны из protobuf `visitorData` (`www.youtube.com` vs `youtubei.googleapis.com/youtubei/v1/guide`) и фиксирует прокси-аномалию `TCP ≤ 25 мс / TLS ≥ 150 мс`; результаты встроены в `youtube_audit`, Автопилот (кэш 30 мин + уведомление), `doctor` и полосу «⚡ Автозащита YouTube».
+- **Flow Offloading (`init.d/zapret2wizard`, `blockcheckw-helper`):** удалены неработающие межтабличные правила `flow add @ft`, добавлены предупреждение в `syslog` и раздельные подсказки по отключению `sw`/`hw` Flow Offloading в `cmd_doctor`.
+- **Тесты (`tools/test_youtube_optimizations.sh`):** добавлен офлайн-набор проверок `conntrack`/`merge`, TCP+TLS пробы, `yt_geo_check` (`RU`/`DE` `visitorData`) и `init.d`, подключён в `.github/workflows/ci.yml`.

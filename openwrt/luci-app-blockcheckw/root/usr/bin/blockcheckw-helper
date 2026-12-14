@@ -2887,12 +2887,24 @@ EOF
             write_status "running" 90 "Применяю лучшую стратегию..."
 
             local candidates="/tmp/blockcheckw_candidates.$$"
+            export BCW_PICK_TARGET="$target"
             lua - "$OUTPUT_SCAN" "$OUTPUT_VANILLA" > "$candidates" << 'EOF' 2>/dev/null
 local json = require("luci.jsonc")
 local out, seen, fams = {}, {}, {}
+local pick_target = tostring(os.getenv("BCW_PICK_TARGET") or ""):lower()
+local is_yt_target = (pick_target == "preset_youtube" or pick_target == "youtube")
 
 local function norm(s)
     return (tostring(s or "")):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function yt_data_tier_for(a)
+    if not is_yt_target then return 0 end
+    local sl = tostring(a or ""):lower()
+    if sl:find("wssize", 1, true) or sl:find("data_phase_shield", 1, true) then
+        return 1
+    end
+    return 0
 end
 
 local function classify_fam(strat)
@@ -2996,6 +3008,7 @@ if f then
                         cov = cov,
                         protos = {},
                         proto_cnt = 0,
+                        yt_data = yt_data_tier_for(a),
                         speed = speed_tier_for(a),
                         light = light_tier_for(a),
                         idx = #order + 1,
@@ -3046,6 +3059,7 @@ table.sort(order, function(x, y)
     if x.verified ~= y.verified then return x.verified > y.verified end
     if x.cov ~= y.cov then return x.cov > y.cov end
     if x.proto_cnt ~= y.proto_cnt then return x.proto_cnt > y.proto_cnt end
+    if x.yt_data ~= y.yt_data then return x.yt_data > y.yt_data end
     if x.speed ~= y.speed then return x.speed > y.speed end
     if x.light ~= y.light then return x.light > y.light end
     return x.idx < y.idx
@@ -3055,6 +3069,7 @@ local function same_tier(x, y)
     return x.verified == y.verified
         and x.cov == y.cov
         and x.proto_cnt == y.proto_cnt
+        and x.yt_data == y.yt_data
         and x.speed == y.speed
         and x.light == y.light
 end
@@ -3857,6 +3872,18 @@ probe_youtube_video_host() {
         case "$out" in *'"ok":true'*) break ;; esac
         [ "$_vtry" -lt 3 ] && sleep 2
     done
+    # Дополнительная проверка GGC TLS/latency: отсекает узлы/стратегии с зависанием
+    # TLS или обрывом второго запроса (симптом обрыва Onesie в Shorts).
+    if printf '%s' "$out" | grep -q '"ok":true'; then
+        local _g204
+        _g204=$(curl -4 -sS -k -o /dev/null -m 4 --connect-timeout 2 --resolve "$vhost:443:$vip" \
+            -w "%{http_code}|%{time_appconnect}" "https://$vhost/generate_204" 2>/dev/null || echo "000|0")
+        local _gc=$(printf '%s' "$_g204" | cut -d'|' -f1)
+        local _gt=$(printf '%s' "$_g204" | cut -d'|' -f2)
+        if [ "$_gc" = "000" ] || [ -z "$_gc" ] || ! awk -v t="${_gt:-0}" 'BEGIN{exit !(t+0 > 0 && t+0 <= 2.5)}' 2>/dev/null; then
+            out=$(printf '%s' "$out" | sed 's/"ok":true/"ok":false,"ggc_tls_slow":true/')
+        fi
+    fi
     vol_json='{"ok":true,"skipped":"no asset"}'
     if [ -n "$vpath" ]; then
         vol_res=$(probe_volume_gate "https://www.youtube.com$vpath" "$q" 2>/dev/null || true)
@@ -4354,13 +4381,15 @@ cmd_apply_all() {
     local res_tmp="/tmp/bcw_applyall_res.$$"
     cmd_results "$target" > "$res_tmp" 2>/dev/null || true
     local ordered_raw
-    ordered_raw=$(lua - "$res_tmp" "$dom" "$active_script" "$mem_file" "$skip_active" <<'ORDLUA' 2>/dev/null
+    ordered_raw=$(lua - "$res_tmp" "$dom" "$active_script" "$mem_file" "$skip_active" "$target" <<'ORDLUA' 2>/dev/null
 local j = require("luci.jsonc")
 local res_path = arg[1] or ""
 local dom = arg[2] or ""
 local active_raw = arg[3] or ""
 local mem_path = arg[4] or ""
 local skip_active = (arg[5] ~= "0")
+local target_id = tostring(arg[6] or ""):lower()
+local is_yt = (target_id == "preset_youtube" or target_id == "youtube")
 
 local function norm(s)
     return (tostring(s or "")):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
@@ -4455,14 +4484,25 @@ end
 
 -- Round-robin чередование по семействам DPI: 1-й проход берёт по одному
 -- лучшему представителю каждого приёма, затем 2-й круг и т.д.
-local fam_order, buckets = {}, {}
+-- Для YouTube ставим семейства с защитой data-фазы (wssize / data_phase_shield / poly_rotor)
+-- в начало очереди, чтобы не обрывался Onesie-поток Shorts.
+local fam_order, fam_pos, buckets = {}, {}, {}
 for _, a in ipairs(pool) do
     local fam = classify_fam(a)
     if not buckets[fam] then
         buckets[fam] = {}
         fam_order[#fam_order + 1] = fam
+        fam_pos[fam] = #fam_order
     end
     buckets[fam][#buckets[fam] + 1] = a
+end
+if is_yt then
+    local prio = { wssize = 1, wizard_shield = 2 }
+    table.sort(fam_order, function(x, y)
+        local px, py = prio[x] or 99, prio[y] or 99
+        if px ~= py then return px < py end
+        return (fam_pos[x] or 0) < (fam_pos[y] or 0)
+    end)
 end
 
 print(string.format("META|%d|%d", skipped_banned, skipped_active))
@@ -4582,10 +4622,23 @@ ORDLUA
             _apply_all_append_log "$log_jsonl" "$idx" "$fam" "$status_lbl" "${s_ok}/${s_tot}" "$ms" "$sz" "$cand" ""
 
             local is_better=0
+            local _cand_dp=0 _best_dp=0
+            if [ "$target" = "preset_youtube" ] || [ "$target" = "youtube" ]; then
+                case "$cand" in *wssize*|*data_phase_shield*) _cand_dp=1 ;; esac
+                case "$best_cand" in *wssize*|*data_phase_shield*) _best_dp=1 ;; esac
+            fi
             if [ -z "$best_cand" ] || [ "$s_ok" -gt "$best_ok" ]; then
                 is_better=1
             elif [ "$s_ok" -eq "$best_ok" ]; then
-                if [ "$ms" -gt 0 ] && { [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -lt "$best_ms" ]; }; then
+                if [ "$_cand_dp" = "1" ] && [ "$_best_dp" = "0" ]; then
+                    # Для YouTube стратегия с защитой data-фазы (wssize/data_phase_shield)
+                    # предпочтительнее голой ClientHello-нарезки, если не медленнее >2x.
+                    if [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -le 2500 ] || [ "$ms" -le $((best_ms * 2)) ]; then
+                        is_better=1
+                    fi
+                elif [ "$_cand_dp" = "0" ] && [ "$_best_dp" = "1" ]; then
+                    is_better=0
+                elif [ "$ms" -gt 0 ] && { [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -lt "$best_ms" ]; }; then
                     is_better=1
                 fi
             fi
@@ -7266,10 +7319,19 @@ DOCTORJSON
 
     local fo=$(uci -q get firewall.@defaults[0].flow_offloading)
     local fohw=$(uci -q get firewall.@defaults[0].flow_offloading_hw)
-    if [ "$fo" = "1" ] || [ "$fohw" = "1" ]; then
-        add_check "flow offloading" 0 "включён — обход не будет работать" "Перезапустите службу: /etc/init.d/zapret2wizard restart"
+    if [ "$fohw" = "1" ]; then
+        add_check "flow offloading" 0 "включён аппаратный (hw) — трафик идёт мимо nfqws2" "Отключите в LuCI: Сеть → Межсетевой экран → Разгрузка маршрутизации (или uci set firewall.@defaults[0].flow_offloading_hw=0; uci set firewall.@defaults[0].flow_offloading=0; uci commit firewall; /etc/init.d/firewall restart)"
+    elif [ "$fo" = "1" ]; then
+        add_check "flow offloading" 0 "включён программный (sw) — режет data-фазу и обрывает видео/Shorts" "Отключите в LuCI: Сеть → Межсетевой экран → Разгрузка маршрутизации (или uci set firewall.@defaults[0].flow_offloading=0; uci commit firewall; /etc/init.d/firewall restart)"
     else
         add_check "flow offloading" 1 "отключён" ""
+    fi
+
+    # Если автопилот/аудит уже зафиксировал гео-рассинхрон youtubei (сторонний прокси/туннель),
+    # показываем это в диагностике без сетевых задержек.
+    if [ -s /tmp/bcw_yt_geo.json ] && grep -q '"mismatch":true' /tmp/bcw_yt_geo.json 2>/dev/null; then
+        local _gw=$(lua -e 'local j=require("luci.jsonc"); local f=io.open("/tmp/bcw_yt_geo.json","r"); if f then local d=j.parse(f:read("*a")); f:close(); if d then print((d.api_gl or "?") .. " != " .. (d.web_gl or "?")) end end' 2>/dev/null || echo "разные регионы")
+        add_check "регион YouTube API" 0 "рассинхрон youtubei (${_gw}) — возможна реклама и EU GGC" "Исключите youtubei.googleapis.com из стороннего прокси/VPN (Podkop/sing-box/Xray), чтобы API шёл напрямую через Zapret2Wizard"
     fi
 
     # Проверяем именно тот ABI/опции/Lua, которые нужны сканеру, а не chmod +x.
@@ -8607,6 +8669,147 @@ cmd_tunnel_check() {
     fi
 }
 
+# Проверка гео-рассинхрона и стороннего прокси на youtubei.googleapis.com:
+# сравнивает страну www.youtube.com (GL/visitorData) и youtubei.googleapis.com/youtubei/v1/guide,
+# а также аномалию TCP connect (<25мс) vs TLS (>150мс), характерную для локального TPROXY/VPN.
+# Использование: cmd_yt_geo_check [--cached]
+cmd_yt_geo_check() {
+    local cache="/tmp/bcw_yt_geo.json"
+    local use_cache=0
+    [ "${1:-}" = "--cached" ] && use_cache=1
+    if [ "$use_cache" = "1" ] && [ -s "$cache" ]; then
+        local now mtime
+        now=$(date +%s 2>/dev/null || echo 0)
+        mtime=$(date -r "$cache" +%s 2>/dev/null || echo 0)
+        if [ "$mtime" -gt 0 ] 2>/dev/null && [ $((now - mtime)) -lt 1800 ]; then
+            cat "$cache"
+            return 0
+        fi
+    fi
+
+    local tmpdir="/tmp/bcw_ytgeo.$$"
+    mkdir -p "$tmpdir" 2>/dev/null || { echo '{"ok":false,"error":"tmpdir"}'; return 1; }
+    local web_meta api_meta
+    web_meta=$(curl -4 -k -sS --connect-timeout 3 --max-time 6 -A "Mozilla/5.0" \
+        --range 0-131071 "https://www.youtube.com/" -o "$tmpdir/web.html" \
+        -w "%{http_code}|%{time_connect}|%{time_appconnect}" 2>/dev/null || echo "000|0|0")
+    api_meta=$(curl -4 -k -sS --connect-timeout 3 --max-time 6 \
+        -H "Content-Type: application/json" \
+        -d '{"context":{"client":{"clientName":"ANDROID","clientVersion":"20.10.38","hl":"ru"}}}' \
+        "https://youtubei.googleapis.com/youtubei/v1/guide" -o "$tmpdir/api.json" \
+        -w "%{http_code}|%{time_connect}|%{time_appconnect}" 2>/dev/null || echo "000|0|0")
+
+    local out
+    out=$(lua - "$tmpdir/web.html" "$tmpdir/api.json" "$web_meta" "$api_meta" <<'YTGEOLUA' 2>/dev/null
+local web_path, api_path, web_meta, api_meta = arg[1], arg[2], arg[3] or "", arg[4] or ""
+
+local function json_esc(s)
+    return (tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\r", "\\r"):gsub("\n", "\\n"):gsub("\t", "\\t"))
+end
+
+local function read_all(p, limit)
+    local f = io.open(p, "r")
+    if not f then return "" end
+    local s = f:read(limit or 262144) or ""
+    f:close()
+    return s
+end
+
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local B64_MAP = {}
+for i = 1, #B64 do B64_MAP[B64:byte(i)] = i - 1 end
+
+local function b64url_decode(raw)
+    local s = tostring(raw or ""):gsub("%%3[Dd]", "="):gsub("%%2[Bb]", "+"):gsub("%%2[Ff]", "/")
+    s = s:gsub("%-", "+"):gsub("_", "/"):gsub("[^A-Za-z0-9+/=]", "")
+    local out = {}
+    local n = #s
+    local i = 1
+    while i <= n do
+        local c1 = B64_MAP[s:byte(i)]
+        local c2 = B64_MAP[s:byte(i + 1)]
+        local c3 = B64_MAP[s:byte(i + 2)]
+        local c4 = B64_MAP[s:byte(i + 3)]
+        if not c1 or not c2 then break end
+        local b1 = c1 * 4 + math.floor(c2 / 16)
+        out[#out + 1] = string.char(b1 % 256)
+        if c3 then
+            local b2 = (c2 % 16) * 16 + math.floor(c3 / 4)
+            out[#out + 1] = string.char(b2 % 256)
+            if c4 then
+                local b3 = (c3 % 4) * 64 + c4
+                out[#out + 1] = string.char(b3 % 256)
+            end
+        end
+        i = i + 4
+    end
+    return table.concat(out)
+end
+
+local function extract_gl_from_visitor(vd)
+    if not vd or vd == "" then return "" end
+    local bin = b64url_decode(vd)
+    -- Protobuf в YouTube visitorData: field 6 (0x32 <len>) -> field 1 (0x0a 0x02 <CC>)
+    -- Десятичные escape-коды для совместимости с Lua 5.1 на OpenWrt.
+    local cc = bin:match("\050.\010\002([A-Z][A-Z])")
+    if cc then return cc end
+    cc = bin:match("\010\002([A-Z][A-Z])")
+    return cc or ""
+end
+
+local function parse_meta(m)
+    local c, tc, ta = tostring(m):match("^([^|]*)|([^|]*)|([^|]*)$")
+    return tostring(c or "000"), math.floor((tonumber(tc) or 0) * 1000 + 0.5), math.floor((tonumber(ta) or 0) * 1000 + 0.5)
+end
+
+local web_body = read_all(web_path, 262144)
+local api_body = read_all(api_path, 131072)
+local web_code, web_conn_ms, web_tls_ms = parse_meta(web_meta)
+local api_code, api_conn_ms, api_tls_ms = parse_meta(api_meta)
+
+local web_gl = web_body:match('"INNERTUBE_CONTEXT_GL"%s*:%s*"([A-Z][A-Z])"')
+    or web_body:match('"GL"%s*:%s*"([A-Z][A-Z])"') or ""
+if web_gl == "" then
+    local wvd = web_body:match('"VISITOR_DATA"%s*:%s*"([^"]+)"') or web_body:match('"visitorData"%s*:%s*"([^"]+)"')
+    web_gl = extract_gl_from_visitor(wvd)
+end
+
+local api_gl = ""
+local avd = api_body:match('"visitorData"%s*:%s*"([^"]+)"')
+if avd then api_gl = extract_gl_from_visitor(avd) end
+
+local mismatch = (web_gl ~= "" and api_gl ~= "" and web_gl ~= api_gl)
+local proxy_suspected = (api_conn_ms > 0 and api_conn_ms <= 25 and api_tls_ms >= 150)
+local warning = ""
+if mismatch then
+    warning = string.format(
+        "youtubei.googleapis.com выходит через %s (а www.youtube.com через %s) — обнаружен сторонний прокси/туннель. Из-за этого в YouTube появляется реклама и выдаются зарубежные GGC-узлы; исключите youtubei.googleapis.com из туннеля.",
+        api_gl, web_gl)
+elseif proxy_suspected and api_gl ~= "" and api_gl ~= "RU" then
+    warning = string.format(
+        "youtubei.googleapis.com похож на локальный прокси (TCP %d мс / TLS %d мс, регион %s) — это может вызывать рекламу и зарубежные GGC.",
+        api_conn_ms, api_tls_ms, api_gl)
+end
+
+print(string.format(
+    '{"ok":%s,"checked_at":%d,"web_code":"%s","api_code":"%s","web_gl":"%s","api_gl":"%s","web_conn_ms":%d,"web_tls_ms":%d,"api_conn_ms":%d,"api_tls_ms":%d,"mismatch":%s,"proxy_suspected":%s,"warning":"%s"}',
+    (web_code ~= "000" and api_code ~= "000") and "true" or "false",
+    os.time(),
+    json_esc(web_code), json_esc(api_code),
+    json_esc(web_gl), json_esc(api_gl),
+    web_conn_ms, web_tls_ms, api_conn_ms, api_tls_ms,
+    mismatch and "true" or "false",
+    proxy_suspected and "true" or "false",
+    json_esc(warning)
+))
+YTGEOLUA
+)
+    rm -rf "$tmpdir" 2>/dev/null || true
+    [ -n "$out" ] || out='{"ok":false,"error":"lua_failed"}'
+    printf '%s\n' "$out" > "$cache.tmp" 2>/dev/null && mv -f "$cache.tmp" "$cache" 2>/dev/null || true
+    printf '%s\n' "$out"
+}
+
 cmd_youtube_audit() {
     local score=0 total=0 checks="" name url code bytes sec ok advice="ok" advice_text="всё в порядке"
     local qm qr i=0 _probe_timeout_old="$PROBE_TIMEOUT"
@@ -8657,10 +8860,32 @@ cmd_youtube_audit() {
     if nft list table inet bcw_quic >/dev/null 2>&1 || [ "$(uci -q get firewall.reject_quic.enabled 2>/dev/null)" = "1" ]; then
         qr=true
     fi
+    local pkg=$(_strategy_pkg)
+    local yt_sc=$(uci -q get "$pkg.BlockcheckW_YouTube.script" 2>/dev/null || true)
+    local dp_prot=false
+    case "$yt_sc" in *wssize*|*data_phase_shield*) dp_prot=true ;; esac
+    local geo_json='{"ok":false,"mismatch":false}'
+    if [ "$score" -gt 0 ]; then
+        geo_json=$(cmd_yt_geo_check 2>/dev/null || echo '{"ok":false,"mismatch":false}')
+    fi
+    case "$geo_json" in \{*\}) ;; *) geo_json='{"ok":false,"mismatch":false}' ;; esac
+    local geo_mismatch=false geo_warn=""
+    if printf '%s' "$geo_json" | grep -q '"mismatch":true'; then
+        geo_mismatch=true
+        geo_warn=$(printf '%s' "$geo_json" | sed -n 's/.*"warning":"\([^"]*\)".*/\1/p' | head -n 1)
+    fi
     ok=false
     [ "$score" -ge "$total" ] && ok=true
-    printf '{"ok":%s,"score":%s,"total":%s,"advice":"%s","advice_text":"%s","checks":[%s],"quic":{"mode":"%s","reject":%s}}\n' \
-        "$ok" "$score" "$total" "$advice" "$advice_text" "$checks" "$qm" "$qr"
+    if [ "$advice" = "ok" ] && [ "$geo_mismatch" = "true" ] && [ -n "$geo_warn" ]; then
+        advice="geo_split"
+        advice_text="$geo_warn"
+    elif [ "$advice" = "ok" ] && [ "$dp_prot" = "false" ] && [ -n "$yt_sc" ]; then
+        advice="data_phase_hint"
+        advice_text="всё открывается, но стратегия YouTube без wssize/data_phase_shield — при залипании Shorts переберите стратегии с защитой потока"
+    fi
+    local adv_esc=$(printf '%s' "$advice_text" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '{"ok":%s,"score":%s,"total":%s,"advice":"%s","advice_text":"%s","checks":[%s],"quic":{"mode":"%s","reject":%s},"data_phase_protected":%s,"geo":%s}\n' \
+        "$ok" "$score" "$total" "$advice" "$adv_esc" "$checks" "$qm" "$qr" "$dp_prot" "$geo_json"
 }
 
 
@@ -10535,15 +10760,124 @@ dead_clusters_resolve() {
     return 1
 }
 
+dead_clusters_core_exclude_ips() {
+    local h ip
+    for h in www.youtube.com youtubei.googleapis.com i.ytimg.com www.google.com s.youtube.com play.google.com; do
+        ip=$(dead_clusters_resolve "$h" 2>/dev/null || true)
+        [ -n "$ip" ] && printf '%s\n' "$ip"
+    done
+}
+
+dead_clusters_conntrack_file() {
+    if [ -r /proc/net/nf_conntrack ]; then
+        printf '%s' "/proc/net/nf_conntrack"
+    elif [ -r /proc/net/ip_conntrack ]; then
+        printf '%s' "/proc/net/ip_conntrack"
+    else
+        return 1
+    fi
+}
+
 dead_clusters_probe() {
-    local host="$1" ip="$2" attempt=1 tc
+    local host="$1" ip="$2" attempt=1 res tc ta
+    [ -n "$host" ] || host="rr1---sn-gvnuxaxjvh-3gg6.googlevideo.com"
     while [ "$attempt" -le 2 ]; do
-        tc=$(curl -4 -sS -k -o /dev/null -m 3 --connect-timeout 2 --resolve "$host:443:$ip" -w "%{time_connect}" "https://$host/" 2>/dev/null)
-        case "$tc" in ""|0|0.000000) : ;; *) return 0 ;; esac
+        res=$(curl -4 -sS -k -o /dev/null -m 3 --connect-timeout 2 --resolve "$host:443:$ip" \
+            -w "%{time_connect}|%{time_appconnect}" "https://$host/generate_204" 2>/dev/null || echo "0|0")
+        tc=$(printf '%s' "$res" | cut -d'|' -f1)
+        ta=$(printf '%s' "$res" | cut -d'|' -f2)
+        # Живой узел: прошёл и TCP SYN, и TLS-хендшейк в пределах 1.8 с.
+        # SYN-drop (tc=0), TLS-дроп (ta=0) и тормозящий TLS (>1.8с) считаем мёртвыми,
+        # чтобы плеер по мгновенному RST сразу переключался на живой узел.
+        if awk -v tc="${tc:-0}" -v ta="${ta:-0}" 'BEGIN{exit !(tc+0 > 0 && ta+0 > 0 && ta+0 <= 1.8)}' 2>/dev/null; then
+            return 0
+        fi
         [ "$attempt" -eq 1 ] && sleep 1
         attempt=$((attempt + 1))
     done
     return 1
+}
+
+# Пассивный перехват зависших SYN_SENT / UNREPLIED подключений LAN-клиентов к Google GGC (:443)
+# из conntrack: вызывается из цикла Автопилота раз в 60 с (быстро, <=4 IP за тик).
+dead_clusters_conntrack_tick() {
+    dead_clusters_enabled || return 0
+    [ ! -e /var/run/bcw_service.stopped ] || return 0
+    dead_clusters_running && return 0
+    command -v lua >/dev/null 2>&1 || return 0
+    [ -r "$DEAD_CLUSTERS_MODULE" ] || return 0
+    local ct_file
+    ct_file=$(dead_clusters_conntrack_file) || return 0
+
+    local tmpdir="/tmp/bcw_ct_ggc.$$"
+    mkdir -p "$tmpdir" 2>/dev/null || return 0
+    local alive_cache="/tmp/bcw_ggc_alive.cache"
+    local now=$(date +%s 2>/dev/null || echo 0)
+    # Очищаем кеш проверенных живых IP старше 10 минут
+    if [ -f "$alive_cache" ]; then
+        awk -v now="$now" '$2+0 > 0 && (now - $2) < 600 {print $1, $2}' "$alive_cache" > "$tmpdir/alive_keep" 2>/dev/null || true
+        mv -f "$tmpdir/alive_keep" "$alive_cache" 2>/dev/null || true
+    fi
+
+    : > "$tmpdir/excl"
+    dead_clusters_core_exclude_ips >> "$tmpdir/excl" 2>/dev/null || true
+    [ -f "$alive_cache" ] && awk '{print $1}' "$alive_cache" >> "$tmpdir/excl" 2>/dev/null || true
+    [ -f "$DEAD_CLUSTERS_ELEMENTS" ] && grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' "$DEAD_CLUSTERS_ELEMENTS" >> "$tmpdir/excl" 2>/dev/null || true
+
+    local cands
+    cands=$(lua "$DEAD_CLUSTERS_MODULE" conntrack "$ct_file" "$tmpdir/excl" 16 2>/dev/null || true)
+    if [ -z "$cands" ]; then
+        rm -rf "$tmpdir"
+        return 0
+    fi
+
+    # Сохраняем наблюдаемые проблемные IP в кольцевой буфер для полного скана
+    { cat /tmp/bcw_conntrack_ggc.txt 2>/dev/null; printf '%s\n' "$cands"; } | awk 'NF && !seen[$0]++' | tail -n 64 > "$tmpdir/ring" 2>/dev/null || true
+    mv -f "$tmpdir/ring" /tmp/bcw_conntrack_ggc.txt 2>/dev/null || true
+
+    : > "$tmpdir/new_dead"
+    : > "$tmpdir/new_alive"
+    local checked=0 ip
+    local probe_host="rr1---sn-gvnuxaxjvh-3gg6.googlevideo.com"
+    if [ -s "$DEAD_CLUSTERS_HOSTS" ]; then
+        local first_h=$(head -n 1 "$DEAD_CLUSTERS_HOSTS" 2>/dev/null | tr -d '\r\n')
+        [ -n "$first_h" ] && probe_host="$first_h"
+    fi
+    for ip in $cands; do
+        # Пропускаем, если /24 уже заблокирована в elements
+        local net="${ip%.*}.0/24"
+        if [ -f "$DEAD_CLUSTERS_ELEMENTS" ] && grep -Fxq "$net" "$DEAD_CLUSTERS_ELEMENTS" 2>/dev/null; then
+            continue
+        fi
+        checked=$((checked + 1))
+        [ "$checked" -le 4 ] || break
+        if dead_clusters_probe "$probe_host" "$ip"; then
+            printf '%s %s\n' "$ip" "$now" >> "$alive_cache"
+            printf '%s\n' "$ip" >> "$tmpdir/new_alive"
+        else
+            printf '%s\n' "$ip" >> "$tmpdir/new_dead"
+        fi
+    done
+
+    if [ -s "$tmpdir/new_dead" ]; then
+        if dead_clusters_lock_acquire; then
+            local m_out="$tmpdir/merge"
+            if lua "$DEAD_CLUSTERS_MODULE" merge "${DEAD_CLUSTERS_ELEMENTS}" "$tmpdir/new_dead" "$tmpdir/new_alive" 512 > "$m_out" 2>/dev/null; then
+                sed -n 's/^element=//p' "$m_out" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?$' > "$tmpdir/elements"
+                if dead_clusters_apply_file "$tmpdir/elements"; then
+                    mkdir -p "$DEAD_CLUSTERS_DIR" 2>/dev/null || true
+                    mv -f "$tmpdir/elements" "$DEAD_CLUSTERS_ELEMENTS" 2>/dev/null || true
+                    chmod 644 "$DEAD_CLUSTERS_ELEMENTS" 2>/dev/null || true
+                    local added_list=$(tr '\n' ' ' < "$tmpdir/new_dead" | sed 's/[[:space:]]*$//')
+                    dead_clusters_log "conntrack auto-RST: добавлены мёртвые GGC IP: $added_list (всего элементов: $(dead_clusters_element_count))"
+                    history_add "dead_ggc" "youtube" "Автоперехват conntrack: добавлен быстрый RST для мёртвых GGC ($added_list)" >/dev/null 2>&1 || true
+                fi
+            fi
+            dead_clusters_lock_release
+        fi
+    fi
+    rm -rf "$tmpdir"
+    return 0
 }
 
 cmd_dead_clusters_scan_bg() {
@@ -10607,12 +10941,32 @@ cmd_dead_clusters_scan_impl() {
     dead_clusters_log "hosts=$hosts"
     if [ "$hosts" -eq 0 ]; then error="no_hosts"; frozen=1; fi
     : > "$tmp/pairs"
+    : > "$tmp/excl"
+    dead_clusters_core_exclude_ips >> "$tmp/excl" 2>/dev/null || true
     if [ -z "$error" ]; then
         while IFS= read -r h; do
             [ -n "$h" ] || continue
             ip=$(dead_clusters_resolve "$h" 2>/dev/null || true)
             [ -n "$ip" ] && printf "%s %s\n" "$h" "$ip" >> "$tmp/pairs"
         done < "$DEAD_CLUSTERS_HOSTS"
+        # Подмешиваем реальные проблемные Google GGC IP из conntrack и кольцевого буфера,
+        # чтобы скан видел и EU/Shorts-узлы, которых нет на 6 базовых watch-страницах.
+        local probe_h="rr1---sn-gvnuxaxjvh-3gg6.googlevideo.com"
+        local first_h=$(head -n 1 "$DEAD_CLUSTERS_HOSTS" 2>/dev/null | tr -d '\r\n')
+        [ -n "$first_h" ] && probe_h="$first_h"
+        local ct_file
+        if ct_file=$(dead_clusters_conntrack_file 2>/dev/null); then
+            lua "$DEAD_CLUSTERS_MODULE" conntrack "$ct_file" "$tmp/excl" 32 2>/dev/null | while IFS= read -r cip; do
+                [ -n "$cip" ] && printf "%s %s\n" "$probe_h" "$cip" >> "$tmp/pairs"
+            done
+        fi
+        if [ -s /tmp/bcw_conntrack_ggc.txt ]; then
+            while IFS= read -r cip; do
+                [ -n "$cip" ] || continue
+                grep -Fxq "$cip" "$tmp/excl" 2>/dev/null && continue
+                printf "%s %s\n" "$probe_h" "$cip" >> "$tmp/pairs"
+            done < /tmp/bcw_conntrack_ggc.txt
+        fi
         awk "NF==2 && !seen[\$2]++" "$tmp/pairs" | head -n 160 > "$tmp/pairs.u"
         pairs=$(grep -c . "$tmp/pairs.u" 2>/dev/null || echo 0)
         dead_clusters_log "pairs=$pairs"
@@ -10623,7 +10977,7 @@ cmd_dead_clusters_scan_impl() {
         local n=0
         while IFS=" " read -r h ip; do
             [ -n "$h" ] && [ -n "$ip" ] || continue
-            ( if dead_clusters_probe "$h" "$ip"; then echo "$ip" >> "$tmp/alive"; else echo "$ip" >> "$tmp/dead"; fi ) &
+            ( if dead_clusters_probe "$h" "$ip"; then echo "$ip" >> "$tmp/alive"; else grep -Fxq "$ip" "$tmp/excl" 2>/dev/null || echo "$ip" >> "$tmp/dead"; fi ) &
             n=$((n + 1))
             [ $((n % 8)) -eq 0 ] && wait
         done < "$tmp/pairs.u"
@@ -12575,7 +12929,7 @@ cmd_canary_run() {
                 done
 
                 # YouTube API (youtubei) в фоне — не даём приложению отвалиться
-                local api_ok="true" api_code="000" api_tt="0"
+                local api_ok="true" api_code="000" api_tt="0" yt_geo_json="{}"
                 if [ "$(uci -q get "$pkg.BlockcheckW_YouTube.enabled" 2>/dev/null)" = "1" ]; then
                     local ar=$(_canary_probe_url "https://youtubei.googleapis.com/" 0)
                     local a_ok=$(printf '%s' "$ar" | cut -d'|' -f1)
@@ -12587,6 +12941,19 @@ cmd_canary_run() {
                     if [ "$a_ok" = "1" ]; then
                         api_ok="true"
                         echo 0 > "$afail_f" 2>/dev/null || true
+                        # Раз в 30 мин проверяем гео-рассинхрон youtubei vs www.youtube.com
+                        yt_geo_json=$(cmd_yt_geo_check --cached 2>/dev/null || echo '{}')
+                        if printf '%s' "$yt_geo_json" | grep -q '"mismatch":true'; then
+                            local gn_ts_f="/tmp/bcw_yt_geo_notified.ts"
+                            local gn_now=$(date +%s 2>/dev/null || echo 0)
+                            local gn_prev=$(cat "$gn_ts_f" 2>/dev/null || echo 0)
+                            case "$gn_prev" in ''|*[!0-9]*) gn_prev=0 ;; esac
+                            if [ $((gn_now - gn_prev)) -ge 21600 ]; then
+                                echo "$gn_now" > "$gn_ts_f" 2>/dev/null || true
+                                local gn_w=$(printf '%s' "$yt_geo_json" | lua -e 'local j=require("luci.jsonc"); local d=j.parse(io.read("*a")); if d and d.warning then print(d.warning) end' 2>/dev/null || true)
+                                [ -n "$gn_w" ] && bcw_notify_push "warn" "preset_youtube" "Конфликт прокси на youtubei.googleapis.com" "$gn_w" >/dev/null 2>&1 || true
+                            fi
+                        fi
                     else
                         api_ok="false"
                         afcnt=$((afcnt + 1))
@@ -12595,11 +12962,16 @@ cmd_canary_run() {
                             heal_tgt="preset_youtubei"
                         fi
                     fi
+                    # Пассивный перехват зависших SYN_SENT к Google GGC из conntrack
+                    if [ "$fail_cnt" -eq 0 ] && dead_clusters_enabled 2>/dev/null; then
+                        dead_clusters_conntrack_tick >/dev/null 2>&1 || true
+                    fi
                 fi
 
                 local dead_cnt=0 dead_en="false"
                 dead_clusters_enabled 2>/dev/null && dead_en="true"
-                [ -f /etc/zapret2wizard/dead_ggc.txt ] && dead_cnt=$(grep -cvE '^[[:space:]]*(#|$)' /etc/zapret2wizard/dead_ggc.txt 2>/dev/null || echo 0)
+                dead_cnt=$(dead_clusters_element_count 2>/dev/null || echo 0)
+                case "$dead_cnt" in ''|*[!0-9]*) dead_cnt=0 ;; esac
 
                 if [ "$checked_cnt" -eq 0 ]; then
                     echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: нет включённых пресетов" >> "$CANARY_LOG"
@@ -12613,10 +12985,10 @@ cmd_canary_run() {
                     history_add "canary" "${failed_list:-$dom}" "СБОЙ — не отвечает (${fail_cnt}/${checked_cnt})" >/dev/null 2>&1 || true
                 fi
 
-                lua - "$lines_tmp" "$lh" "$api_ok" "$api_code" "$api_tt" "$dead_en" "${dead_cnt:-0}" << 'LUA' 2>/dev/null || true
+                lua - "$lines_tmp" "$lh" "$api_ok" "$api_code" "$api_tt" "$dead_en" "${dead_cnt:-0}" "$yt_geo_json" << 'LUA' 2>/dev/null || true
 local json = require("luci.jsonc")
-local rows_path, lh_path, api_ok, api_code, api_tt, dead_en, dead_cnt =
-    arg[1], arg[2], arg[3] == "true", arg[4], tonumber(arg[5]) or 0, arg[6] == "true", tonumber(arg[7]) or 0
+local rows_path, lh_path, api_ok, api_code, api_tt, dead_en, dead_cnt, yt_geo_raw =
+    arg[1], arg[2], arg[3] == "true", arg[4], tonumber(arg[5]) or 0, arg[6] == "true", tonumber(arg[7]) or 0, arg[8] or "{}"
 local services = {}
 local f = io.open(rows_path, "r")
 if f then
@@ -12635,12 +13007,15 @@ if f then
     end
     f:close()
 end
+local ok_geo, yt_geo = pcall(json.parse, yt_geo_raw)
+if not ok_geo or type(yt_geo) ~= "table" then yt_geo = nil end
 local payload = {
     updated_at = os.time(),
     wan_ok = true,
     services = services,
     ytapi = { ok = api_ok, code = api_code, time_s = api_tt },
-    dead_ggc = { enabled = dead_en, blocked_count = dead_cnt }
+    dead_ggc = { enabled = dead_en, blocked_count = dead_cnt },
+    yt_geo = yt_geo
 }
 local tmp = lh_path .. ".tmp"
 local out = io.open(tmp, "w")
@@ -12864,6 +13239,8 @@ optimize_dns) cmd_optimize_dns ;;
     health_tick) cmd_health_tick ;;
     clear_logs) cmd_clear_logs ;;
     youtube_audit) shift; cmd_youtube_audit "$@" ;;
+    yt_geo_check) shift; cmd_yt_geo_check "$@" ;;
+    dead_clusters_conntrack_tick) dead_clusters_conntrack_tick ;;
     tunnel_check) shift; cmd_tunnel_check "$@" ;;
     results) shift; cmd_results "$@" ;;
     ensure_hostlists_bg) cmd_ensure_hostlists_bg ;;

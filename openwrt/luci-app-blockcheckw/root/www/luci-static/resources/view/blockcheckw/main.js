@@ -2456,13 +2456,21 @@ return view.extend({
 			var lh = liveHealthData || {};
 			var apiOk = !(lh.ytapi && lh.ytapi.ok === false);
 			var ggcCnt = (lh.dead_ggc && typeof lh.dead_ggc.blocked_count === 'number') ? lh.dead_ggc.blocked_count : null;
+			var ggcEn = !(lh.dead_ggc && lh.dead_ggc.enabled === false);
 			var iv = lh.canary_interval || 60;
+			var geo = lh.yt_geo || null;
 			ytAutoStripEl.innerHTML = '';
 			ytAutoStripEl.appendChild(E('strong', { style: 'color:#00d1b2;' }, '⚡ Автозащита YouTube:'));
 			ytAutoStripEl.appendChild(E('span', { class: 'bcw-live-chip ' + (apiOk ? 'ok' : 'warn') },
 				apiOk ? ('API (youtubei) OK' + (lh.ytapi && lh.ytapi.code ? ' · HTTP ' + lh.ytapi.code : '')) : 'API чинится…'));
+			if (geo && geo.mismatch && geo.api_gl && geo.web_gl) {
+				ytAutoStripEl.appendChild(E('span', {
+					class: 'bcw-live-chip warn',
+					title: geo.warning || 'youtubei.googleapis.com идёт через сторонний прокси/туннель — это вызывает рекламу и зарубежные GGC'
+				}, '⚠ API регион ' + geo.api_gl + ' ≠ ' + geo.web_gl + ' (прокси/реклама)'));
+			}
 			ytAutoStripEl.appendChild(E('span', { class: 'bcw-live-chip' },
-				'GGC: ' + (ggcCnt !== null ? (ggcCnt + ' подсетей') : 'активно')));
+				'GGC: ' + (!ggcEn ? 'выкл' : (ggcCnt !== null ? (ggcCnt + ' правил RST') : 'активно'))));
 			ytAutoStripEl.appendChild(E('span', { class: 'bcw-live-chip ok' }, 'сторож ' + iv + ' с'));
 		}
 
@@ -5386,7 +5394,7 @@ return view.extend({
 					sw
 				]),
 				E("div", { class: "bcw-diag-card-desc" },
-					"Если видео зависает на 15–20 с при старте и работает со второй попытки: ТСПУ дропает SYN к части googlevideo-подсетей. Модуль сам находит такие IP и мгновенно отвечает RST, чтобы плеер взял живой узел. По умолчанию выключено."),
+					"Если видео или Shorts зависают на старте: ТСПУ дропает SYN/TLS к части googlevideo-узлов. Модуль находит мёртвые и тормозящие (>1.8 с TLS) IP как плановым сканом, так и на лету из conntrack, и мгновенно отвечает RST, чтобы плеер переключился на живой узел."),
 				statusEl, detailEl, listEl,
 				E("div", { class: "bcw-diag-card-footer" }, [scanBtn])
 			]);
@@ -5413,8 +5421,18 @@ return view.extend({
 						var d = null;
 						try { d = JSON.parse(res.stdout); } catch (e) {}
 						if (!d) { auditOut.textContent = '✗ Не удалось получить ответ'; auditOut.style.color = 'var(--bcw-danger)'; return; }
-						auditOut.textContent = (d.ok ? '✓ ' : '⚠ ') + (d.advice_text || '') + ' (' + d.score + '/' + d.total + ')';
-						auditOut.style.color = d.ok ? 'var(--bcw-good)' : 'var(--bcw-warn)';
+						var isWarn = (!d.ok) || (d.geo && d.geo.mismatch) || d.advice === 'data_phase_hint';
+						var summary = (isWarn ? '⚠ ' : '✓ ') + (d.advice_text || '') + ' (' + d.score + '/' + d.total + ')';
+						if (d.geo && d.geo.web_gl && d.geo.api_gl) {
+							summary += '\nРегион: веб=' + d.geo.web_gl + ', API(youtubei)=' + d.geo.api_gl +
+								(d.geo.api_conn_ms ? (' · TCP ' + d.geo.api_conn_ms + ' мс / TLS ' + (d.geo.api_tls_ms || 0) + ' мс') : '');
+						}
+						if (d.data_phase_protected === true) {
+							summary += '\nЗащита потока (Shorts/Onesie): активна (wssize / data_phase_shield)';
+						}
+						auditOut.style.whiteSpace = 'pre-line';
+						auditOut.textContent = summary;
+						auditOut.style.color = isWarn ? 'var(--bcw-warn)' : 'var(--bcw-good)';
 					}).catch(function() {
 						self.disabled = false;
 						auditOut.textContent = '✗ Ошибка проверки';

@@ -88,6 +88,49 @@ function M.read_list(path)
     return out
 end
 
+function M.read_elements(path)
+    local out, f = {}, io.open(path, "r")
+    if not f then return out end
+    for line in f:lines() do
+        line = trim(line)
+        local ip, mask = line:match("^(%d+%.%d+%.%d+%.%d+)(/?%d*)$")
+        if ip and is_ipv4(ip) and (mask == "" or mask == "/24" or mask == "/32") then
+            out[#out + 1] = (mask == "/32") and ip or line
+        end
+    end
+    f:close()
+    return out
+end
+
+-- Extract stuck IPv4 TCP:443 Google GGC destination IPs from /proc/net/nf_conntrack
+-- (or `conntrack -L` output). Only original-direction dst= in SYN_SENT or [UNREPLIED].
+function M.parse_conntrack_ggc(text, exclude_ips, max_ips)
+    max_ips = tonumber(max_ips) or 32
+    if max_ips < 1 then max_ips = 1 end
+    local excl = {}
+    for _, ip in ipairs(exclude_ips or {}) do
+        excl[trim(ip)] = true
+    end
+    local seen, out = {}, {}
+    for line in tostring(text or ""):gmatch("[^\r\n]+") do
+        local is_tcp = line:find("tcp", 1, true) ~= nil
+        local is_v6 = line:find("ipv6", 1, true) ~= nil
+        if is_tcp and not is_v6 and line:find("dport=443", 1, true) then
+            local stuck = (line:find("SYN_SENT", 1, true) ~= nil)
+                or (line:find("[UNREPLIED]", 1, true) ~= nil)
+            if stuck then
+                local dst = line:match("dst=(%d+%.%d+%.%d+%.%d+)")
+                if dst and M.is_google_ip(dst) and not excl[dst] and not seen[dst] then
+                    seen[dst] = true
+                    out[#out + 1] = dst
+                    if #out >= max_ips then break end
+                end
+            end
+        end
+    end
+    return out
+end
+
 -- A /24 is blocked only when it has >=2 dead IPs and 0 alive IPs.
 -- All other dead IPs are blocked as /32. Freeze is decided by the caller
 -- (this function has no side effects and never invents liveness).
@@ -141,7 +184,81 @@ function M.build(dead, alive, max_elements)
     }
 end
 
+-- Merge existing nft elements (/24 or /32) with newly discovered dead IPs while
+-- dropping any element invalidated by freshly verified alive IPs.
+function M.merge_elements(existing, add_dead, alive, max_elements)
+    max_elements = tonumber(max_elements) or 512
+    local alive_set, alive_by24 = {}, {}
+    for _, ip in ipairs(alive or {}) do
+        if is_ipv4(ip) then
+            alive_set[ip] = true
+            local net = ip:match("^(%d+%.%d+%.%d+)%.")
+            if net then alive_by24[net] = true end
+        end
+    end
+    local kept_subnets, kept_sub_map, dead_singles, seen_d = {}, {}, {}, {}
+    for _, e in ipairs(existing or {}) do
+        local net = tostring(e):match("^(%d+%.%d+%.%d+)%.0/24$")
+        if net then
+            if not alive_by24[net] and not kept_sub_map[net] then
+                kept_sub_map[net] = true
+                kept_subnets[#kept_subnets + 1] = net .. ".0/24"
+            end
+        elseif is_ipv4(e) and not alive_set[e] and not seen_d[e] then
+            seen_d[e] = true
+            dead_singles[#dead_singles + 1] = e
+        end
+    end
+    for _, ip in ipairs(add_dead or {}) do
+        if is_ipv4(ip) and not alive_set[ip] and not seen_d[ip] then
+            local net = ip:match("^(%d+%.%d+%.%d+)%.")
+            if not (net and kept_sub_map[net]) then
+                seen_d[ip] = true
+                dead_singles[#dead_singles + 1] = ip
+            end
+        end
+    end
+    local built, stats = M.build(dead_singles, alive, max_elements)
+    local merged_subnets, merged_singles = {}, {}
+    local sub_seen = {}
+    for _, s in ipairs(kept_subnets) do
+        sub_seen[s] = true
+        merged_subnets[#merged_subnets + 1] = s
+    end
+    for _, e in ipairs(built) do
+        if e:match("/24$") then
+            if not sub_seen[e] then
+                sub_seen[e] = true
+                merged_subnets[#merged_subnets + 1] = e
+            end
+        else
+            local net = e:match("^(%d+%.%d+%.%d+)%.")
+            if not (net and sub_seen[net .. ".0/24"]) then
+                merged_singles[#merged_singles + 1] = e
+            end
+        end
+    end
+    table.sort(merged_subnets)
+    table.sort(merged_singles)
+    local elements, capped = {}, stats.capped or 0
+    for _, e in ipairs(merged_subnets) do
+        if #elements < max_elements then elements[#elements + 1] = e else capped = 1 end
+    end
+    for _, e in ipairs(merged_singles) do
+        if #elements < max_elements then elements[#elements + 1] = e else capped = 1 end
+    end
+    return elements, {
+        alive = stats.alive,
+        dead = #dead_singles + #kept_subnets,
+        subnets = #merged_subnets,
+        singles = #merged_singles,
+        elements = #elements,
+        capped = capped,
+    }
+end
+
 -- CLI: hosts <html-file> | build <dead-file> <alive-file> [max-elements] | google_nodes <pairs-file> [max]
+--      conntrack <file> [exclude-file] [max] | merge <existing-elements> <new-dead> [alive-file] [max]
 local mode = arg and arg[1] or ""
 if mode == "hosts" then
     local f = io.open(arg[2] or "", "r")
@@ -164,6 +281,26 @@ elseif mode == "google_nodes" then
     for _, n in ipairs(nodes) do
         print(n.host .. " " .. n.ip)
     end
+elseif mode == "conntrack" then
+    local f = io.open(arg[2] or "", "r")
+    local text = f and f:read("*a") or ""
+    if f then f:close() end
+    local excl = (arg[3] and arg[3] ~= "" and arg[3] ~= "-") and M.read_list(arg[3]) or {}
+    for _, ip in ipairs(M.parse_conntrack_ggc(text, excl, arg[4] or 32)) do
+        print(ip)
+    end
+elseif mode == "merge" then
+    local existing = M.read_elements(arg[2] or "")
+    local new_dead = M.read_list(arg[3] or "")
+    local alive = (arg[4] and arg[4] ~= "" and arg[4] ~= "-") and M.read_list(arg[4]) or {}
+    local elements, s = M.merge_elements(existing, new_dead, alive, arg[5])
+    print("alive=" .. tostring(s.alive))
+    print("dead=" .. tostring(s.dead))
+    print("subnets=" .. tostring(s.subnets))
+    print("singles=" .. tostring(s.singles))
+    print("elements=" .. tostring(s.elements))
+    print("capped=" .. tostring(s.capped))
+    for _, e in ipairs(elements) do print("element=" .. e) end
 elseif mode == "build" then
     local dead = M.read_list(arg[2] or "")
     local alive = M.read_list(arg[3] or "")
@@ -176,6 +313,6 @@ elseif mode == "build" then
     print("capped=" .. tostring(s.capped))
     for _, e in ipairs(elements) do print("element=" .. e) end
 else
-    io.stderr:write("usage: dead_clusters.lua hosts <file> | build <dead> <alive> [max] | google_nodes <pairs> [max]\n")
+    io.stderr:write("usage: dead_clusters.lua hosts <file> | build <dead> <alive> [max] | google_nodes <pairs> [max] | conntrack <file> [exclude] [max] | merge <existing> <dead> [alive] [max]\n")
     os.exit(1)
 end
