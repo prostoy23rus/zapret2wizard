@@ -880,13 +880,13 @@ return view.extend({
 			'.bcw-header-sub { color: var(--bcw-text-muted); }\n' +
 			'\n' +
 			'/* Header Action Elements */\n' +
-			'.bcw-header-item { height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; font-size: 12px; font-weight: 600; border-radius: 6px; box-sizing: border-box; line-height: 1; white-space: nowrap; transition: all 0.2s; border: 1px solid var(--bcw-btn-border); }\n' +
+			'.bcw-header-item { height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 10px; font-size: 12px; font-weight: 600; border-radius: 7px; box-sizing: border-box; line-height: 1; white-space: nowrap; transition: all 0.15s ease; border: 1px solid var(--bcw-btn-border); }\n' +
 			'.bcw-header-btn { background: var(--bcw-btn-bg); color: var(--bcw-btn-color); cursor: pointer; text-decoration: none; }\n' +
-			'.bcw-header-btn:hover { background: var(--bcw-btn-hover-bg); color: var(--bcw-btn-hover-color); border-color: #3273dc; }\n' +
+			'.bcw-header-btn:hover { background: var(--bcw-btn-hover-bg); color: var(--bcw-btn-hover-color); border-color: var(--bcw-accent); }\n' +
 			'.bcw-header-badge { background: var(--bcw-btn-bg); color: var(--bcw-btn-color); }\n' +
 			'\n' +
-			'/* Theme Selector */\n' +
-			'.bcw-theme-select { appearance: none; -webkit-appearance: none; -moz-appearance: none; padding-right: 24px !important; padding-left: 10px !important; background-image: url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'8\' height=\'5\'%3E%3Cpath d=\'M0 0l4 4 4-4z\' fill=\'%23888888\'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; background-size: 8px 5px; cursor: pointer; font-weight: 600; outline: none; }\n' +
+			'/* Theme Selector & Unified Selects */\n' +
+			'.bcw-theme-select { width: auto !important; min-width: 0 !important; max-width: 140px; appearance: none; -webkit-appearance: none; -moz-appearance: none; padding-right: 24px !important; padding-left: 10px !important; background-image: url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'8\' height=\'5\'%3E%3Cpath d=\'M0 0l4 4 4-4z\' fill=\'%23888888\'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; background-size: 8px 5px; cursor: pointer; font-weight: 600; outline: none; }\n' +
 			'.bcw-theme-select option { background: var(--bcw-bg-card); color: var(--bcw-text-title); }\n' +
 			'\n' +
 			'/* Finder Mode Tiles Grid */\n' +
@@ -896,8 +896,8 @@ return view.extend({
 			'.bcw-tile-btn.active { background: var(--bcw-tile-active-bg); border-color: var(--bcw-accent); color: var(--bcw-accent); font-weight: bold; box-shadow: 0 0 0 1px var(--bcw-accent), 0 4px 14px rgba(86, 157, 245, 0.22); }\n' +
 			'.bcw-tile-icon { font-size: 20px; line-height: 1; margin-bottom: 5px; }\n' +
 			'.bcw-tile-name { font-size: 12px; line-height: 1.25; font-weight: 600; }\n' +
-			'.bcw-select { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; height: 38px; padding: 0 12px; font-size: 13px; font-weight: 600; border-radius: 6px; background: var(--bcw-select-bg); color: var(--bcw-select-color); border: 1px solid var(--bcw-select-border); outline: none; cursor: pointer; transition: all 0.2s; }\n' +
-			'.bcw-select:hover, .bcw-select:focus { border-color: #3273dc; box-shadow: 0 0 8px rgba(50, 115, 220, 0.3); }\n' +
+			'.bcw-select { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; height: 36px; padding: 0 28px 0 12px; font-size: 12.5px; font-weight: 600; border-radius: 8px; background-color: var(--bcw-select-bg); color: var(--bcw-select-color); border: 1px solid var(--bcw-select-border); outline: none; cursor: pointer; transition: all 0.15s ease; appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'9\' height=\'6\'%3E%3Cpath d=\'M0 0l4.5 5L9 0z\' fill=\'%238b949e\'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 9px 6px; }\n' +
+			'.bcw-select:hover, .bcw-select:focus { border-color: var(--bcw-accent); box-shadow: 0 0 0 2px var(--bcw-accent-soft); }\n' +
 			'.bcw-target-summary { margin-top: 14px; padding: 12px 14px; border-radius: 6px; background: var(--bcw-bg-card-sub); border: 1px solid var(--bcw-border-sub); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; width: 100%; }\n' +
 			'\n' +
 			'/* Mode Hints Box */\n' +
@@ -1045,10 +1045,15 @@ return view.extend({
 			'.bcw-main-tab.active{background:var(--bcw-accent);border-color:var(--bcw-accent);color:var(--bcw-on-accent);box-shadow:0 2px 10px rgba(86,157,245,.28);}',
 			'.bcw-wrapper[data-theme="light"] .bcw-main-tab.active{color:#fff;}',
 			'@media(max-width:720px){.bcw-main-tab{flex:1 1 calc(50% - 6px);justify-content:center;padding:0 8px;font-size:12px;}}',
-			'.bcw-autopilot-pill{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--bcw-border-sub);background:var(--bcw-bg-card-sub);color:var(--bcw-text-main);cursor:pointer;transition:all .15s ease;}',
+			'.bcw-autopilot-pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--bcw-border-sub);background:var(--bcw-bg-card-sub);color:var(--bcw-text-main);cursor:pointer;white-space:nowrap;transition:all .15s ease;text-box:trim-both cap alphabetic;}',
 			'.bcw-autopilot-pill.ok{background:var(--bcw-good-soft);color:var(--bcw-good);border-color:color-mix(in srgb,var(--bcw-good) 35%,transparent);}',
 			'.bcw-autopilot-pill.warn{background:var(--bcw-warn-soft);color:var(--bcw-warn);border-color:color-mix(in srgb,var(--bcw-warn) 40%,transparent);}',
 			'.bcw-autopilot-pill.err{background:var(--bcw-danger-soft);color:var(--bcw-danger);border-color:color-mix(in srgb,var(--bcw-danger) 40%,transparent);}',
+			'.bcw-mini-action-btn{height:24px;min-height:24px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:600;font-family:inherit;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;white-space:nowrap;border:1px solid var(--bcw-accent);background:var(--bcw-accent);color:var(--bcw-on-accent);transition:all .15s ease;}',
+			'.bcw-mini-action-btn:hover{filter:brightness(1.08);}',
+			'.bcw-wrapper[data-theme="light"] .bcw-mini-action-btn{background:#0969da;border-color:#0969da;color:#ffffff;}',
+			'.bcw-svc-edit-btn{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid var(--bcw-border-sub);border-radius:6px;font-size:12px;color:var(--bcw-text-muted);background:transparent;transition:all .15s ease;}',
+			'.bcw-svc-edit-btn:hover{border-color:var(--bcw-accent);color:var(--bcw-text-title);background:var(--bcw-bg-card-sub);}',
 			'.bcw-notif-wrap{position:relative;display:inline-flex;}',
 			'.bcw-notif-btn{position:relative;min-width:34px;padding:0 10px;}',
 			'.bcw-notif-badge{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#e5605c;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.35);}',
@@ -1058,8 +1063,8 @@ return view.extend({
 			'.bcw-notif-item{display:flex;gap:10px;padding:9px 10px;border-radius:8px;border-bottom:1px solid var(--bcw-border-divider);font-size:12px;line-height:1.4;}',
 			'.bcw-notif-item:last-child{border-bottom:0;}',
 			'.bcw-notif-item.unread{background:var(--bcw-accent-soft);}',
-			'.bcw-group-hdr{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--bcw-text-muted);background:var(--bcw-bg-card-sub);border-bottom:1px solid var(--bcw-border-divider);}',
-			'.bcw-live-chip{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;white-space:nowrap;border:1px solid var(--bcw-border-divider);color:var(--bcw-text-muted);}',
+			'.bcw-group-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:6px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--bcw-text-muted);background:var(--bcw-bg-card-sub);border-bottom:1px solid var(--bcw-border-divider);}',
+			'.bcw-live-chip{font-size:11px;padding:3px 9px;border-radius:999px;font-weight:600;white-space:nowrap;border:1px solid var(--bcw-border-divider);color:var(--bcw-text-muted);line-height:1.15;text-box:trim-both cap alphabetic;}',
 			'.bcw-live-chip.ok{background:rgba(53,192,122,.12);color:#35c07a;border-color:rgba(53,192,122,.35);}',
 			'.bcw-live-chip.warn{background:rgba(240,177,63,.12);color:#f0b13f;border-color:rgba(240,177,63,.35);}',
 			'.bcw-live-chip.err{background:rgba(229,96,92,.12);color:#e5605c;border-color:rgba(229,96,92,.35);}',
@@ -1092,7 +1097,7 @@ return view.extend({
 			'.bcw-diag-btn-primary:hover:not(:disabled){filter:brightness(1.08);background:var(--bcw-accent);border-color:var(--bcw-accent);color:var(--bcw-on-accent);box-shadow:0 4px 12px rgba(86,157,245,.35);}',
 			'.bcw-diag-btn-danger{color:var(--bcw-danger);border-color:color-mix(in srgb,var(--bcw-danger) 40%,transparent);background:var(--bcw-danger-soft);}',
 			'.bcw-diag-btn-danger:hover:not(:disabled){background:var(--bcw-danger);border-color:var(--bcw-danger);color:var(--bcw-on-danger);}',
-			'.bcw-diag-btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;width:100%;}',
+			'.bcw-diag-btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;width:100%;}',
 			'.bcw-diag-btn-grid .bcw-diag-btn{width:100%;}',
 			'.bcw-wrapper[data-theme="light"] .bcw-diag-btn:not(.bcw-diag-btn-primary):not(.bcw-diag-btn-danger){background:#f6f8fa;color:#1f2328;border-color:#d0d7de;}',
 			'.bcw-wrapper[data-theme="light"] .bcw-diag-btn:not(.bcw-diag-btn-primary):not(.bcw-diag-btn-danger):hover:not(:disabled){background:#eaeef2;color:#0969da;border-color:#0969da;}',
@@ -1123,10 +1128,11 @@ return view.extend({
 		var isServiceRunning = (zapretInfo.zapret2_running === 'running');
 		var zapretBadgeEl = E('span', {
 			class: 'bcw-header-item bcw-status-pill ' + (isServiceRunning ? 'online' : 'offline'),
+			style: 'height:30px;padding:0 10px;',
 			title: isServiceRunning ? 'Служба Zapret2Wizard активна и фильтрует трафик' : 'Служба Zapret2Wizard остановлена'
 		}, [
 			E('span', { class: 'bcw-status-dot' }),
-			E('span', {}, isServiceRunning ? 'Zapret2Wizard активен' : 'Zapret2Wizard остановлен')
+			E('span', {}, isServiceRunning ? 'Служба активна' : 'Остановлена')
 		]);
 
 		// Footstrap & LuCI Theme Auto-Detection Engine
@@ -1468,7 +1474,7 @@ return view.extend({
 
 		var headerRightActions = E('div', {
 			class: 'bcw-header-actions',
-			style: 'display: flex; align-items: center; justify-content: flex-end; margin-left: auto; gap: 8px; flex-wrap: wrap;'
+			style: 'display: flex; align-items: center; justify-content: flex-end; margin-left: auto; gap: 6px; flex-wrap: wrap;'
 		}, [
 			notifWrapEl,
 			themeSelectEl,
@@ -1477,15 +1483,15 @@ return view.extend({
 			btnRollback
 		]);
 
-		var headerCard = E('div', { class: 'bcw-card', style: 'padding: 14px 18px; overflow: visible;' }, [
-			E('div', { style: 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;' }, [
-				E('div', { style: 'display:flex; flex-wrap:wrap; align-items:center; gap:10px;' }, [
-					E('div', {}, [
-						E('h2', { class: 'bcw-header-title', style: 'margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px;' }, [
+		var headerCard = E('div', { class: 'bcw-card', style: 'padding: 12px 16px; overflow: visible;' }, [
+			E('div', { style: 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 12px;' }, [
+				E('div', { style: 'display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; min-width:0;' }, [
+					E('div', { style: 'min-width:0;' }, [
+						E('h2', { class: 'bcw-header-title', style: 'margin: 0; font-size: 17px; display: flex; align-items: center; gap: 7px; line-height: 1.2;' }, [
 							'⚡ Zapret2Wizard',
-							curVer ? E('span', { class: 'bcw-chip', style: 'font-size:11px;' }, 'v' + curVer.replace(/^v/, '')) : null
+							curVer ? E('span', { class: 'bcw-chip', style: 'font-size:10.5px;padding:2px 7px;' }, 'v' + curVer.replace(/^v/, '')) : null
 						].filter(Boolean)),
-						E('div', { class: 'bcw-header-sub', style: 'font-size: 12px; opacity: 0.8; margin-top: 2px;' }, [
+						E('div', { class: 'bcw-header-sub', style: 'font-size: 11.5px; opacity: 0.78; margin-top: 2px;' }, [
 							'Автономный обход DPI с самовосстановлением'
 						])
 					]),
@@ -1505,7 +1511,7 @@ return view.extend({
 			zapretBadgeEl.className = 'bcw-header-item bcw-status-pill ' + (running ? 'online' : 'offline');
 			zapretBadgeEl.textContent = '';
 			zapretBadgeEl.appendChild(E('span', { class: 'bcw-status-dot' }));
-			zapretBadgeEl.appendChild(E('span', {}, running ? 'Zapret2Wizard активен' : 'Zapret2Wizard остановлен'));
+			zapretBadgeEl.appendChild(E('span', {}, running ? 'Служба активна' : 'Остановлена'));
 			zapretBadgeEl.title = running ? 'Служба активна и фильтрует трафик' : 'Служба остановлена — нажмите, чтобы запустить';
 		}
 		function refreshServiceBadge(reloadOnStart) {
@@ -1554,8 +1560,8 @@ return view.extend({
 			'.bcw-dash-row > *{min-width:0;}',
 			'.bcw-dash-row .bcw-actions-grid{display:flex;flex-direction:column;gap:8px;}',
 			'.bcw-dash-row .bcw-action-btn{width:100%;justify-content:center;}',
-			'.bcw-header-actions .bcw-header-btn,.bcw-header-actions .bcw-status-pill{font-size:12.5px;padding:6px 10px;min-height:0;}',
-			'.bcw-header-actions .bcw-theme-select{font-size:12.5px;padding:6px 8px;}',
+			'.bcw-header-actions .bcw-header-btn,.bcw-header-actions .bcw-status-pill{font-size:12px;padding:0 10px;height:32px;min-height:32px;}',
+			'.bcw-header-actions .bcw-theme-select{font-size:12px;padding:0 24px 0 9px;height:32px;min-height:32px;}',
 			'@media(max-width:1000px){.bcw-dash-row{grid-template-columns:1fr;}}',
 			'.bcw-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 16px;}',
 			'@media(max-width:900px){.bcw-stats{grid-template-columns:repeat(2,minmax(0,1fr));}}',
@@ -1598,9 +1604,10 @@ return view.extend({
 			'#bcw-target-section > .bcw-card{margin:0!important;}',
 			'.bcw-dash-row{display:block!important;}',
 			'.bcw-quick-actions{margin:0 0 12px!important;}',
-			'.bcw-quick-actions .bcw-actions-grid{display:flex!important;flex-wrap:wrap!important;gap:8px!important;}',
-			'.bcw-quick-actions .bcw-action-btn{width:auto!important;min-width:150px!important;min-height:36px!important;font-size:12.5px!important;padding:0 14px!important;}',
-			'.bcw-quick-actions .bcw-action-btn-primary{flex:1 1 220px!important;}',
+			'.bcw-quick-actions .bcw-actions-grid{display:grid!important;grid-template-columns:minmax(165px,1.25fr) repeat(3,minmax(0,1fr))!important;gap:8px!important;}',
+			'@media(max-width:1120px){.bcw-quick-actions .bcw-actions-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;}}',
+			'@media(max-width:600px){.bcw-quick-actions .bcw-actions-grid{grid-template-columns:1fr!important;}}',
+			'.bcw-quick-actions .bcw-action-btn{width:100%!important;min-width:0!important;height:38px!important;min-height:38px!important;font-size:12.5px!important;padding:0 12px!important;}',
 			'.bcw-services-hub-card{padding:0!important;}',
 			'#bcw-active-strat-card .bcw-card-header{padding:10px 12px 4px!important;margin:0!important;}',
 			'#bcw-active-strat-card .bcw-card-header .bcw-header-sub{display:none!important;}',
@@ -2026,15 +2033,33 @@ return view.extend({
 			setTimeout(function() { ta.focus(); ta.select(); }, 150);
 		}
 
+		function shortStrategyTag(scriptStr) {
+			var s = String(scriptStr || '').toLowerCase();
+			if (!s.trim()) return '';
+			if (s.indexOf('circular') !== -1) return 'Circular';
+			if (s.indexOf('wssize_fixer') !== -1) return 'wssize_fixer';
+			if (s.indexOf('data_phase_shield') !== -1) return 'data_shield';
+			if (s.indexOf('poly_rotor') !== -1) return 'poly_rotor';
+			if (s.indexOf('temporal_choke') !== -1) return 'temporal_choke';
+			if (s.indexOf('tls_rec_poison') !== -1) return 'rec_poison';
+			if (s.indexOf('sni_shadow_overlap') !== -1) return 'sni_shadow';
+			if (s.indexOf('hostfakesplit') !== -1) return 'hostfake';
+			if (s.indexOf('wssize') !== -1) return 'wssize';
+			if (s.indexOf('fakeddisorder') !== -1) return 'fakeddisorder';
+			if (s.indexOf('multidisorder') !== -1) return 'multidisorder';
+			if (s.indexOf('multisplit') !== -1) return 'multisplit';
+			if (s.indexOf('fake:') !== -1) return 'fake';
+			return 'настроена';
+		}
+
 		function rowMetaOf(ch) {
 			var key = rowHostlistKey(ch.id);
 			var parts = [];
 			if (key && hlCounts[key] !== undefined) parts.push(hlCounts[key] + ' доменов');
 			var svc = (zapretInfo && zapretInfo.services) ? zapretInfo.services[rowKeyOf(ch.id)] : null;
 			if (svc && svc.script && String(svc.script).trim()) {
-				var sc = String(svc.script).replace(/\s+/g, ' ').trim();
-				if (sc.length > 46) sc = sc.slice(0, 46) + '…';
-				parts.push(sc);
+				var tag = shortStrategyTag(svc.script);
+				if (tag) parts.push(tag);
 			}
 			if (ch.id === 'domains') parts.push('свой домен или список');
 			if (ch.id === 'test_strategy') parts.push('ручная проверка строки десинка');
@@ -2244,7 +2269,7 @@ return view.extend({
 				var svcForEdit = (zapretInfo && zapretInfo.services) ? zapretInfo.services[rowKeyOf(ch.id)] : null;
 				if (ch.id !== 'test_strategy') {
 					right.appendChild(E('span', {
-						style: 'width:24px; text-align:center; cursor:pointer;padding:2px 0;border:1px solid var(--bcw-border-sub);border-radius:6px;font-size:12px;color:var(--bcw-text-muted);',
+						class: 'bcw-svc-edit-btn',
 						title: 'Изменить стратегию nfqws2',
 						click: function(e) {
 							e.stopPropagation();
@@ -2273,8 +2298,7 @@ return view.extend({
 				E('span', {}, 'Мои пресеты доменов'),
 				E('button', {
 					type: 'button',
-					class: 'bcw-btn-sm cbi-button cbi-button-action',
-					style: 'height:22px;padding:0 8px;font-size:11px;',
+					class: 'bcw-mini-action-btn',
 					click: function(e) { e.stopPropagation(); showCreatePresetModal(); }
 				}, '＋ Создать пресет')
 			]));
@@ -2642,7 +2666,8 @@ return view.extend({
 
 		var btnRepairNow = E('button', {
 			type: 'button',
-			class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+			class: 'bcw-diag-btn',
+			style: 'height:30px;min-height:30px;padding:0 11px;font-size:12px;',
 			title: 'Проверить сервис и автоматически восстановить при сбое',
 			click: function() {
 				var self = this;
@@ -2678,7 +2703,8 @@ return view.extend({
 
 		var btnWsEditStrat = E('button', {
 			type: 'button',
-			class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+			class: 'bcw-diag-btn',
+			style: 'height:30px;min-height:30px;padding:0 11px;font-size:12px;',
 			click: function() {
 				var key = rowKeyOf(currentTarget);
 				var svc = (zapretInfo && zapretInfo.services) ? zapretInfo.services[key] : null;
@@ -2689,14 +2715,14 @@ return view.extend({
 
 		var btnWsDeletePreset = E('button', {
 			type: 'button',
-			class: 'bcw-btn-sm cbi-button cbi-button-negative',
-			style: 'display:none;',
+			class: 'bcw-diag-btn bcw-diag-btn-danger',
+			style: 'height:30px;min-height:30px;padding:0 11px;font-size:12px;display:none;',
 			click: function() { confirmDeleteCustomPreset(currentTarget); }
 		}, '🗑 Удалить пресет');
 
 		var workspaceCard = E('div', { id: 'bcw-workspace-card', class: 'bcw-ws-box' }, [
-			E('div', { style: 'display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;' }, [
-				E('div', {}, [
+			E('div', { style: 'display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px 14px;' }, [
+				E('div', { style: 'flex:1 1 280px;min-width:0;' }, [
 					E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
 						summaryTitleEl,
 						summaryStatusBadgeEl,
@@ -2704,7 +2730,7 @@ return view.extend({
 					]),
 					summaryDescEl
 				]),
-				E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' }, [
+				E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;' }, [
 					btnRepairNow,
 					btnWsEditStrat,
 					btnWsDeletePreset
@@ -3090,7 +3116,7 @@ return view.extend({
 			E('div', { style: 'display: flex; align-items: center; gap: 10px; flex-wrap: wrap;' }, [
 				E('span', { class: 'bcw-spoiler-arrow', style: 'display: inline-block; transition: all 0.2s; font-size: 13px; color: #61afef;' }, '▶'),
 				E('h3', { class: 'bcw-card-title', style: 'margin: 0;' }, 'Найденные рабочие стратегии'),
-				E('span', { class: 'badge cbi-color-blue bcw-strats-count-badge', style: 'font-size: 11px; padding: 2px 8px; border-radius: 10px; font-weight: bold;' }, '0 шт.')
+				E('span', { class: 'badge cbi-color-blue bcw-strats-count-badge', style: 'display:none;' }, '0 шт.')
 			]),
 			E('div', { style: 'display: flex; align-items: center; gap: 8px;' }, [
 				btnToggleStrategies
@@ -3193,7 +3219,7 @@ return view.extend({
 			var n = selectedCircStrats.length;
 			var total = uniqueStrategiesCount || 0;
 			var hasWinners = !!(lastBatchStatus && lastBatchStatus.target === currentTarget && Array.isArray(lastBatchStatus.entries) &&
-				lastBatchStatus.entries.filter(function(e) { return e && (e.status === 'ok' || e.status === 'unstable') && e.args; }).length >= 2);
+				lastBatchStatus.entries.filter(isFullBatchPass).length >= 2);
 			var show = (total >= 2 || n > 0 || hasWinners) && batchTargetSupported();
 			btnBuildCircSelected.style.display = show ? '' : 'none';
 			if (n >= 2) {
@@ -3410,8 +3436,9 @@ return view.extend({
 		}
 
 		var btnBatchStop = E('button', {
-			class: 'bcw-btn-sm cbi-button cbi-button-negative',
-			style: 'height: 30px; padding: 0 12px; font-size: 12px; white-space: nowrap; display: none;',
+			type: 'button',
+			class: 'bcw-diag-btn bcw-diag-btn-danger',
+			style: 'height: 32px; min-height: 32px; padding: 0 12px; font-size: 12px; display: none;',
 			click: function() {
 				btnBatchStop.disabled = true;
 				batchInfoEl.textContent = '⏹ Останавливаю после текущего кандидата (текущая проверка не прерывается)…';
@@ -3421,15 +3448,17 @@ return view.extend({
 			}
 		}, '⏹ Остановить');
 		var btnBatchApply = E('button', {
-			class: 'bcw-btn-sm cbi-button cbi-button-action',
-			style: 'height: 30px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap;',
+			type: 'button',
+			class: 'bcw-diag-btn bcw-diag-btn-primary',
+			style: 'height: 32px; min-height: 32px; padding: 0 13px; font-size: 12px;',
 			title: 'Применить и проверить найденные стратегии с чередованием приёмов DPI',
 			click: function() { confirmBatchApply(); }
 		}, '🔁 Перебрать все найденные');
 		var btnBuildCircSelected = E('button', {
 			id: 'bcw-btn-build-circular',
-			class: 'bcw-btn-sm cbi-button cbi-button-neutral',
-			style: 'height: 30px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap; display: none; border-color: rgba(97,175,239,0.5); color: #61afef;',
+			type: 'button',
+			class: 'bcw-diag-btn',
+			style: 'height: 32px; min-height: 32px; padding: 0 12px; font-size: 12px; display: none; border-color: rgba(97,175,239,0.5); color: #61afef;',
 			title: 'Собрать Circular-связку из выбранных или лучших найденных стратегий',
 			click: function() {
 				if (selectedCircStrats.length >= 2) {
@@ -3448,8 +3477,9 @@ return view.extend({
 			}
 		}, '🔄 Собрать Circular');
 		var btnClearCircSelected = E('button', {
-			class: 'bcw-btn-sm cbi-button cbi-button-neutral',
-			style: 'height: 30px; padding: 0 8px; font-size: 12px; display: none;',
+			type: 'button',
+			class: 'bcw-diag-btn',
+			style: 'height: 32px; min-height: 32px; padding: 0 9px; font-size: 12px; display: none;',
 			title: 'Снять выделение со всех стратегий',
 			click: function() {
 				Object.keys(selectedCircCheckboxes).forEach(function(k) {
@@ -3460,7 +3490,7 @@ return view.extend({
 			}
 		}, '✕');
 		var batchBar = E('div', {
-			style: 'display: none; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: rgba(97,175,239,0.07); border: 1px solid rgba(97,175,239,0.25); border-radius: 8px;'
+			style: 'display: none; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding: 12px 14px; background: var(--bcw-bg-card-sub); border: 1px solid var(--bcw-border-sub); border-radius: 10px;'
 		}, [btnBatchApply, btnBuildCircSelected, btnClearCircSelected, btnBatchStop, batchInfoEl, batchWinnersEl, batchLogEl]);
 
 		var applyAllPoller = null;
@@ -3548,6 +3578,17 @@ return view.extend({
 			return m ? (parseInt(m[1], 10) || 0) : 0;
 		}
 
+		function isFullBatchPass(e) {
+			if (!e || e.status !== 'ok' || !e.args) return false;
+			var m = String(e.stab || '').match(/^(\d+)\s*\/\s*(\d+)$/);
+			if (m) {
+				var okN = parseInt(m[1], 10) || 0;
+				var totN = parseInt(m[2], 10) || 0;
+				return totN > 0 && okN >= totN;
+			}
+			return true;
+		}
+
 		function renderBatchWinners(st) {
 			if (!st || !batchWinnersEl) return;
 			if (st.target && st.target !== currentTarget) {
@@ -3555,17 +3596,15 @@ return view.extend({
 				return;
 			}
 			var entries = Array.isArray(st.entries) ? st.entries : [];
-			var passed = entries.filter(function(e) {
-				return e && (e.status === 'ok' || e.status === 'unstable') && e.args;
-			});
+			var passed = entries.filter(isFullBatchPass);
+			var unstableHidden = entries.filter(function(e) {
+				return e && e.args && !isFullBatchPass(e) && (e.status === 'unstable' || parseStabOk(e.stab) > 0);
+			}).length;
 			if (!passed.length) {
 				batchWinnersEl.style.display = 'none';
 				return;
 			}
 			passed.sort(function(a, b) {
-				var aFull = a.status === 'ok' ? 1 : 0;
-				var bFull = b.status === 'ok' ? 1 : 0;
-				if (aFull !== bFull) return bFull - aFull;
 				var aOk = parseStabOk(a.stab);
 				var bOk = parseStabOk(b.stab);
 				if (aOk !== bOk) return bOk - aOk;
@@ -3579,89 +3618,90 @@ return view.extend({
 			var lockBtns = !!(st.running || batchApplyRunning);
 
 			var btnBuildFromWinners = passed.length >= 2 ? E('button', {
-				class: 'bcw-btn-sm cbi-button cbi-button-action',
-				style: 'height: 28px; padding: 0 11px; font-size: 12px; font-weight: 600; white-space: nowrap;',
+				type: 'button',
+				class: 'bcw-diag-btn bcw-diag-btn-primary',
+				style: 'height: 30px; min-height: 30px; padding: 0 12px; font-size: 12px;',
 				disabled: lockBtns ? 'disabled' : null,
-				title: lockBtns ? 'Дождитесь окончания перебора' : 'Собрать Circular-связку из подтверждённых победителей разных семейств',
+				title: lockBtns ? 'Дождитесь окончания перебора' : 'Собрать Circular-связку из подтверждённых 3/3 победителей разных семейств',
 				click: function() {
 					var picked = pickDiverseStrats(passed, 3);
 					openCircularBuilderModal(picked, true, targetForApply,
-						'Сборка Circular-связки из лучших подтверждённых кандидатов перебора (топ-' + picked.length + ' разных семейств). Все эти стратегии уже прошли живую проверку.');
+						'Сборка Circular-связки из лучших подтверждённых 3/3 кандидатов перебора (топ-' + picked.length + ' разных семейств). Все эти стратегии прошли полную живую проверку.');
 				}
-			}, '🔄 Собрать Circular из победителей') : '';
+			}, '🔄 Собрать Circular из победителей') : null;
 
 			while (batchWinnersEl.firstChild) batchWinnersEl.removeChild(batchWinnersEl.firstChild);
 			batchWinnersEl.appendChild(E('div', {
-				style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;'
+				style: 'display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;'
 			}, [
 				E('div', { style: 'display: flex; flex-direction: column; gap: 2px;' }, [
 					E('div', { style: 'font-size: 13px; font-weight: 700; color: #3fb950;' },
-						'🏆 Подтверждённые кандидаты перебора (' + passed.length + ' из ' + entries.length + ')'),
-					E('div', { style: 'font-size: 11px; color: var(--bcw-text-muted, #8b949e);' },
-						'отсортированы по стабильности и скорости · отметьте галочками 2–6 для ручной Circular-связки')
+						'🏆 Подтверждённые кандидаты перебора (' + passed.length + ' из ' + entries.length + ' · только 3/3)'),
+					E('div', { style: 'font-size: 11.5px; color: var(--bcw-text-muted, #8b949e);' },
+						(unstableHidden > 0 ? ('скрыто нестабильных (<3/3): ' + unstableHidden + ' · ') : '') +
+						'отсортированы по скорости · отметьте галочками 2–6 для ручной Circular-связки')
 				]),
 				btnBuildFromWinners
-			]));
+			].filter(Boolean)));
 
 			var listWrap = E('div', { style: 'display: flex; flex-direction: column; gap: 8px;' });
 
 			passed.forEach(function(e, rank) {
-				var isFull = e.status === 'ok';
 				var statusBadge = E('span', {
-					class: 'badge',
-					style: isFull
-						? 'background: rgba(63,185,80,0.18); color: #3fb950; border: 1px solid rgba(63,185,80,0.4); font-weight: 700;'
-						: 'background: rgba(229,192,123,0.18); color: #e5c07b; border: 1px solid rgba(229,192,123,0.4); font-weight: 700;'
-				}, (isFull ? '✓ ' : '◐ ') + (e.stab || (isFull ? '3/3' : '?')));
+					class: 'bcw-live-chip ok',
+					style: 'font-weight: 700;'
+				}, '✓ ' + (e.stab || '3/3'));
 
 				var famBadge = E('span', {
-					class: 'badge',
-					style: 'background: rgba(97,175,239,0.14); color: #61afef;'
+					class: 'bcw-chip',
+					style: 'background: rgba(97,175,239,0.12); color: #61afef; border-color: rgba(97,175,239,0.3); font-size: 11px; padding: 2px 8px;'
 				}, e.fam || 'other');
 
 				var speedText = (e.ms && e.ms > 0) ? (e.ms + ' мс') : '';
-				var sizeText = (e.bytes && e.bytes > 0) ? (Math.round(e.bytes / 102.4) / 10 + ' КБ') : '';
+				var sizeText = (e.bytes && e.bytes >= 512) ? (Math.round(e.bytes / 102.4) / 10 + ' КБ') : '';
 				var metricStr = [speedText, sizeText].filter(Boolean).join(' · ');
 
 				var wChk = E('input', {
 					type: 'checkbox',
-					style: 'width: 15px; height: 15px; cursor: pointer; accent-color: #61afef; margin: 0;',
+					style: 'width: 15px; height: 15px; cursor: pointer; accent-color: #569df5; margin: 0;',
 					title: 'Отметить для сборки Circular-связки',
 					change: function() { toggleCircSelection(e.args, this.checked); }
 				});
 				registerCircCheckbox(e.args, wChk);
 
 				var btnCopy = E('button', {
-					class: 'bcw-btn-sm cbi-button cbi-button-neutral',
-					style: 'height: 28px; padding: 0 9px; font-size: 12px;',
+					type: 'button',
+					class: 'bcw-diag-btn',
+					style: 'height: 28px; min-height: 28px; padding: 0 9px; font-size: 12px;',
 					title: 'Скопировать аргументы стратегии',
 					click: function() { copyWinnerText(e.args, this); }
 				}, '📋');
 
 				var btnApply = E('button', {
-					class: 'bcw-btn-sm cbi-button cbi-button-action',
-					style: 'height: 28px; padding: 0 11px; font-size: 12px; font-weight: 600; white-space: nowrap;',
+					type: 'button',
+					class: 'bcw-diag-btn bcw-diag-btn-primary',
+					style: 'height: 28px; min-height: 28px; padding: 0 11px; font-size: 12px;',
 					disabled: lockBtns ? 'disabled' : null,
 					title: lockBtns ? 'Дождитесь окончания перебора' : 'Применить и проверить эту стратегию',
 					click: function() { applyStrategyFromCard(e.args, this, targetForApply); }
 				}, '⚡ Применить');
 
 				listWrap.appendChild(E('div', {
-					style: 'padding: 8px 10px; border-radius: 6px; background: var(--bcw-bg-card-sub, rgba(13,17,23,0.55)); border: 1px solid ' + (rank === 0 ? 'rgba(63,185,80,0.45)' : 'var(--bcw-border-sub, rgba(255,255,255,0.1))') + ';'
+					style: 'padding: 10px 12px; border-radius: 8px; background: var(--bcw-bg-card, #161b22); border: 1px solid ' + (rank === 0 ? 'rgba(63,185,80,0.45)' : 'var(--bcw-border-sub, rgba(255,255,255,0.1))') + ';'
 				}, [
-					E('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;' }, [
-						E('div', { style: 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;' }, [
+					E('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 7px;' }, [
+						E('div', { style: 'display: flex; align-items: center; gap: 7px; flex-wrap: wrap;' }, [
 							wChk,
-							E('strong', { style: 'font-size: 12.5px;' }, '#' + (rank + 1) + ' (шаг #' + (e.idx || '?') + ')'),
-							rank === 0 ? E('span', { class: 'badge', style: 'background: rgba(63,185,80,0.2); color: #3fb950; font-weight: 700;' }, '★ лидер') : '',
+							E('strong', { style: 'font-size: 12.5px; color: var(--bcw-text-title);' }, '#' + (rank + 1) + ' (шаг #' + (e.idx || '?') + ')'),
+							rank === 0 ? E('span', { class: 'bcw-live-chip ok', style: 'font-weight: 700;' }, '★ лидер') : null,
 							statusBadge,
 							famBadge,
-							metricStr ? E('span', { style: 'font-size: 11.5px; color: var(--bcw-text-muted, #abb2bf);' }, metricStr) : ''
-						]),
+							metricStr ? E('span', { style: 'font-size: 11.5px; color: var(--bcw-text-muted, #abb2bf);' }, metricStr) : null
+						].filter(Boolean)),
 						E('div', { style: 'display: flex; align-items: center; gap: 6px;' }, [btnCopy, btnApply])
 					]),
 					E('div', {
-						style: 'padding: 5px 8px; border-radius: 5px; background: #0c1016; color: #cfe0ff; font: 11px/1.4 ui-monospace, monospace; word-break: break-all; user-select: text;'
+						style: 'padding: 7px 10px; border-radius: 6px; background: var(--bcw-code-bg, #0c1016); border: 1px solid var(--bcw-code-border, rgba(255,255,255,0.06)); color: var(--bcw-code-color, #cfe0ff); font: 11.5px/1.45 var(--bcw-font-mono, ui-monospace, monospace); word-break: break-all; user-select: text;'
 					}, e.args)
 				]));
 			});
@@ -4440,9 +4480,11 @@ return view.extend({
 			E('div', { class: 'bcw-card-header' }, [
 				E('h3', { class: 'bcw-card-title' }, '📜 Лента событий и автопилота'),
 				E('div', { style: 'display:flex; gap:8px; align-items:center;' }, [
-					E('span', { class: 'bcw-chip' }, 'последние 60 событий'),
+					E('span', { class: 'bcw-live-chip' }, 'последние 60 событий'),
 					E('button', {
-						class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+						type: 'button',
+						class: 'bcw-diag-btn',
+						style: 'height:30px;min-height:30px;padding:0 11px;font-size:12px;',
 						click: function() {
 							var btn = this;
 							btn.disabled = true;
@@ -4569,7 +4611,7 @@ return view.extend({
 // -------- Вкладка «Эволюция»: запуск, история поколений, топ геномов --------
 		// Кэш доменов и баны (L1/L2): активные привязки доменов и быстрый сброс банов.
 		function buildMemoryPanel() {
-			var root = E('div', { class: 'bcw-card', style: 'padding: 14px 18px; margin-top: 14px;' });
+			var root = E('div', { class: 'bcw-card', style: 'padding: 0; margin-top: 14px; overflow: hidden;' });
 			var memBadge = E('span', { class: 'bcw-live-chip' }, 'загрузка…');
 			var stats = E('div', { style: 'font-size: 12px; color: var(--bcw-text-muted);' }, 'Загрузка...');
 			var list = E('div', { style: 'display: flex; flex-direction: column; gap: 6px;' });
@@ -4699,7 +4741,7 @@ return view.extend({
 				}).then(function() { clearBtn.disabled = false; });
 			});
 			memoryPanelRefresh = load;
-			var memSpoiler = E('details', { id: 'bcw-mem-spoiler', class: 'bcw-evo-spoiler', style: 'margin-top:0;' }, [
+			var memSpoiler = E('details', { id: 'bcw-mem-spoiler', class: 'bcw-evo-spoiler', style: 'margin:0;border:0;border-radius:0;background:transparent;' }, [
 				E('summary', {}, [
 					E('span', { class: 'bcw-evo-spoiler-title' }, [
 						E('span', {}, '⚙ Кэш доменов и баны (L1/L2)'),
@@ -6063,8 +6105,7 @@ return view.extend({
 				var stLine = E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);' }, '⏳ Загружаю домены…');
 				var btnSave = E('button', {
 					type: 'button',
-					class: 'bcw-btn-launch',
-					style: 'height:34px;font-size:12.5px;',
+					class: 'bcw-diag-btn bcw-diag-btn-primary',
 					click: function() {
 						if (curRev === null) { stLine.textContent = '⚠ Подождите загрузки списка'; return; }
 						var doms = parseDomainTokens(ta.value || '').domains;
@@ -6093,8 +6134,7 @@ return view.extend({
 
 				var btnScanThis = (hl.key !== 'exclude' && hl.key !== 'ytapi') ? E('button', {
 					type: 'button',
-					class: 'bcw-btn-secondary',
-					style: 'height:34px;font-size:12.5px;',
+					class: 'bcw-diag-btn',
 					click: function() {
 						var target = (hl.key === 'user') ? 'builtin' : (hl.key.indexOf('custom_') === 0 ? hl.key : ('preset_' + hl.key));
 						selectTarget(target);
@@ -6104,8 +6144,7 @@ return view.extend({
 
 				var btnDelete = (hl.key.indexOf('custom_') === 0) ? E('button', {
 					type: 'button',
-					class: 'bcw-btn-sm cbi-button cbi-button-negative',
-					style: 'height:34px;',
+					class: 'bcw-diag-btn bcw-diag-btn-danger',
 					click: function() { confirmDeleteCustomPreset(hl.key); }
 				}, '🗑 Удалить пресет') : null;
 
@@ -6142,8 +6181,7 @@ return view.extend({
 						E('span', {}, title),
 						withCreateBtn ? E('button', {
 							type: 'button',
-							class: 'bcw-btn-sm cbi-button cbi-button-action',
-							style: 'height:22px;padding:0 8px;font-size:11px;',
+							class: 'bcw-mini-action-btn',
 							click: function(e) { e.stopPropagation(); showCreatePresetModal(); }
 						}, '＋ Создать') : null
 					].filter(Boolean)));

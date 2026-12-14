@@ -513,11 +513,12 @@ _canary_auto_heal preset_discord
         self.assertIn("APPLY:--target preset_discord --script " + fb_strat, ev2)
         self.assertIn("NOTIFY:ok:Автопилот переключил preset_discord на резерв", ev2)
 
-        # Evolution spoilers in main.js (v0.51.2: История поколений removed, Каталог promoted, unban_all added)
+        # Evolution spoilers & v0.51.3 UI/3-of-3 batch winners checks in main.js
         js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
-        for tok in ("bcw-evo-spoiler", "bcw-evo-cfg-spoiler", "bcw-evo-mem-spoiler", "bcw-mem-spoiler", "bcw-evo-catalog-btn", "memory_unban_all"):
+        for tok in ("bcw-evo-spoiler", "bcw-evo-cfg-spoiler", "bcw-evo-mem-spoiler", "bcw-mem-spoiler", "bcw-evo-catalog-btn", "memory_unban_all", "function isFullBatchPass", "только 3/3", "function shortStrategyTag", "bcw-mini-action-btn"):
             self.assertIn(tok, js, f"Missing {tok} in main.js")
         self.assertNotIn("bcw-evo-hist-spoiler", js)
+        self.assertNotIn("(e.status === 'ok' || e.status === 'unstable')", js)
 
     def test_evolve_provider_strips_ip_and_block_type(self):
         evolve_lua = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/evolve.lua"
