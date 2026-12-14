@@ -76,6 +76,8 @@ jobs:
           busybox ash tools/test_youtube_optimizations.sh
           sh tools/test_service_overlap.sh
           busybox ash tools/test_service_overlap.sh
+          sh tools/test_circular_builder_modes.sh
+          busybox ash tools/test_circular_builder_modes.sh
           sh tools/test_engine_lifecycle.sh
           busybox ash tools/test_engine_lifecycle.sh
           sh tools/test_engine_helper.sh

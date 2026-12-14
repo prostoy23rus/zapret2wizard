@@ -4329,7 +4329,7 @@ cmd_apply_all() {
         esac
     done
     case "$mode" in
-        fast|best) ;;
+        fast|best|circular) ;;
         *) mode="fast" ;;
     esac
     [ -n "$target" ] || { echo '{"success":false,"error":"missing --target"}'; return 1; }
@@ -4557,7 +4557,7 @@ ORDLUA
         printf '=== Перебор найденных стратегий · %s ===\n' "$(date '+%d.%m %H:%M:%S' 2>/dev/null)"
         printf '  цель:       %s (%s)\n' "$target" "$dom"
         printf '  режим:      %s · кандидатов: %s (пропущено из бана: %s, текущая: %s)\n' \
-            "$([ "$mode" = "best" ] && echo "лучшая по скорости (все N)" || echo "до первой стабильной (${stab_rounds}/${stab_rounds})")" \
+            "$([ "$mode" = "best" ] && echo "лучшая по скорости (все N)" || { [ "$mode" = "circular" ] && echo "сборка Circular из проверенных (3/3)" || echo "до первой стабильной (${stab_rounds}/${stab_rounds})"; })" \
             "$total" "$skipped_banned" "$skipped_active"
         printf '  порядок:    round-robin по семействам DPI · таймаут: %sс/кандидат\n' "$per_cand_timeout"
     } > "$run_log" 2>/dev/null || true
@@ -4568,6 +4568,9 @@ ORDLUA
     local last_applied="" last_fam="" last_ok=0 last_tot="$stab_rounds" last_ms=0
     local tmp_out="/tmp/bcw_applyall_out.$$"
     local tmp_rc="/tmp/bcw_applyall_rc.$$"
+    local circ_pool_f="/tmp/bcw_applyall_circ.$$"
+    local circ_fams_seen=" " circ_full_cnt=0
+    : > "$circ_pool_f"
     while IFS= read -r row; do
         [ -n "$row" ] || continue
         fam="${row%%|*}"
@@ -4653,8 +4656,21 @@ ORDLUA
             fi
             if [ "$status_lbl" = "ok" ]; then
                 _apply_all_log_line "$run_log" "OK   [$idx/$total] [$fam] ${s_ok}/${s_tot} · ${ms} мс · ${sz} Б$([ "$is_better" = "1" ] && echo " ★ лидер") · $cand"
+                case "$circ_fams_seen" in
+                    *" $fam "*) ;;
+                    *)
+                        circ_fams_seen="${circ_fams_seen}${fam} "
+                        circ_full_cnt=$((circ_full_cnt + 1))
+                        printf '%s\n' "$cand" >> "$circ_pool_f"
+                        ;;
+                esac
             else
                 _apply_all_log_line "$run_log" "PART [$idx/$total] [$fam] ${s_ok}/${s_tot} · ${ms} мс · нестабильно · $cand"
+            fi
+
+            if [ "$mode" = "circular" ] && [ "$circ_full_cnt" -ge 3 ]; then
+                _apply_all_log_line "$run_log" "✓ Набрано 3 подтверждённые стратегии из разных семейств (${circ_fams_seen# }) — собираю Circular-связку…"
+                break
             fi
 
             if [ "$mode" = "fast" ] && [ "$s_ok" -ge "$s_tot" ]; then
@@ -4684,6 +4700,7 @@ APPLYLIST
 
     rm -f "$APPLY_ALL_CUR_FILE"
     if [ -f "$stop_file" ]; then
+        rm -f "$circ_pool_f"
         _apply_all_log_line "$run_log" "⏹ Остановлено пользователем (проверено $idx/$total) — восстанавливаю исходный конфиг"
         _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "stopped" \
             "остановлено пользователем (проверено $idx из $total); прежняя конфигурация восстановлена" \
@@ -4694,6 +4711,35 @@ APPLYLIST
         return 0
     fi
     local win_err=""
+    if [ "$mode" = "circular" ] && [ "$circ_full_cnt" -ge 2 ]; then
+        local _cb="${BCW_CIRCULAR_BUILDER:-/usr/bin/circular-builder.lua}"
+        local _cnld=2
+        case "$target" in *youtube*|*googlevideo*) _cnld=3 ;; esac
+        if [ -r "$_cb" ]; then
+            local _cscript
+            _cscript=$(lua "$_cb" "$circ_pool_f" 3 20 "$circ_full_cnt" loop tls_client_hello "$target" "$_cnld" exact 2>/dev/null | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g; s/^ //; s/ $//')
+            if [ -n "$_cscript" ]; then
+                _apply_all_log_line "$run_log" "→ Применяю и проверяю Circular-связку из ${circ_full_cnt} семейств (${circ_fams_seen# })…"
+                _apply_all_run_apply "$per_cand_timeout" "$target" "$_cscript" "$tmp_out" "$tmp_rc" "$run_log" "circular"
+                apply_rc=$?
+                res=$(cat "$tmp_out" 2>/dev/null || echo "")
+                rm -f "$tmp_out" "$tmp_rc"
+                if [ "$apply_rc" -eq 0 ] && bcw_apply_accepted "$res" "$target" "$_cscript"; then
+                    rm -f "$circ_pool_f"
+                    mem put "$dom" "$(domain_ip "$dom")" "$_cscript" 1 "${best_ms:-0}" >/dev/null 2>&1 || true
+                    _apply_all_log_line "$run_log" "✓ Итог: применена Circular-связка из ${circ_full_cnt} проверенных стратегий (${circ_fams_seen# })"
+                    _apply_all_write_state "$state_file" "$target" "$mode" "$idx" "$total" "applied" \
+                        "применена Circular-связка из ${circ_full_cnt} проверенных семейств (${circ_fams_seen# })" \
+                        "$skipped_banned" "$skipped_active" "circular(${circ_full_cnt})" "${best_ok}/${best_tot}" "${best_ms:-0}"
+                    APPLY_ALL_FINAL="applied"
+                    echo "[blockcheckw-helper] apply_all[circular]: применена связка из ${circ_full_cnt} семейств" >> "$LOG_FILE" 2>/dev/null || true
+                    return 0
+                fi
+                _apply_all_log_line "$run_log" "⚠ Circular-связка не прошла живую проверку — откатываюсь на одиночного лидера [$best_fam]"
+            fi
+        fi
+    fi
+    rm -f "$circ_pool_f"
     if [ -n "$best_cand" ] && [ "$best_ok" -ge 1 ]; then
         local winner_ok=0
         if [ "$last_applied" = "$best_cand" ]; then
@@ -4755,6 +4801,107 @@ APPLYLIST
         "$skipped_banned" "$skipped_active" "" "" 0
     echo "[blockcheckw-helper] apply_all: $fail_msg" >> "$LOG_FILE" 2>/dev/null || true
     return 0
+}
+
+# Конструктор Circular-связки из выбранных пользователем или подтверждённых стратегий.
+# Только собирает и возвращает предпросмотр JSON (не меняет конфиг до явного cmd_apply).
+# Использование:
+#   cmd_circular_build --target <tgt> [--fails N] [--maxtime N] [--mode loop|rotor|final]
+#                      [--exact] --strat "<s1>" --strat "<s2>" [...]
+cmd_circular_build() {
+    local target="preset_youtube" fails=3 maxtime=20 cmode="loop" exact="" max_cnt=4
+    local tmp_in="/tmp/bcw_circ_build.$$"
+    : > "$tmp_in"
+    local scnt=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --target) target="$2"; shift 2 ;;
+            --fails) fails="$2"; shift 2 ;;
+            --maxtime) maxtime="$2"; shift 2 ;;
+            --mode) cmode="$2"; shift 2 ;;
+            --count) max_cnt="$2"; shift 2 ;;
+            --exact) exact="exact"; shift ;;
+            --strat)
+                if [ -n "$2" ]; then
+                    printf '%s\n' "$2" >> "$tmp_in"
+                    scnt=$((scnt + 1))
+                fi
+                shift 2 ;;
+            *) shift ;;
+        esac
+    done
+    case "$fails" in ''|*[!0-9]*) fails=3 ;; esac
+    case "$maxtime" in ''|*[!0-9]*) maxtime=20 ;; esac
+    case "$max_cnt" in ''|*[!0-9]*) max_cnt=4 ;; esac
+    [ "$max_cnt" -lt 2 ] && max_cnt=2
+    [ "$max_cnt" -gt 6 ] && max_cnt=6
+    case "$cmode" in loop|rotor|final) ;; *) cmode="loop" ;; esac
+    if [ "$scnt" -lt 2 ]; then
+        rm -f "$tmp_in"
+        echo '{"ok":false,"success":false,"error":"нужно выбрать минимум 2 стратегии для Circular-связки"}'
+        return 1
+    fi
+    local cb="${BCW_CIRCULAR_BUILDER:-/usr/bin/circular-builder.lua}"
+    if [ ! -r "$cb" ]; then
+        rm -f "$tmp_in"
+        echo '{"ok":false,"success":false,"error":"circular-builder.lua не найден"}'
+        return 1
+    fi
+    local nld=2
+    case "$target" in *youtube*|*googlevideo*) nld=3 ;; esac
+    local raw_script
+    raw_script=$(lua "$cb" "$tmp_in" "$fails" "$maxtime" "$max_cnt" "$cmode" tls_client_hello "$target" "$nld" "$exact" 2>/dev/null || true)
+    if [ -z "$raw_script" ]; then
+        rm -f "$tmp_in"
+        echo '{"ok":false,"success":false,"error":"не удалось собрать Circular-связку из выбранных стратегий"}'
+        return 1
+    fi
+    local flat_script
+    flat_script=$(printf '%s' "$raw_script" | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g; s/^ //; s/ $//')
+    lua - "$target" "$fails" "$maxtime" "$cmode" "$nld" "$flat_script" "$tmp_in" <<'CBLUA' 2>/dev/null
+local tgt, fails, maxtime, cmode, nld, script, in_path = arg[1], tonumber(arg[2]) or 3, tonumber(arg[3]) or 20, arg[4], tonumber(arg[5]) or 2, arg[6] or "", arg[7]
+local function esc(s)
+    return (tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\r", "\\r"):gsub("\n", "\\n"))
+end
+local function fam_of(s)
+    local sl = tostring(s or ""):lower()
+    if sl:find("poly_rotor", 1, true) then return "wizard_poly"
+    elseif sl:find("tls_rec_poison", 1, true) then return "wizard_recpoison"
+    elseif sl:find("temporal_choke", 1, true) then return "wizard_temporal"
+    elseif sl:find("sni_shadow_overlap", 1, true) then return "wizard_shadow"
+    elseif sl:find("data_phase_shield", 1, true) then return "wizard_shield"
+    elseif sl:find("tls_client_hello_clone", 1, true) then return "clone"
+    elseif sl:find("send:repeats=", 1, true) then return "send_echo"
+    elseif sl:find("badsum:pos=2:nodrop", 1, true) then return "data_badsum"
+    elseif sl:find("hostfakesplit", 1, true) then return "hostfake"
+    elseif sl:find("seqovl", 1, true) then return "seqovl"
+    elseif sl:find("tcp_md5", 1, true) then return "tcp_md5"
+    elseif sl:find("autottl", 1, true) then return "autottl"
+    elseif sl:find("multidisorder", 1, true) or sl:find("fakeddisorder", 1, true) then return "multidisorder"
+    elseif sl:find("wssize", 1, true) then return "wssize"
+    elseif sl:find("multisplit", 1, true) or sl:find("fakedsplit", 1, true) then return "multisplit"
+    elseif sl:find("fake:", 1, true) or sl:find("badsum", 1, true) then return "fake"
+    else return "other" end
+end
+local max_slot = 0
+for n in script:gmatch(":strategy=(%d+)") do
+    local k = tonumber(n) or 0
+    if k > max_slot then max_slot = k end
+end
+local fams = {}
+local f = io.open(in_path, "r")
+if f then
+    for line in f:lines() do
+        if line ~= "" then fams[#fams + 1] = '"' .. esc(fam_of(line)) .. '"' end
+    end
+    f:close()
+end
+print(string.format(
+    '{"ok":true,"success":true,"target":"%s","slots":%d,"fails":%d,"maxtime":%d,"mode":"%s","nld":%d,"families":[%s],"script":"%s","args":"%s"}',
+    esc(tgt), max_slot, fails, maxtime, esc(cmode), nld, table.concat(fams, ","), esc(script), esc(script)
+))
+CBLUA
+    rm -f "$tmp_in"
 }
 
 cmd_apply_all_bg() {
@@ -13503,8 +13650,9 @@ case "$1" in
     apply_status) shift; cmd_apply_status "$@" ;;
     apply_all) shift; cmd_apply_all "$@" ;;
     apply_all_bg) shift; cmd_apply_all_bg "$@" ;;
-    apply_all_status) cmd_apply_all_status ;;
-    apply_all_stop) cmd_apply_all_stop ;;
+    apply_all_status) shift; cmd_apply_all_status "$@" ;;
+    apply_all_stop) shift; cmd_apply_all_stop "$@" ;;
+    circular_build) shift; cmd_circular_build "$@" ;;
     good_history) shift; cmd_good_history_list "$@" ;;
     good_history_restore) shift; cmd_good_history_restore "$@" ;;
     strategy_compare) shift; cmd_strategy_compare "$@" ;;

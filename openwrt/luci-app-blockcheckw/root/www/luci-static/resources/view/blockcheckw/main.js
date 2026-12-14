@@ -39,7 +39,7 @@ var pollInterval = null;
 var logPollInterval = null;
 var currentTarget = 'preset_youtube';
 var currentMode = 'smart';
-var doCircular = 'auto';
+var doCircular = 'off';
 var autoApply = true;
 var activeScanInProgress = false;
 var activeLogTab = 'scanner';
@@ -160,7 +160,7 @@ function runLongHelper(args, timeoutSec) {
 				// rpcd/uhttpd штатно перезапускаются post-install'ом обновления:
 				// фоновый job продолжает работу, поэтому временный обрыв RPC не
 				// должен превращать успешное обновление в «ошибку».
-				if (/SessionError|Login session is expired|session.*expired|Object not found|-32000|timed out|timeout|NetworkError|Failed to fetch|Connection failed/i.test(String((err && err.message) || err || '')) && ++transientErrors <= 30) {
+				if (/SessionError|Login session is expired|session.*expired|Object not found|-32000|timed out|timeout|NetworkError|Failed to fetch|Connection failed|XHR request aborted|aborted by browser|Bad Gateway|Service Unavailable|\b50[234]\b/i.test(String((err && err.message) || err || '')) && ++transientErrors <= 30) {
 					setTimeout(poll, 2000);
 					return;
 				}
@@ -2715,46 +2715,13 @@ return view.extend({
 		]);
 		mainLayout.appendChild(targetSectionCard);
 
-		// Circular: режим связки (issue #12) — авто / принудительно / выкл.
-		var CIRC_HINTS = {
-			auto: '🔄 Авто: служба проверит стабильность (3 прогона) и соберёт связку, только если одиночная стратегия сбоит.',
-			force: '⛓ Принудительно: Circular-связка будет собрана и проверена даже для стабильной одиночной стратегии.',
-			off: '⚡ Выкл: применяется только одна лучшая стратегия, без резервной ротации.'
-		};
+		// Circular-связка перенесена в отдельный конструктор (из найденных и перебранных стратегий).
+		// В обычном скане передаём --circular 0 для быстрого подбора чистой одиночной стратегии.
 		function circArg() {
 			if (doCircular === 'force') return 'force';
 			if (doCircular === 'off') return '0';
 			return '1';
 		}
-		try {
-			var savedCirc = localStorage.getItem('bcw_circ_mode');
-			if (savedCirc === 'force' || savedCirc === 'off' || savedCirc === 'auto') doCircular = savedCirc;
-		} catch (x) {}
-		var paramCircularHintEl = E('div', {
-			class: 'bcw-param-hint',
-			style: 'margin-top: 4px; font-size: 12px; color: #abb2bf;'
-		}, CIRC_HINTS[doCircular] || CIRC_HINTS.auto);
-		var circModeSel = E('select', {
-			class: 'cbi-input-select',
-			style: 'height: 32px; max-width: 460px;'
-		}, [
-			E('option', { value: 'auto' }, 'Авто — служба решит, нужна ли связка'),
-			E('option', { value: 'force' }, 'Всегда — принудительно Circular'),
-			E('option', { value: 'off' }, 'Выкл — только одиночная стратегия')
-		]);
-		circModeSel.value = doCircular;
-		circModeSel.addEventListener('change', function() {
-			doCircular = this.value;
-			try { localStorage.setItem('bcw_circ_mode', doCircular); } catch (x) {}
-			if (paramCircularHintEl) paramCircularHintEl.textContent = CIRC_HINTS[doCircular] || CIRC_HINTS.auto;
-		});
-		var circularToggleBox = E('div', {
-			style: 'display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; background: var(--bcw-bg-card-inner); border: 1px solid var(--bcw-border-sub); border-radius: 8px;'
-		}, [
-			E('div', { style: 'font-weight: 600; font-size: 13.5px; color: var(--bcw-text-title);' }, 'Circular-связка'),
-			circModeSel,
-			paramCircularHintEl
-		]);
 
 		// Автоприменение: пользователь сам решает, писать ли найденную
 		// стратегию в конфигурацию. По умолчанию включено для совместимости.
@@ -3086,7 +3053,6 @@ return view.extend({
 		]);
 
 		var unifiedScanCard = E('div', { id: 'bcw-scan-card', class: 'bcw-card', style: 'display:none;' }, [
-			circularToggleBox,
 			autoApplyToggleBox,
 			monitorCard
 		]);
@@ -3199,6 +3165,241 @@ return view.extend({
 		}, '');
 		var batchRunId = '';
 		var lastBatchStatus = null;
+		var lastRenderedUniqueStrats = [];
+		var selectedCircStrats = [];
+		var selectedCircCheckboxes = {};
+
+		function batchModeLabel(mode) {
+			if (mode === 'best') return 'лучшая по скорости';
+			if (mode === 'circular') return 'сборка Circular (топ-3)';
+			return 'до 3/3';
+		}
+
+		function isCircSelected(args) {
+			return selectedCircStrats.indexOf(args) !== -1;
+		}
+
+		function updateCircBuildBtn() {
+			if (!btnBuildCircSelected) return;
+			var n = selectedCircStrats.length;
+			var total = uniqueStrategiesCount || 0;
+			var hasWinners = !!(lastBatchStatus && lastBatchStatus.target === currentTarget && Array.isArray(lastBatchStatus.entries) &&
+				lastBatchStatus.entries.filter(function(e) { return e && (e.status === 'ok' || e.status === 'unstable') && e.args; }).length >= 2);
+			var show = (total >= 2 || n > 0 || hasWinners) && batchTargetSupported();
+			btnBuildCircSelected.style.display = show ? '' : 'none';
+			if (n >= 2) {
+				btnBuildCircSelected.textContent = '🔄 Собрать Circular (' + n + ')';
+				btnBuildCircSelected.title = 'Собрать Circular-связку из ' + n + ' отмеченных стратегий';
+			} else if (n === 1) {
+				btnBuildCircSelected.textContent = '🔄 Собрать Circular (1/2+)';
+				btnBuildCircSelected.title = 'Отметьте ещё минимум 1 стратегию (или нажмите для автовыбора топ-3 разных семейств)';
+			} else {
+				btnBuildCircSelected.textContent = '🔄 Собрать Circular';
+				btnBuildCircSelected.title = 'Собрать Circular-связку из найденных стратегий (или отметьте галочками 2–6 нужных)';
+			}
+			if (btnClearCircSelected) {
+				btnClearCircSelected.style.display = n > 0 ? '' : 'none';
+			}
+		}
+
+		function resetCircSelection() {
+			selectedCircStrats = [];
+			selectedCircCheckboxes = {};
+			updateCircBuildBtn();
+		}
+
+		function toggleCircSelection(args, checked) {
+			var idx = selectedCircStrats.indexOf(args);
+			if (checked) {
+				if (idx === -1) {
+					if (selectedCircStrats.length >= 6) {
+						ui.addNotification(null, E('p', {}, 'В одну Circular-связку можно добавить максимум 6 стратегий.'), 'warning');
+						var boxesMax = selectedCircCheckboxes[args] || [];
+						boxesMax.forEach(function(cb) { cb.checked = false; });
+						return;
+					}
+					selectedCircStrats.push(args);
+				}
+			} else {
+				if (idx !== -1) selectedCircStrats.splice(idx, 1);
+			}
+			var boxes = selectedCircCheckboxes[args] || [];
+			var nowChecked = isCircSelected(args);
+			boxes.forEach(function(cb) { cb.checked = nowChecked; });
+			updateCircBuildBtn();
+		}
+
+		function registerCircCheckbox(args, cb) {
+			var arr = selectedCircCheckboxes[args] || [];
+			arr = arr.filter(function(el) { return el && el.isConnected; });
+			arr.push(cb);
+			selectedCircCheckboxes[args] = arr;
+			cb.checked = isCircSelected(args);
+		}
+
+		function pickDiverseStrats(list, maxN) {
+			maxN = maxN || 3;
+			var picked = [];
+			var seenArgs = {};
+			var seenFam = {};
+			(list || []).forEach(function(item) {
+				if (picked.length >= maxN) return;
+				var a = typeof item === 'string' ? item : (item && item.args ? item.args : '');
+				if (!a || seenArgs[a]) return;
+				var fam = (typeof item === 'object' && item && item.fam) ? item.fam : stratFamilyOf(a);
+				if (!seenFam[fam]) {
+					seenFam[fam] = true;
+					seenArgs[a] = true;
+					picked.push(a);
+				}
+			});
+			if (picked.length < 2) {
+				(list || []).forEach(function(item) {
+					if (picked.length >= Math.min(2, maxN)) return;
+					var a = typeof item === 'string' ? item : (item && item.args ? item.args : '');
+					if (!a || seenArgs[a]) return;
+					seenArgs[a] = true;
+					picked.push(a);
+				});
+			}
+			return picked;
+		}
+
+		function openCircularBuilderModal(strats, exactMode, targetOverride, subtitleHint) {
+			var tgt = targetOverride || currentTarget;
+			var list = (strats || []).filter(function(s) { return s && String(s).trim(); }).slice(0, 6);
+			if (list.length < 2) {
+				ui.addNotification(null, E('p', {}, 'Для сборки Circular-связки нужно минимум 2 стратегии. Отметьте галочками 2–6 карточек.'), 'warning');
+				return;
+			}
+
+			var modeSel = E('select', { class: 'cbi-input-select', style: 'width: 100%; height: 32px;' }, [
+				E('option', { value: 'loop', selected: 'selected' }, '🔄 Циклическая ротация (рекомендуется)'),
+				E('option', { value: 'rotor' }, '⚡ Быстрая ротация TSPU 3.0 (fails=1, time=30)'),
+				E('option', { value: 'final' }, '🎯 С финальной стратегией (остановиться на последней)')
+			]);
+			var failsSel = E('select', { class: 'cbi-input-select', style: 'width: 100%; height: 32px;' }, [
+				E('option', { value: '2' }, '2 сбоя подряд'),
+				E('option', { value: '3', selected: 'selected' }, '3 сбоя подряд (рекомендуется)'),
+				E('option', { value: '4' }, '4 сбоя подряд')
+			]);
+
+			var famCounts = {};
+			list.forEach(function(s) {
+				var f = stratFamilyOf(s);
+				famCounts[f] = (famCounts[f] || 0) + 1;
+			});
+			var hasDupFam = Object.keys(famCounts).some(function(k) { return famCounts[k] > 1; });
+
+			var slotsWrap = E('div', { style: 'display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0;' },
+				list.map(function(s, i) {
+					var f = stratFamilyOf(s);
+					var isDup = famCounts[f] > 1;
+					return E('span', {
+						class: 'badge',
+						title: s,
+						style: isDup
+							? 'background: rgba(229,192,123,0.18); color: #e5c07b; border: 1px solid rgba(229,192,123,0.45); font-weight: 600;'
+							: 'background: rgba(97,175,239,0.16); color: #61afef; border: 1px solid rgba(97,175,239,0.35); font-weight: 600;'
+					}, '#' + (i + 1) + ' ' + f);
+				})
+			);
+
+			var statusLine = E('div', { style: 'font-size: 12px; color: #abb2bf; margin: 6px 0;' }, '⏳ Собираю Circular-связку…');
+			var previewPre = E('pre', {
+				class: 'bcw-code-box',
+				style: 'max-height: 220px; overflow: auto; font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-all;'
+			}, '…');
+
+			var builtArgs = '';
+			var btnApplyCirc = E('button', {
+				class: 'cbi-button cbi-button-action',
+				disabled: 'disabled',
+				click: function() {
+					if (!builtArgs) return;
+					var argsToApply = builtArgs;
+					ui.hideModal();
+					applyStrategyFromCard(argsToApply, btnBuildCircSelected || this, tgt);
+				}
+			}, '⚡ Проверить и применить связку');
+			var btnCopyCirc = E('button', {
+				class: 'cbi-button cbi-button-neutral',
+				disabled: 'disabled',
+				click: function() {
+					if (!builtArgs) return;
+					copyWinnerText(builtArgs, this);
+				}
+			}, '📋 Скопировать');
+
+			function rebuildPreview() {
+				var md = modeSel.value || 'loop';
+				var fl = md === 'rotor' ? '1' : (failsSel.value || '3');
+				var mt = md === 'rotor' ? '15' : '20';
+				failsSel.disabled = (md === 'rotor');
+				builtArgs = '';
+				btnApplyCirc.disabled = true;
+				btnCopyCirc.disabled = true;
+				statusLine.style.color = '#abb2bf';
+				statusLine.textContent = '⏳ Собираю Circular-связку…';
+				var cmd = ['circular_build', '--target', tgt, '--fails', fl, '--maxtime', mt, '--mode', md, '--count', String(list.length)];
+				if (exactMode) cmd.push('--exact');
+				list.forEach(function(s) { cmd.push('--strat', s); });
+				fs.exec(HELPER_BIN, cmd).then(function(res) {
+					var out = parseHelperJson(res) || {};
+					var outScript = out.script || out.args || '';
+					if (!(out.ok || out.success) || !outScript) {
+						statusLine.style.color = '#ff3860';
+						statusLine.textContent = '✗ ' + (out.error || 'Не удалось собрать Circular-связку');
+						previewPre.textContent = (res && (res.stderr || res.stdout)) || 'Ошибка сборки';
+						return;
+					}
+					builtArgs = String(outScript).trim();
+					previewPre.textContent = builtArgs;
+					statusLine.style.color = '#3fb950';
+					statusLine.textContent = '✓ Готово: слотов ' + (out.slots || list.length) +
+						' · fails=' + (out.fails || fl) + ' · maxtime=' + (out.maxtime || mt) + 'с · nld=' + (out.nld || 2) +
+						' · режим: ' + (out.mode || md);
+					btnApplyCirc.disabled = false;
+					btnCopyCirc.disabled = false;
+				}).catch(function(err) {
+					statusLine.style.color = '#ff3860';
+					statusLine.textContent = '✗ Ошибка вызова helper: ' + err;
+				});
+			}
+
+			modeSel.addEventListener('change', rebuildPreview);
+			failsSel.addEventListener('change', rebuildPreview);
+
+			var tgtLabel = (PRESET_DEFS[tgt] && PRESET_DEFS[tgt].name) || tgt;
+			bcwShowModal('🔄 Конструктор Circular-связки — ' + tgtLabel, [
+				E('p', { style: 'font-size: 12.5px; color: #abb2bf; line-height: 1.5; margin: 0 0 6px 0;' },
+					subtitleHint || 'nfqws2 будет автоматически переключаться между выбранными стратегиями при деградации или блокировке текущей. При применении выполняется живая проверка трафика с автооткатом при сбое.'),
+				E('div', { style: 'font-size: 12px; font-weight: 600; color: var(--bcw-text-title, #e5e9f0);' },
+					'Выбранные слоты (' + list.length + '):'),
+				slotsWrap,
+				hasDupFam ? E('div', { style: 'font-size: 11.5px; color: #e5c07b; margin-bottom: 8px;' },
+					'⚠ Среди выбранных есть стратегии из одного семейства приёмов. Для максимальной устойчивости лучше комбинировать разные семейства.') : '',
+				E('div', { style: 'display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 10px 0;' }, [
+					E('div', {}, [
+						E('div', { style: 'font-size: 11.5px; font-weight: 600; margin-bottom: 4px;' }, 'Режим ротации:'),
+						modeSel
+					]),
+					E('div', {}, [
+						E('div', { style: 'font-size: 11.5px; font-weight: 600; margin-bottom: 4px;' }, 'Порог переключения:'),
+						failsSel
+					])
+				]),
+				statusLine,
+				previewPre
+			], [
+				btnApplyCirc,
+				btnCopyCirc,
+				E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')
+			]);
+
+			rebuildPreview();
+		}
+
 		var btnBatchStop = E('button', {
 			class: 'bcw-btn-sm cbi-button cbi-button-negative',
 			style: 'height: 30px; padding: 0 12px; font-size: 12px; white-space: nowrap; display: none;',
@@ -3216,9 +3417,42 @@ return view.extend({
 			title: 'Применить и проверить найденные стратегии с чередованием приёмов DPI',
 			click: function() { confirmBatchApply(); }
 		}, '🔁 Перебрать все найденные');
+		var btnBuildCircSelected = E('button', {
+			id: 'bcw-btn-build-circular',
+			class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+			style: 'height: 30px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap; display: none; border-color: rgba(97,175,239,0.5); color: #61afef;',
+			title: 'Собрать Circular-связку из выбранных или лучших найденных стратегий',
+			click: function() {
+				if (selectedCircStrats.length >= 2) {
+					openCircularBuilderModal(selectedCircStrats.slice(), true, currentTarget,
+						'Сборка Circular-связки из ' + selectedCircStrats.length + ' выбранных вами стратегий в точном порядке. При применении выполняется живая проверка с автооткатом.');
+					return;
+				}
+				var autoPicked = pickDiverseStrats(lastRenderedUniqueStrats, 3);
+				if (autoPicked.length >= 2) {
+					openCircularBuilderModal(autoPicked, true, currentTarget,
+						'Автовыбор топ-' + autoPicked.length + ' найденных стратегий из разных семейств приёмов. Чтобы выбрать вручную — раскройте список и отметьте галочками 2–6 нужных карточек.');
+				} else {
+					expandStrategiesSpoiler();
+					ui.addNotification(null, E('p', {}, 'Отметьте галочками от 2 до 6 стратегий для сборки Circular-связки.'), 'info');
+				}
+			}
+		}, '🔄 Собрать Circular');
+		var btnClearCircSelected = E('button', {
+			class: 'bcw-btn-sm cbi-button cbi-button-neutral',
+			style: 'height: 30px; padding: 0 8px; font-size: 12px; display: none;',
+			title: 'Снять выделение со всех стратегий',
+			click: function() {
+				Object.keys(selectedCircCheckboxes).forEach(function(k) {
+					(selectedCircCheckboxes[k] || []).forEach(function(cb) { cb.checked = false; });
+				});
+				selectedCircStrats = [];
+				updateCircBuildBtn();
+			}
+		}, '✕');
 		var batchBar = E('div', {
-			style: 'display: none; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: rgba(97,175,239,0.07); border: 1px solid rgba(97,175,239,0.25); border-radius: 8px;'
-		}, [btnBatchApply, btnBatchStop, batchInfoEl, batchWinnersEl, batchLogEl]);
+			style: 'display: none; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: rgba(97,175,239,0.07); border: 1px solid rgba(97,175,239,0.25); border-radius: 8px;'
+		}, [btnBatchApply, btnBuildCircSelected, btnClearCircSelected, btnBatchStop, batchInfoEl, batchWinnersEl, batchLogEl]);
 
 		var applyAllPoller = null;
 		function renderBatchToScanMonitor(st) {
@@ -3238,7 +3472,7 @@ return view.extend({
 			if (st.running || st.result === 'running') {
 				pct = total > 0 ? Math.min(98, Math.max(5, Math.round(((Math.max(i - 1, 0) + 0.35) / total) * 100))) : 8;
 				if (progressPhaseEl) {
-					progressPhaseEl.textContent = 'Перебор стратегий (' + (st.mode === 'best' ? 'лучшая по скорости' : 'до 3/3') + '): ' + i + '/' + total;
+					progressPhaseEl.textContent = 'Перебор стратегий (' + batchModeLabel(st.mode) + '): ' + i + '/' + total;
 					progressPhaseEl.style.color = '#00d1b2';
 				}
 				if (progressBarEl) progressBarEl.style.background = 'linear-gradient(90deg, #3273dc, #00d1b2)';
@@ -3332,18 +3566,34 @@ return view.extend({
 				return (a.idx || 0) - (b.idx || 0);
 			});
 
+			var targetForApply = st.target || currentTarget;
+			var lockBtns = !!(st.running || batchApplyRunning);
+
+			var btnBuildFromWinners = passed.length >= 2 ? E('button', {
+				class: 'bcw-btn-sm cbi-button cbi-button-action',
+				style: 'height: 28px; padding: 0 11px; font-size: 12px; font-weight: 600; white-space: nowrap;',
+				disabled: lockBtns ? 'disabled' : null,
+				title: lockBtns ? 'Дождитесь окончания перебора' : 'Собрать Circular-связку из подтверждённых победителей разных семейств',
+				click: function() {
+					var picked = pickDiverseStrats(passed, 3);
+					openCircularBuilderModal(picked, true, targetForApply,
+						'Сборка Circular-связки из лучших подтверждённых кандидатов перебора (топ-' + picked.length + ' разных семейств). Все эти стратегии уже прошли живую проверку.');
+				}
+			}, '🔄 Собрать Circular из победителей') : '';
+
 			while (batchWinnersEl.firstChild) batchWinnersEl.removeChild(batchWinnersEl.firstChild);
 			batchWinnersEl.appendChild(E('div', {
 				style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;'
 			}, [
-				E('div', { style: 'font-size: 13px; font-weight: 700; color: #3fb950;' },
-					'🏆 Подтверждённые кандидаты перебора (' + passed.length + ' из ' + entries.length + ')'),
-				E('div', { style: 'font-size: 11px; color: var(--bcw-text-muted, #8b949e);' },
-					'отсортированы по стабильности и скорости · #1 применяется автоматически')
+				E('div', { style: 'display: flex; flex-direction: column; gap: 2px;' }, [
+					E('div', { style: 'font-size: 13px; font-weight: 700; color: #3fb950;' },
+						'🏆 Подтверждённые кандидаты перебора (' + passed.length + ' из ' + entries.length + ')'),
+					E('div', { style: 'font-size: 11px; color: var(--bcw-text-muted, #8b949e);' },
+						'отсортированы по стабильности и скорости · отметьте галочками 2–6 для ручной Circular-связки')
+				]),
+				btnBuildFromWinners
 			]));
 
-			var targetForApply = st.target || currentTarget;
-			var lockBtns = !!(st.running || batchApplyRunning);
 			var listWrap = E('div', { style: 'display: flex; flex-direction: column; gap: 8px;' });
 
 			passed.forEach(function(e, rank) {
@@ -3363,6 +3613,14 @@ return view.extend({
 				var speedText = (e.ms && e.ms > 0) ? (e.ms + ' мс') : '';
 				var sizeText = (e.bytes && e.bytes > 0) ? (Math.round(e.bytes / 102.4) / 10 + ' КБ') : '';
 				var metricStr = [speedText, sizeText].filter(Boolean).join(' · ');
+
+				var wChk = E('input', {
+					type: 'checkbox',
+					style: 'width: 15px; height: 15px; cursor: pointer; accent-color: #61afef; margin: 0;',
+					title: 'Отметить для сборки Circular-связки',
+					change: function() { toggleCircSelection(e.args, this.checked); }
+				});
+				registerCircCheckbox(e.args, wChk);
 
 				var btnCopy = E('button', {
 					class: 'bcw-btn-sm cbi-button cbi-button-neutral',
@@ -3384,6 +3642,7 @@ return view.extend({
 				}, [
 					E('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;' }, [
 						E('div', { style: 'display: flex; align-items: center; gap: 6px; flex-wrap: wrap;' }, [
+							wChk,
 							E('strong', { style: 'font-size: 12.5px;' }, '#' + (rank + 1) + ' (шаг #' + (e.idx || '?') + ')'),
 							rank === 0 ? E('span', { class: 'badge', style: 'background: rgba(63,185,80,0.2); color: #3fb950; font-weight: 700;' }, '★ лидер') : '',
 							statusBadge,
@@ -3400,6 +3659,7 @@ return view.extend({
 
 			batchWinnersEl.appendChild(listWrap);
 			batchWinnersEl.style.display = 'block';
+			updateCircBuildBtn();
 		}
 
 		function renderBatchEntries(st) {
@@ -3413,6 +3673,7 @@ return view.extend({
 			var entries = Array.isArray(st.entries) ? st.entries : [];
 			var metaParts = [];
 			if (st.mode === 'best') metaParts.push('режим: лучшая из N');
+			else if (st.mode === 'circular') metaParts.push('режим: сборка Circular (топ-3 семейств)');
 			if (st.skipped_banned > 0) metaParts.push('пропущено из бана: ' + st.skipped_banned);
 			if (st.skipped_active > 0) metaParts.push('пропущена текущая');
 			if (st.best_stab) metaParts.push('лидер: ' + (st.best_fam ? (st.best_fam + ' ') : '') + st.best_stab + (st.best_ms > 0 ? (' · ' + st.best_ms + ' мс') : ''));
@@ -3452,6 +3713,7 @@ return view.extend({
 				batchBar.style.display = 'flex';
 				btnBatchApply.style.display = '';
 				btnBatchApply.textContent = '🔁 Перебрать все найденные (' + count + ')';
+				updateCircBuildBtn();
 				if (lastBatchStatus && lastBatchStatus.target && lastBatchStatus.target !== currentTarget) {
 					batchWinnersEl.style.display = 'none';
 					batchLogEl.style.display = 'none';
@@ -3469,7 +3731,8 @@ return view.extend({
 			if (!count) return;
 			var modeSelect = E('select', { class: 'cbi-input-select', style: 'width:100%;margin-top:8px;' }, [
 				E('option', { value: 'fast', selected: 'selected' }, '⚡ До первой стабильной (3/3) — быстрее'),
-				E('option', { value: 'best' }, '🏆 Лучшая по скорости (проверить все N и выбрать лидера)')
+				E('option', { value: 'best' }, '🏆 Лучшая по скорости (проверить все N и выбрать лидера)'),
+				E('option', { value: 'circular' }, '🔄 Собрать Circular-связку из проверенных (топ-3 разных семейств)')
 			]);
 			var limitSelect = E('select', { class: 'cbi-input-select', style: 'width:100%;margin-top:8px;' }, [
 				E('option', { value: '10', selected: 'selected' }, '10 кандидатов — быстрый перебор (~15–30 мин)'),
@@ -3502,7 +3765,7 @@ return view.extend({
 			while (batchWinnersEl.firstChild) batchWinnersEl.removeChild(batchWinnersEl.firstChild);
 			batchLogEl.style.display = 'none';
 			while (batchLogEl.firstChild) batchLogEl.removeChild(batchLogEl.firstChild);
-			batchInfoEl.textContent = '⏳ Запускаю перебор (' + (mode === 'best' ? 'лучшая по скорости' : 'до 3/3') + ')…';
+			batchInfoEl.textContent = '⏳ Запускаю перебор (' + batchModeLabel(mode) + ')…';
 			if (unifiedScanCard && monitorCard && scanLogWrapEl && scanLogPreEl) {
 				unifiedScanCard.style.display = '';
 				monitorCard.style.display = 'block';
@@ -3510,7 +3773,7 @@ return view.extend({
 				if (monitorSuccessAlertEl) monitorSuccessAlertEl.style.display = 'none';
 				if (btnCopyDiagOnError) btnCopyDiagOnError.style.display = 'none';
 				if (lineParamsBoxEl) lineParamsBoxEl.style.display = 'none';
-				if (progressPhaseEl) { progressPhaseEl.textContent = 'Перебор стратегий (' + (mode === 'best' ? 'лучшая по скорости' : 'до 3/3') + ')'; progressPhaseEl.style.color = '#00d1b2'; }
+				if (progressPhaseEl) { progressPhaseEl.textContent = 'Перебор стратегий (' + batchModeLabel(mode) + ')'; progressPhaseEl.style.color = '#00d1b2'; }
 				if (progressBarEl) { progressBarEl.style.background = 'linear-gradient(90deg, #3273dc, #00d1b2)'; progressBarEl.style.width = '5%'; }
 				if (progressPercentEl) progressPercentEl.textContent = '5%';
 				if (progressTextEl) progressTextEl.textContent = 'Подготовка списка кандидатов…';
@@ -6500,6 +6763,7 @@ var lastScanPercent = 0;
 			// Найденные стратегии всегда начинаются свёрнутыми при смене пресета:
 			// раскрываются только явным кликом по заголовку/кнопке.
 			isStrategiesExpanded = false;
+			resetCircSelection();
 			updateSpoilerUI();
 
 			// Update chips
@@ -6532,11 +6796,9 @@ var lastScanPercent = 0;
 		}
 
 		function switchCircularMode(isCirc) {
-			// Совместимость: boolean из статуса → режим; 'force' сохраняем.
+			// Совместимость со статусом; по умолчанию 'off', Circular собирается в конструкторе.
 			if (typeof isCirc === 'boolean') doCircular = isCirc ? 'auto' : 'off';
-			else doCircular = (isCirc === 'force' || isCirc === 'off') ? isCirc : 'auto';
-			if (typeof circModeSel !== 'undefined' && circModeSel) circModeSel.value = doCircular;
-			if (paramCircularHintEl) paramCircularHintEl.textContent = CIRC_HINTS[doCircular] || CIRC_HINTS.auto;
+			else doCircular = (isCirc === 'force' || isCirc === 'auto') ? isCirc : 'off';
 		}
 
 		function switchLogTab(tabId) {
@@ -6809,6 +7071,7 @@ var lastScanPercent = 0;
 			circularCard.style.display = 'none';
 			resultsCard.style.display = 'none';
 			isStrategiesExpanded = false;
+			resetCircSelection();
 			updateSpoilerUI();
 			btnCopyDiagOnError.style.display = 'none';
 			monitorSuccessAlertEl.style.display = 'none';
@@ -7374,6 +7637,8 @@ var lastScanPercent = 0;
 
 			var familyCount = Object.keys(families).length;
 			uniqueStrategiesCount = uniqueStrats.length;
+			lastRenderedUniqueStrats = uniqueStrats.slice();
+			updateCircBuildBtn();
 			var resultsTitle = resultsCard.querySelector('.bcw-card-title');
 			if (resultsTitle) {
 				resultsTitle.textContent = 'Найденные рабочие стратегии (' + uniqueStrategiesCount + ' ' +
@@ -7394,12 +7659,21 @@ var lastScanPercent = 0;
 					protoBadgeText = strat.protocols.join(' + ');
 				}
 
+				var sChk = E('input', {
+					type: 'checkbox',
+					style: 'width: 15px; height: 15px; cursor: pointer; accent-color: #61afef; margin: 0;',
+					title: 'Отметить для сборки Circular-связки',
+					change: function() { toggleCircSelection(sText, this.checked); }
+				});
+				registerCircCheckbox(sText, sChk);
+
 				var card = E('div', {
 					class: 'bcw-strat-item',
 					style: 'display: flex; flex-direction: column; gap: 8px; width: 100%; box-sizing: border-box;'
 				}, [
 					E('div', { class: 'bcw-strat-header', style: 'display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;' }, [
 						E('div', { style: 'display: flex; align-items: center; gap: 8px; flex-wrap: wrap;' }, [
+							sChk,
 							E('span', { class: 'badge cbi-color-green', style: 'font-weight: bold;' }, '#' + (idx + 1) + ' 100% Работает'),
 							protoBadgeText ? E('span', { class: 'badge cbi-color-blue', style: 'font-weight: 600;' }, '🌐 ' + protoBadgeText) : '',
 							E('strong', { style: 'color: #61afef; font-size: 12.5px;' }, 'Одиночная стратегия'),
@@ -7409,9 +7683,9 @@ var lastScanPercent = 0;
 							E('button', {
 								class: 'bcw-btn-sm cbi-button cbi-button-neutral',
 								style: 'height: 28px; padding: 0 10px; font-size: 12px;',
-								title: 'Сравнить с текущей стратегией',
-								click: function(ev) { if (ev) ev.stopPropagation(); showCompareModal(sText); }
-							}, '⚖️'),
+								title: 'Скопировать аргументы стратегии',
+								click: function(ev) { if (ev) ev.stopPropagation(); copyWinnerText(sText, this); }
+							}, '📋'),
 							E('button', {
 								class: 'bcw-btn-sm cbi-button cbi-button-action',
 								style: 'height: 28px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap;',
@@ -8011,7 +8285,7 @@ var lastScanPercent = 0;
 				}
 			}).catch(function(err) {
 				var emsg = String(err || '');
-				if (/SessionError|Login session is expired|session.*expired|Object not found|-32000|timed out|timeout|NetworkError|Failed to fetch|Connection failed/i.test(emsg)) {
+				if (/SessionError|Login session is expired|session.*expired|Object not found|-32000|timed out|timeout|NetworkError|Failed to fetch|Connection failed|XHR request aborted|aborted by browser|Bad Gateway|Service Unavailable|\b50[234]\b/i.test(emsg)) {
 					// rpcd штатно перезапускается при установке пакета. Не объявляем
 					// успех вслепую: проверяем фактическую версию через helper.
 					var attempts = 0;

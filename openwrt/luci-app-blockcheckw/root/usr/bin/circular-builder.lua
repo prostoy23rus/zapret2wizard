@@ -2,7 +2,15 @@
 -- Zapret2 Circular Strategy Assembler for OpenWrt (Lua 5.1+)
 -- Autonomous Orthogonal Engine based on Geneva CCS'19, zapret2, and b4 specs
 
-local json = require("luci.jsonc")
+local ok_j, json = pcall(require, "luci.jsonc")
+if not ok_j then
+    local ok_dk, dk = pcall(require, "dkjson")
+    if ok_dk and type(dk) == "table" and type(dk.decode) == "function" then
+        json = { parse = function(s) local v = dk.decode(s); return v end }
+    else
+        json = { parse = function() return nil end }
+    end
+end
 
 local function classify(strat)
     strat = strat:lower()
@@ -360,9 +368,10 @@ local circ_mode = arg[5] or "loop"
 local payload = arg[6] or "tls_client_hello"
 local target = arg[7] or ""
 local nld = tonumber(arg[8]) or 2
+local exact_mode = (arg[9] == "exact")
 
 if not input_file then
-    io.stderr:write("Usage: lua circular-builder.lua <input_file> [fails] [maxtime] [count] [final|loop|rotor] [payload] [target] [nld]\n")
+    io.stderr:write("Usage: lua circular-builder.lua <input_file> [fails] [maxtime] [count] [final|loop|rotor] [payload] [target] [nld] [exact]\n")
     os.exit(1)
 end
 
@@ -393,7 +402,19 @@ else
         io.stderr:write("Error: no strategies found in " .. input_file .. "\n")
         os.exit(2)
     end
-    diverse = select_orthogonal(strats, max_count, target)
+    if exact_mode then
+        diverse = {}
+        local seen_exact = {}
+        for _, s in ipairs(strats) do
+            if not seen_exact[s] then
+                seen_exact[s] = true
+                diverse[#diverse + 1] = s
+                if #diverse >= max_count then break end
+            end
+        end
+    else
+        diverse = select_orthogonal(strats, max_count, target)
+    end
 end
 local script = build_circular(diverse, fails, maxtime, circ_mode, payload, nld, payload_map)
 
