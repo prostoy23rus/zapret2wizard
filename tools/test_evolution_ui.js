@@ -275,7 +275,17 @@ function makeHarness(handlers) {
       execCalls.push(args);
       const cmd = args[0];
       if (cmd === 'memory_dump') {
-        return Promise.resolve({ stdout: JSON.stringify({ domains: {}, subnets: {}, recipes: {}, banned: {} }) });
+        return Promise.resolve({
+          stdout: JSON.stringify({
+            domains: { 'www.youtube.com': { recipe: '--payload=tls_client_hello --lua-desync=multisplit:pos=1', verified: true } },
+            subnets: {},
+            recipes: {},
+            banned: { 'www.youtube.com': [{ h: 'h1', args: '--foo', ts: 1796767000 }] }
+          })
+        });
+      }
+      if (cmd === 'memory_unban_all') {
+        return Promise.resolve({ stdout: JSON.stringify({ ok: true, cleared: 1 }) });
       }
       if (cmd === 'evolve_start') {
         return Promise.resolve({ stdout: JSON.stringify({ success: true, target: args[1], confirm: Number(args[2]), id: '9001' }) });
@@ -539,6 +549,31 @@ function makeHarness(handlers) {
   assert.deepEqual(Array.from(upCall.args), ['catalog_upload', '--url', 'https://relay.example.workers.dev/v1/genomes']);
   assert.equal(upCall.tmo, 60);
   console.log('PASS: GitHub publish button & auto-upload toggle call catalog_upload and catalog_upload_config_set');
+
+  // 10. v0.51.2 UX cleanup: human provider label, no youtubei target, no dead history panel, unban_all button
+  assert.equal(h.byId.get('bcw-evo-hist'), undefined, 'dead История поколений panel must be removed');
+  const tgtOpts = h.findAll(h.byId.get('bcw-evo-target'), n => n.tagName === 'OPTION').map(o => o.attrs.value);
+  assert(!tgtOpts.includes('preset_youtubei'), 'preset_youtubei must not appear in Evolution targets');
+  statusQueue.push({
+    provider: 'AS12389_PJSC_Rostelecom_37.78.194.157_Krasnodar_sni_blocked',
+    running: false,
+    total_genomes: 0,
+    log_age_sec: 999,
+    top: [],
+    nightly_last: { ts: 1796767000, result: 'skipped', reason: 'service healthy', target: 'preset_youtube', mode: 'weekly' }
+  });
+  h.context.refreshEvolution();
+  await flushMicrotasks();
+  assert(summaryEl.textContent.includes('PJSC Rostelecom (AS12389)'), 'provider must format cleanly: ' + summaryEl.textContent);
+  assert(!summaryEl.textContent.includes('37.78.194.157'), 'provider summary must not leak IP: ' + summaryEl.textContent);
+  assert(summaryEl.textContent.includes('сервис здоров'), 'nightly_last skip reason must render: ' + summaryEl.textContent);
+  assert.equal(h.context.evoStopBtn.style.display, 'none', 'stopBtn must be hidden when idle');
+  const unbanBtn = h.findBtn(h.evoPanel, 'Сбросить баны');
+  assert(unbanBtn, 'unban_all button must render in L1/L2 memory panel');
+  unbanBtn.click();
+  await flushMicrotasks();
+  assert(execCalls.some(a => a[0] === 'memory_unban_all'), 'clicking Сбросить баны must call memory_unban_all');
+  console.log('PASS: v0.51.2 Evolution UX (clean provider, hidden idle stopBtn, no youtubei, unban_all)');
 })().catch(err => {
   console.error(err);
   process.exitCode = 1;

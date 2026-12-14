@@ -271,6 +271,15 @@ elseif cmd == "ewma_filter" then
         if o then o:write(table.concat(kept, "\n") .. "\n"); o:close() end
     end
     out({ removed = removed, max_ms = max_ms })
+elseif cmd == "unban_all" then
+    local d = load()
+    local cleared = 0
+    for _, list in pairs(d.banned or {}) do
+        if type(list) == "table" then cleared = cleared + #list end
+    end
+    d.banned = {}
+    save(d)
+    out({ ok = true, cleared = cleared })
 elseif cmd == "clear" then
     os.remove(FILE)
     out({ ok = true })

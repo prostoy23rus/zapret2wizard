@@ -9767,11 +9767,34 @@ scan_busy() {
     ps w 2>/dev/null | grep -qE '[b]lockcheckw-helper (start|apply) ' && return 0
     return 1
 }
+_evolve_record_nightly() {
+    local res="${1:-skipped}" reason="${2:-}" target="${3:-}" mode="${4:-weekly}"
+    local f="${BCW_NIGHTLY_LAST:-/etc/zapret2wizard/.evolve_nightly_last.json}"
+    local dir
+    dir=$(dirname "$f" 2>/dev/null || echo "/etc/zapret2wizard")
+    mkdir -p "$dir" 2>/dev/null || return 0
+    local ts
+    ts=$(date +%s 2>/dev/null || echo 0)
+    # Экранируем только простые ASCII-символы (reason/target/mode внутренние)
+    printf '{"ts":%s,"result":"%s","reason":"%s","target":"%s","mode":"%s"}\n' \
+        "$ts" "$res" "$reason" "$target" "$mode" > "${f}.tmp.$$" 2>/dev/null || return 0
+    mv -f "${f}.tmp.$$" "$f" 2>/dev/null || rm -f "${f}.tmp.$$" 2>/dev/null || true
+}
+
 cmd_evolve_nightly() {
-    [ ! -e /var/run/bcw_service.stopped ] || { echo '{"skipped":true,"reason":"service stopped"}'; return 0; }
-    local marker="/etc/zapret2wizard/.evolve_last"
+    local mode
+    mode=$(uci -q get zapret2wizard.main.evolve_mode 2>/dev/null || echo "weekly")
+    case "$mode" in daily) ;; *) mode="weekly" ;; esac
+
+    if [ -e /var/run/bcw_service.stopped ]; then
+        _evolve_record_nightly "skipped" "service stopped" "" "$mode"
+        echo '{"skipped":true,"reason":"service stopped"}'
+        return 0
+    fi
+    local marker="${BCW_EVOLVE_LAST_MARKER:-/etc/zapret2wizard/.evolve_last}"
     local today=$(date +%Y-%m-%d)
     if [ -f "$marker" ] && [ "$(cat "$marker" 2>/dev/null)" = "$today" ]; then
+        _evolve_record_nightly "skipped" "already ran today" "" "$mode"
         echo '{"skipped":true,"reason":"already ran today"}'
         return 0
     fi
@@ -9782,12 +9805,13 @@ cmd_evolve_nightly() {
     [ -n "$provider" ] || provider="default"
 
     # Ротация по заданному пользователем списку пресетов (UCI main.evolve_targets),
-    # но только среди реально включённых и настроенных пресетов.
+    # только среди реально включённых и настроенных пресетов (кроме youtubei — у него свой авторемонт).
     local doy=$(date +%j | sed 's/^0*//')
     local targets enabled_targets="" t sec n idx target
     targets=$(uci -q get zapret2wizard.main.evolve_targets 2>/dev/null || true)
     [ -n "$targets" ] || targets="preset_youtube preset_discord"
     for t in $targets; do
+        [ "$t" = "preset_youtubei" ] && continue
         sec=$(_strategy_section "$t")
         [ -n "$sec" ] || continue
         [ "$(uci -q get "zapret2wizard.$sec.enabled" 2>/dev/null)" = "1" ] || continue
@@ -9795,6 +9819,7 @@ cmd_evolve_nightly() {
         enabled_targets="${enabled_targets:+$enabled_targets }$t"
     done
     if [ -z "$enabled_targets" ]; then
+        _evolve_record_nightly "skipped" "no enabled targets" "" "$mode"
         echo '{"skipped":true,"reason":"no enabled targets"}'
         return 0
     fi
@@ -9805,44 +9830,67 @@ cmd_evolve_nightly() {
     [ -n "$target" ] || target=$(echo "$enabled_targets" | awk '{print $1}')
 
     if scan_busy || [ -f /tmp/bcw_scan_paused ]; then
+        _evolve_record_nightly "skipped" "busy" "$target" "$mode"
         echo '{"skipped":true,"reason":"busy"}'
         return 0
     fi
 
-    # Адаптивность: если сервис сейчас здоров — ночью не трогаем (кроме воскресенья).
+    # Адаптивность: в режиме weekly при здоровом сервисе запускаемся только в воскресенье;
+    # в режиме daily — запускаемся ежедневно, чтобы искать быстрее/стабильнее.
     cmd_test "$target" "" > /tmp/bcw_night_test.json 2>/dev/null
     local healthy=0
     grep -q '"all_ok":true' /tmp/bcw_night_test.json && healthy=1
     rm -f /tmp/bcw_night_test.json
     local dow=$(date +%u)
-    if [ "$healthy" = "1" ] && [ "$dow" != "7" ]; then
+    if [ "$mode" != "daily" ] && [ "$healthy" = "1" ] && [ "$dow" != "7" ]; then
+        _evolve_record_nightly "skipped" "service healthy" "$target" "$mode"
         echo '{"skipped":true,"reason":"service healthy"}'
         return 0
     fi
 
-    mkdir -p /etc/zapret2wizard 2>/dev/null || true
-    echo "$today" > "$marker"
+    local start_reason="daily"
+    if [ "$healthy" != "1" ]; then
+        start_reason="unhealthy"
+    elif [ "$mode" != "daily" ]; then
+        start_reason="sunday"
+    fi
+    _evolve_record_nightly "started" "$start_reason" "$target" "$mode"
 
-    echo "{\"started\":true,\"target\":\"$target\",\"provider\":\"$provider\",\"healthy\":$healthy}"
+    mkdir -p "$(dirname "$marker")" 2>/dev/null || true
+    echo "$today" > "$marker" 2>/dev/null || true
+
+    echo "{\"started\":true,\"target\":\"$target\",\"provider\":\"$provider\",\"healthy\":$healthy,\"mode\":\"$mode\"}"
     /usr/bin/blockcheckw-helper evolve --target "$target" --count 8 --verify 6 --tests 2 --sleep 2 >>/tmp/bcw_evolve.log 2>&1
 }
 
 # Установка cron-задачи ночного самообучения.
 cmd_evolve_night_get() {
-    local eh em targets ce enabled_json=true
+    local eh em targets ce mode enabled_json=true last_json="null"
     eh=$(uci -q get zapret2wizard.main.evolve_hour 2>/dev/null || echo 6)
     em=$(uci -q get zapret2wizard.main.evolve_minute 2>/dev/null || echo 10)
     targets=$(uci -q get zapret2wizard.main.evolve_targets 2>/dev/null || echo "preset_youtube preset_discord")
     ce=$(uci -q get zapret2wizard.main.cron_evolve 2>/dev/null || echo 1)
+    mode=$(uci -q get zapret2wizard.main.evolve_mode 2>/dev/null || echo "weekly")
+    case "$mode" in daily) ;; *) mode="weekly" ;; esac
     [ "$ce" = "0" ] && enabled_json=false
-    echo "{\"enabled\":$enabled_json,\"hour\":\"$eh\",\"minute\":\"$em\",\"targets\":\"$targets\"}"
+    local lf="${BCW_NIGHTLY_LAST:-/etc/zapret2wizard/.evolve_nightly_last.json}"
+    if [ -s "$lf" ]; then
+        local raw
+        raw=$(tr -d '\r\n' < "$lf" 2>/dev/null || true)
+        case "$raw" in '{'*'}') last_json="$raw" ;; esac
+    fi
+    echo "{\"enabled\":$enabled_json,\"hour\":\"$eh\",\"minute\":\"$em\",\"targets\":\"$targets\",\"mode\":\"$mode\",\"last_run\":$last_json}"
 }
 
 cmd_evolve_night_set() {
-    local set_en="" h="" m="" targets=""
+    local set_en="" set_mode="" h="" m="" targets="" clean_targets="" t
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --enabled) set_en="${2:-1}"; shift 2 ;;
+            --mode)
+                case "${2:-weekly}" in daily) set_mode="daily" ;; *) set_mode="weekly" ;; esac
+                shift 2
+                ;;
             --time)
                 case "${2:-}" in
                     *:*) h="${2%%:*}"; m="${2#*:}" ;;
@@ -9862,14 +9910,21 @@ cmd_evolve_night_set() {
     case "$m" in ""|*[!0-9]*) m=10 ;; esac
     [ "$h" -ge 0 ] && [ "$h" -le 23 ] || { echo '{"success":false,"error":"час вне диапазона"}'; return 1; }
     [ "$m" -ge 0 ] && [ "$m" -le 59 ] || { echo '{"success":false,"error":"минута вне диапазона"}'; return 1; }
-    [ -n "$targets" ] || targets="preset_youtube preset_discord"
+    for t in $targets; do
+        [ "$t" = "preset_youtubei" ] && continue
+        clean_targets="${clean_targets:+$clean_targets }$t"
+    done
+    [ -n "$clean_targets" ] || clean_targets="preset_youtube preset_discord"
     if [ -n "$set_en" ]; then
         case "$set_en" in 0) set_en=0 ;; *) set_en=1 ;; esac
         uci -q set zapret2wizard.main.cron_evolve="$set_en"
     fi
+    if [ -n "$set_mode" ]; then
+        uci -q set zapret2wizard.main.evolve_mode="$set_mode"
+    fi
     uci -q set zapret2wizard.main.evolve_hour="$h"
     uci -q set zapret2wizard.main.evolve_minute="$m"
-    uci -q set zapret2wizard.main.evolve_targets="$targets"
+    uci -q set zapret2wizard.main.evolve_targets="$clean_targets"
     uci -q commit zapret2wizard || true
     cmd_cron_install >/dev/null 2>&1 || true
     echo '{"success":true}'
@@ -13866,6 +13921,7 @@ case "$1" in
     memory_stats) mem stats ;;
     memory_dump) mem dump ;;
     memory_clear) mem clear ;;
+    memory_unban_all) mem unban_all ;;
     memory_fail) shift; mem fail "$@" ;;
     memory_forget) shift; mem forget "$@" ;;
     memory_rank) shift; mem rank "$@" ;;

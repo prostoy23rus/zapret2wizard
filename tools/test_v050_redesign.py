@@ -513,10 +513,88 @@ _canary_auto_heal preset_discord
         self.assertIn("APPLY:--target preset_discord --script " + fb_strat, ev2)
         self.assertIn("NOTIFY:ok:Автопилот переключил preset_discord на резерв", ev2)
 
-        # Evolution spoilers in main.js
+        # Evolution spoilers in main.js (v0.51.2: История поколений removed, Каталог promoted, unban_all added)
         js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
-        for tok in ("bcw-evo-spoiler", "bcw-evo-cfg-spoiler", "bcw-evo-mem-spoiler", "bcw-evo-hist-spoiler", "bcw-mem-spoiler"):
+        for tok in ("bcw-evo-spoiler", "bcw-evo-cfg-spoiler", "bcw-evo-mem-spoiler", "bcw-mem-spoiler", "bcw-evo-catalog-btn", "memory_unban_all"):
             self.assertIn(tok, js, f"Missing {tok} in main.js")
+        self.assertNotIn("bcw-evo-hist-spoiler", js)
+
+    def test_evolve_provider_strips_ip_and_block_type(self):
+        evolve_lua = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/evolve.lua"
+        st_file = self.work / "status_ip.json"
+        st_file.write_text(json.dumps({
+            "isp": "AS12389 PJSC Rostelecom | 37.78.194.157 | Krasnodar, Krasnodar Krai, RU",
+            "block_type": "sni_blocked",
+        }), encoding="utf-8")
+        r = subprocess.run([LUA, str(evolve_lua), "provider", str(st_file)], env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.strip(), "AS12389_PJSC_Rostelecom")
+
+        st_empty = self.work / "status_empty.json"
+        st_empty.write_text(json.dumps({"isp": "", "block_type": "unknown"}), encoding="utf-8")
+        r2 = subprocess.run([LUA, str(evolve_lua), "provider", str(st_empty)], env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+        self.assertEqual(r2.stdout.strip(), "auto_unknown")
+
+    def test_strategy_memory_unban_all(self):
+        mem_lua = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/strategy_memory.lua"
+        mem_file = self.work / "strategy_memory.json"
+        mem_file.write_text(json.dumps({
+            "domains": {"www.youtube.com": {"recipe": "--payload=tls_client_hello --lua-desync=multisplit:pos=1", "verified": True, "ts": 2000000000}},
+            "subnets": {},
+            "recipes": {},
+            "banned": {
+                "www.youtube.com": [{"h": "h1", "args": "a", "ts": 100}, {"h": "h2", "args": "b", "ts": 101}],
+                "discord.com": [{"h": "h3", "args": "c", "ts": 102}],
+            },
+        }), encoding="utf-8")
+        env = dict(self.env, BCW_STRATEGY_MEMORY_FILE=str(mem_file))
+        r = subprocess.run([LUA, str(mem_lua), "unban_all"], env=env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = json.loads(r.stdout.strip())
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["cleared"], 3)
+        saved = json.loads(mem_file.read_text(encoding="utf-8"))
+        self.assertEqual(len(saved["banned"]), 0)
+        self.assertIn("www.youtube.com", saved["domains"])
+
+    def test_evolve_nightly_mode_and_last_run_json(self):
+        last_json = self.work / "evolve_nightly_last.json"
+        marker = self.work / "evolve_last_marker"
+        r = self.run_helper_sh(f"""
+export BCW_NIGHTLY_LAST="{last_json}"
+export BCW_EVOLVE_LAST_MARKER="{marker}"
+cmd_evolve_night_set --enabled 1 --mode weekly --time 04:15 preset_youtube preset_youtubei
+uci set zapret2wizard.BlockcheckW_YouTube.enabled=1
+uci set zapret2wizard.BlockcheckW_YouTube.script='--payload=tls_client_hello --lua-desync=multisplit:pos=1'
+scan_busy() {{ return 1; }}
+evolve_provider() {{ echo AS12389_PJSC_Rostelecom; }}
+cmd_test() {{ echo '{{"all_ok":true}}'; }}
+date() {{
+    if [ "$1" = "+%u" ]; then echo 2; else command date "$@"; fi
+}}
+skip_out=$(cmd_evolve_nightly)
+get_out=$(cmd_evolve_night_get)
+cmd_evolve_night_set --enabled 1 --mode daily --time 04:15 preset_youtube
+get_daily=$(cmd_evolve_night_get)
+printf '%s\\n%s\\n%s\\n' "$skip_out" "$get_out" "$get_daily"
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        lines = r.stdout.strip().splitlines()
+        # First line is {"success":true} from cmd_evolve_night_set, then skip_out, get_out, {"success":true}, get_daily
+        skip_obj = json.loads(lines[-3])
+        get_obj = json.loads(lines[-2])
+        daily_obj = json.loads(lines[-1])
+        self.assertTrue(skip_obj["skipped"])
+        self.assertEqual(skip_obj["reason"], "service healthy")
+        self.assertEqual(get_obj["mode"], "weekly")
+        self.assertNotIn("preset_youtubei", get_obj["targets"])
+        self.assertIsInstance(get_obj["last_run"], dict)
+        self.assertEqual(get_obj["last_run"]["result"], "skipped")
+        self.assertEqual(get_obj["last_run"]["reason"], "service healthy")
+        self.assertEqual(get_obj["last_run"]["target"], "preset_youtube")
+        self.assertEqual(daily_obj["mode"], "daily")
+        self.assertTrue(last_json.exists())
 
 
 if __name__ == "__main__":

@@ -839,13 +839,23 @@ local function mode_provider()
     local status_path = arg[2] or "/tmp/blockcheckw_status.json"
     local st = read_json(status_path, true) or {}
     local isp = tostring(st.isp or st.provider or "")
-    local bt = tostring(st.block_type or "unknown")
-    if isp == "" or isp == "nil" or isp == "unknown" then
-        isp = "auto"
+    -- Убираем хвост «| IP | City, Region, CC» из вывода blockcheckw,
+    -- а также любые IPv4/IPv6 и непостоянный block_type, чтобы смена
+    -- динамического IP провайдера не создавала пустую корзину геномов.
+    isp = isp:gsub("%s*|.*$", "")
+    isp = isp:gsub("%d+%.%d+%.%d+%.%d+", "")
+    isp = isp:gsub("[%x:]+:[%x:]+", "")
+    isp = isp:gsub("^%s+", ""):gsub("%s+$", "")
+    if isp == "" or isp == "nil" or isp == "unknown" or isp == "auto" then
+        print("auto_unknown")
+        return
     end
-    -- ключ провайдера: только безопасные символы
-    local key = (isp .. "_" .. bt):gsub("[^%w%-%._]", "_"):gsub("_+", "_")
-    if #key > 80 then key = key:sub(1, 80) end
+    local key = isp:gsub("[^%w%-%._]", "_"):gsub("_+", "_"):gsub("^_+", ""):gsub("_+$", "")
+    if key == "" then
+        print("auto_unknown")
+        return
+    end
+    if #key > 64 then key = key:sub(1, 64):gsub("_+$", "") end
     print(key)
 end
 
@@ -1011,9 +1021,18 @@ local function mode_status()
 
     local by_target = {}
     local top = {}
+    local failed_seen = {}
     local failed_count = 0
-    if type(prov.failed) == "table" then
-        for _ in pairs(prov.failed) do failed_count = failed_count + 1 end
+    for _, skey in ipairs(sibling_providers(db, provider)) do
+        local sp = db.providers[skey]
+        if sp and type(sp.failed) == "table" then
+            for fid in pairs(sp.failed) do
+                if not failed_seen[fid] then
+                    failed_seen[fid] = true
+                    failed_count = failed_count + 1
+                end
+            end
+        end
     end
     for id, g in pairs(merged) do
         if g.args then
@@ -1106,7 +1125,7 @@ local function mode_status()
     local last_run = 0
     if #hist > 0 then last_run = hist[#hist].ts or 0 end
 
-    -- Время читаем из реальной cron-записи bcw-evolve; fallback 06:10.
+    -- Время и режим читаем из UCI + реальной cron-записи bcw-evolve; fallback 06:10 / weekly.
     local nightly_enabled = true
     local ce = io.popen("uci -q get zapret2wizard.main.cron_evolve 2>/dev/null")
     if ce then
@@ -1114,6 +1133,16 @@ local function mode_status()
         ce:close()
         if cv and cv:match("^%s*0%s*$") then nightly_enabled = false end
     end
+    local evolve_mode = "weekly"
+    local cm = io.popen("uci -q get zapret2wizard.main.evolve_mode 2>/dev/null")
+    if cm then
+        local mv = cm:read("*l")
+        cm:close()
+        if mv and mv:match("^%s*daily%s*$") then evolve_mode = "daily" end
+    end
+    local nightly_last_path = os.getenv("BCW_NIGHTLY_LAST") or "/etc/zapret2wizard/.evolve_nightly_last.json"
+    local nightly_last = read_json(nightly_last_path, true)
+    if type(nightly_last) ~= "table" then nightly_last = nil end
     local lt = os.date("*t")
     local nh, nm = 6, 10
     local has_cron = false
@@ -1146,7 +1175,8 @@ local function mode_status()
         last_run = last_run,
         next_run = next_run,
         nightly_enabled = nightly_enabled and has_cron,
-        schedule = { enabled = nightly_enabled and has_cron, hour = nh, minute = nm },
+        nightly_last = nightly_last,
+        schedule = { enabled = nightly_enabled and has_cron, hour = nh, minute = nm, mode = evolve_mode },
         by_target = by_target,
         total_genomes = #top,
         failed_count = failed_count,
