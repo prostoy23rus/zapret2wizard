@@ -376,6 +376,148 @@ printf '%s|%s|%s|%s\\n' "$td" "$ip_bad" "$cdn_bad" "$tme_ip"
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(r.stdout.strip(), "cdn-telegram.org|0|0|149.154.167.99")
 
+    def test_persistent_results_dir_preserves_strategies_on_empty_scan(self):
+        helper_txt = HELPER.read_text(encoding="utf-8")
+        self.assertIn('/etc/zapret2wizard/results', helper_txt)
+        res_dir = self.work / "persist_results"
+        r = self.run_helper_sh(
+            f"""
+RESULTS_DIR="{res_dir}"
+save_results preset_youtube '[{{"args":"--payload=tls_client_hello --lua-desync=multisplit:pos=1"}}]'
+save_results preset_youtube '[]'
+cmd_results preset_youtube
+"""
+        )
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        data = json.loads(r.stdout.strip())
+        self.assertEqual(data["target"], "preset_youtube")
+        self.assertEqual(len(data["strategies"]), 1, "Empty scan must not wipe previously found strategies")
+
+    def test_evolve_no_zero_ok_pollution_target_gen_and_family_shortlist(self):
+        genomes = self.work / "genomes_clean.json"
+        # Seed one proven YouTube genome, one proven Instagram genome, and one legacy 0/1 dead record
+        genomes.write_text(
+            json.dumps({
+                "providers": {
+                    "AS12389": {
+                        "genomes": {
+                            "dead0001": {"args": "--payload=tls_client_hello --lua-desync=fake:blob=0x00000000", "ok": 0, "fail": 3, "best": 0, "last": 1000, "target": "preset_instagram"},
+                            "yt000001": {"args": "--payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld", "ok": 3, "fail": 0, "runs": 3, "okruns": 3, "stability": 100, "best": 900000, "last": 2000, "target": "preset_youtube", "targets": {"preset_youtube": {"ok": 3, "fail": 0}}},
+                            "ig000001": {"args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host=vk.com:tcp_ts=-600000", "ok": 2, "fail": 0, "runs": 2, "okruns": 2, "stability": 100, "best": 12000, "last": 2001, "target": "preset_instagram", "targets": {"preset_instagram": {"ok": 2, "fail": 0}}},
+                        }
+                    }
+                }
+            }),
+            encoding="utf-8",
+        )
+        # Status must hide dead0001 (ok=0) and report failed_count >= 1
+        st_p = subprocess.run([LUA, str(EVOLVE), "status", str(genomes), "AS12389"], env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(st_p.returncode, 0, st_p.stderr + st_p.stdout)
+        st = json.loads(st_p.stdout)
+        self.assertEqual(st["total_genomes"], 2)
+        self.assertGreaterEqual(st.get("failed_count", 0), 1)
+        self.assertTrue(all(g["ok"] > 0 for g in st["top"]))
+
+        # Update with a newly failing candidate must NOT add it to genomes, and must prune legacy dead0001
+        cands = self.work / "cands_fail.json"
+        scan = self.work / "scan_fail.json"
+        verified = self.work / "ver_fail.txt"
+        cands.write_text(json.dumps([{"id": "badbad01", "args": "--payload=tls_client_hello --lua-desync=multisplit:pos=8,12"}]), encoding="utf-8")
+        scan.write_text(json.dumps({"strategies": []}), encoding="utf-8")
+        verified.write_text("badbad01|0|0|1|0\n", encoding="utf-8")
+        up_p = subprocess.run([LUA, str(EVOLVE), "update", str(genomes), "AS12389", str(cands), str(scan), str(verified), "preset_instagram"], env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(up_p.returncode, 0, up_p.stderr + up_p.stdout)
+        db = json.loads(genomes.read_text(encoding="utf-8"))
+        gmap = db["providers"]["AS12389"]["genomes"]
+        self.assertNotIn("badbad01", gmap)
+        self.assertNotIn("dead0001", gmap)
+        self.assertIn("badbad01", db["providers"]["AS12389"].get("failed", {}))
+
+        # Target-aware gen prioritizes ig000001 first for preset_instagram
+        corpus = self.work / "ig_corpus.txt"
+        gen_p = subprocess.run([LUA, str(EVOLVE), "gen", str(genomes), "AS12389", str(corpus), "www.instagram.com", "6", "preset_instagram"], env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(gen_p.returncode, 0, gen_p.stderr + gen_p.stdout)
+        gen_cands = json.loads((self.work / "ig_corpus.txt.candidates").read_text(encoding="utf-8"))
+        self.assertIn("hostfakesplit:host=vk.com", gen_cands[0]["args"])
+
+        # Shortlist interleaves families round-robin while keeping candidate #1 first
+        sl_cands = self.work / "sl_cands.json"
+        sl_scan = self.work / "sl_scan.json"
+        entries = [
+            {"id": "00000001", "args": "--payload=tls_client_hello --lua-desync=multisplit:pos=1"},
+            {"id": "00000002", "args": "--payload=tls_client_hello --lua-desync=multidisorder:pos=1"},
+            {"id": "00000003", "args": "--payload=tls_client_hello --lua-desync=multidisorder:pos=midsld"},
+            {"id": "00000004", "args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host=vk.com"},
+            {"id": "00000005", "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=multidisorder:pos=1"},
+        ]
+        sl_cands.write_text(json.dumps(entries), encoding="utf-8")
+        sl_scan.write_text(json.dumps({"strategies": [{"args": e["args"]} for e in entries]}), encoding="utf-8")
+        sl_p = subprocess.run([LUA, str(EVOLVE), "shortlist", str(sl_cands), str(sl_scan), "4"], env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(sl_p.returncode, 0, sl_p.stderr + sl_p.stdout)
+        sl_ids = [line.split("|")[0] for line in sl_p.stdout.strip().splitlines()]
+        self.assertEqual(sl_ids[0], "00000001")
+        # Must pick diverse families (00000002, 00000004, 00000005) before second multidisorder (00000003)
+        self.assertEqual(set(sl_ids), {"00000001", "00000002", "00000004", "00000005"})
+
+    def test_autopilot_staged_heal_and_evo_spoilers_ui(self):
+        # Stage 1 recovers via restart/DNS without running evolution
+        events = self.work / "ap_events.log"
+        r1 = self.run_helper_sh(
+            f"""
+EVENTS="{events}"
+scan_busy() {{ return 1; }}
+_svc_heal() {{ echo HEAL >> "$EVENTS"; return 0; }}
+_svc_running() {{ return 0; }}
+nft() {{ return 0; }}
+dns_fix_instagram() {{ echo DNS_IG >> "$EVENTS"; }}
+_canary_probe_url() {{ echo "1|200|0.4|12000"; }}
+history_add() {{ :; }}
+bcw_notify_push() {{ echo "NOTIFY:$1:$3" >> "$EVENTS"; }}
+_canary_auto_heal preset_instagram
+"""
+        )
+        self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+        ev1 = events.read_text(encoding="utf-8")
+        self.assertIn("DNS_IG", ev1)
+        self.assertIn("HEAL", ev1)
+        self.assertIn("NOTIFY:ok:Автопилот восстановил preset_instagram", ev1)
+
+        # Stage 2 switches to proven fallback from persistent results when Stage 1 probe still fails
+        events2 = self.work / "ap_events2.log"
+        res_dir = self.work / "ap_res"
+        res_dir.mkdir(parents=True, exist_ok=True)
+        fb_strat = "--payload=tls_client_hello --lua-desync=hostfakesplit:host=vk.com:tcp_ts=-600000"
+        (res_dir / "preset_discord.json").write_text(json.dumps({"target": "preset_discord", "strategies": [{"args": fb_strat}]}), encoding="utf-8")
+        r2 = self.run_helper_sh(
+            f"""
+EVENTS="{events2}"
+RESULTS_DIR="{res_dir}"
+BCW_GENOMES_FILE="{self.work}/no_genomes.json"
+MEM_FILE="{self.work}/no_mem.json"
+scan_busy() {{ return 1; }}
+_svc_heal() {{ return 0; }}
+_svc_running() {{ return 0; }}
+nft() {{ return 0; }}
+dns_fix_discord() {{ :; }}
+evolve_provider() {{ echo AS12389; }}
+_canary_probe_url() {{ echo "0|000|3.0|0"; }}
+cmd_apply() {{ echo "APPLY:$*" >> "$EVENTS"; printf '{{"success":true,"all_ok":true,"target":"preset_discord","script":"%s"}}\\n' "{fb_strat}"; }}
+bcw_apply_accepted() {{ return 0; }}
+history_add() {{ :; }}
+bcw_notify_push() {{ echo "NOTIFY:$1:$3" >> "$EVENTS"; }}
+_canary_auto_heal preset_discord
+"""
+        )
+        self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+        ev2 = events2.read_text(encoding="utf-8")
+        self.assertIn("APPLY:--target preset_discord --script " + fb_strat, ev2)
+        self.assertIn("NOTIFY:ok:Автопилот переключил preset_discord на резерв", ev2)
+
+        # Evolution spoilers in main.js
+        js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
+        for tok in ("bcw-evo-spoiler", "bcw-evo-cfg-spoiler", "bcw-evo-mem-spoiler", "bcw-evo-hist-spoiler", "bcw-mem-spoiler"):
+            self.assertIn(tok, js, f"Missing {tok} in main.js")
+
 
 if __name__ == "__main__":
     unittest.main()

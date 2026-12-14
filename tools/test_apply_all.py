@@ -281,8 +281,14 @@ mem() {{ echo "MEM:$*" >> "$EVENTS"; }}
             "positionNotifPopover",
             "setNotifOpen",
             ".bcw-notif-popover{position:fixed;",
+            "bcw-diag-card",
+            "bcw-diag-card-full",
+            "bcw-diag-btn",
+            "bcw-tspu-proto-grid",
+            "initTspuCard",
         ):
             self.assertIn(token, js, f"Missing {token} in main.js")
+        self.assertNotIn("if (d.notes)", js, "Old broken d.notes check still present")
 
         # cmd_apply_all_bg must create missing BCW_OPS_DIR cleanly and return started:true or inner JSON error
         ops_root = Path(self.env["BCW_OPS_DIR"])
@@ -302,6 +308,13 @@ mem() {{ echo "MEM:$*" >> "$EVENTS"; }}
         fc_fn = helper_src2[helper_src2.index("_scan_foreign_conflicts() {"):helper_src2.index("scan_preflight() {")]
         self.assertIn("bcwprobe", fc_fn)
         self.assertIn("--qnum=65302", fc_fn)
+
+        tspu_fn = helper_src2[helper_src2.index("cmd_tspu_class() {"):helper_src2.index("cmd_tspu_class_run() {")]
+        self.assertIn('/tmp/bcw_tspu_status.json', tspu_fn)
+        self.assertIn('3>&-', tspu_fn)
+        tspu_st_fn = helper_src2[helper_src2.index("cmd_tspu_class_status() {"):helper_src2.index("cmd_tspu_class_report() {")]
+        self.assertIn('"state":"running"', tspu_st_fn)
+        self.assertIn('Процесс классификации завершился досрочно', tspu_st_fn)
 
     def test_winner_reapply_retry_and_active_fallback(self):
         s_fast = "--payload=tls_client_hello --lua-desync=poly_rotor:mode=mix:delay_max=22:tcp_ts=-600000"

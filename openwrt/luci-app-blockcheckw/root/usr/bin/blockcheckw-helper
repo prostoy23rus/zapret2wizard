@@ -10,7 +10,7 @@ PID_FILE="/var/run/blockcheckw.pid"
 LOG_FILE="/tmp/blockcheckw_run.log"
 OUTPUT_VANILLA="/tmp/blockcheckw_vanilla.txt"
 OUTPUT_SCAN="/tmp/blockcheckw_scan.json"
-RESULTS_DIR="/tmp/bcw_results"
+RESULTS_DIR="${BCW_RESULTS_DIR:-/etc/zapret2wizard/results}"
 OUTPUT_CIRCULAR="/tmp/blockcheckw_circular.txt"
 TURBO_FILE="/tmp/blockcheckw_turbo.txt"
 PRESETS_FILE="/usr/share/blockcheckw/zapret2_presets.json"
@@ -1629,21 +1629,45 @@ generate_adaptive_corpus() {
 EOF
 }
 
-# Результаты подбора храним по цели: у каждого сервиса свой список, и при
-# переключении в интерфейсе показывается именно он.
+# Результаты подбора храним постоянно в /etc/zapret2wizard/results по цели:
+# у каждого сервиса свой список, он переживает перезагрузку роутера и не
+# затирается пустым списком при повторном скане с 0 новых совпадений.
+_results_file_has_strategies() {
+    local f="$1"
+    [ -s "$f" ] && grep -q '"strategies":\[[^]]' "$f" 2>/dev/null
+}
+
 save_results() {
-    local t="${1:-}" js="${2:-[]}"
+    local t="${1:-}" js="${2:-[]}" force="${3:-0}" f tmp
     [ -n "$t" ] || return 0
+    f="$RESULTS_DIR/$t.json"
+    if [ "$force" != "1" ] && [ "$js" = "[]" ] && _results_file_has_strategies "$f"; then
+        return 0
+    fi
     mkdir -p "$RESULTS_DIR" 2>/dev/null || true
-    printf '{"target":"%s","ts":%s,"strategies":%s}\n' "$t" "$(date +%s)" "$js" \
-        > "$RESULTS_DIR/$t.json" 2>/dev/null || true
+    tmp="$f.tmp.$$"
+    if printf '{"target":"%s","ts":%s,"strategies":%s}\n' "$t" "$(date +%s)" "$js" > "$tmp" 2>/dev/null; then
+        chmod 644 "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$f" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+    else
+        rm -f "$tmp" 2>/dev/null || true
+    fi
 }
 
 cmd_results() {
-    local t="${1:-}" f
+    local t="${1:-}" f legacy
     [ -n "$t" ] || { echo '{"target":"","strategies":[]}'; return 0; }
     f="$RESULTS_DIR/$t.json"
-    if [ -f "$f" ]; then cat "$f"; else printf '{"target":"%s","strategies":[]}\n' "$t"; fi
+    legacy="/tmp/bcw_results/$t.json"
+    if [ -s "$f" ]; then
+        cat "$f"
+    elif [ -s "$legacy" ]; then
+        mkdir -p "$RESULTS_DIR" 2>/dev/null || true
+        cp -f "$legacy" "$f" 2>/dev/null && chmod 644 "$f" 2>/dev/null || true
+        cat "$legacy"
+    else
+        printf '{"target":"%s","strategies":[]}\n' "$t"
+    fi
 }
 
 # Провайдеры (РФ) отдают NXDOMAIN на заблокированные домены, и сканер
@@ -8425,6 +8449,12 @@ cmd_health_tick() {
         return 0
     fi
 
+    # Самовосстановление фонового сторожа (Автопилота), если он упал или был убит OOM.
+    if [ "$(uci -q get zapret2wizard.main.canary 2>/dev/null || echo 1)" != "0" ] && _svc_running && ! canary_alive; then
+        local _civ=$(uci -q get zapret2wizard.main.canary_interval 2>/dev/null || echo 60)
+        cmd_canary_start preset_youtube "${_civ:-60}" >/dev/null 2>&1 || true
+    fi
+
     # Закреплённые IP Instagram/Discord могли умереть, как и локальный DoH-порт:
     # перепроверяем при каждом тике, не дожидаясь ночной эволюции.
     dns_fix_discord >/dev/null 2>&1 || true
@@ -8802,9 +8832,9 @@ cmd_evolve_start() {
         return 1
     fi
     if command -v setsid >/dev/null 2>&1; then
-        ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec setsid /usr/bin/blockcheckw-helper evolve --target "$target" --count 12 --verify 0 --tests 3 --sleep 2 --confirm "$confirm" </dev/null >/tmp/bcw_evolve.log 2>&1 ) &
+        ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec setsid /usr/bin/blockcheckw-helper evolve --target "$target" --count 12 --verify 6 --tests 3 --sleep 2 --confirm "$confirm" </dev/null >/tmp/bcw_evolve.log 2>&1 ) &
     else
-        ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec /usr/bin/blockcheckw-helper evolve --target "$target" --count 12 --verify 0 --tests 3 --sleep 2 --confirm "$confirm" </dev/null >/tmp/bcw_evolve.log 2>&1 ) &
+        ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec /usr/bin/blockcheckw-helper evolve --target "$target" --count 12 --verify 6 --tests 3 --sleep 2 --confirm "$confirm" </dev/null >/tmp/bcw_evolve.log 2>&1 ) &
     fi
     local evo_id="" _i=0
     while [ "$_i" -lt 5 ]; do
@@ -8983,7 +9013,7 @@ cmd_evolve_nightly() {
     echo "$today" > "$marker"
 
     echo "{\"started\":true,\"target\":\"$target\",\"provider\":\"$provider\",\"healthy\":$healthy}"
-    /usr/bin/blockcheckw-helper evolve --target "$target" --count 8 --verify 0 --tests 2 --sleep 2 >>/tmp/bcw_evolve.log 2>&1
+    /usr/bin/blockcheckw-helper evolve --target "$target" --count 8 --verify 6 --tests 2 --sleep 2 >>/tmp/bcw_evolve.log 2>&1
 }
 
 # Установка cron-задачи ночного самообучения.
@@ -9269,11 +9299,11 @@ cmd_evolve() (
         export BCW_WIZARD_DPI=1
     fi
     local gen_out gen_err=/tmp/bcw_evolve_gen.err
-    gen_out=$(lua "$evo" gen "$genomes" "$provider" "$corpus" "$domain" "$count" 2>"$gen_err")
+    gen_out=$(lua "$evo" gen "$genomes" "$provider" "$corpus" "$domain" "$count" "$target" 2>"$gen_err")
     if [ ! -s "$corpus" ]; then
         # один ретрай: генератор мог упасть на кривом геноме в памяти
         sleep 1
-        gen_out=$(lua "$evo" gen "$genomes" "$provider" "$corpus" "$domain" "$count" 2>>"$gen_err")
+        gen_out=$(lua "$evo" gen "$genomes" "$provider" "$corpus" "$domain" "$count" "$target" 2>>"$gen_err")
     fi
     local gen_count=$(printf '%s' "$gen_out" | grep -o '"generated":[0-9]*' | head -n 1 | cut -d: -f2)
     local gen_crossed=$(printf '%s' "$gen_out" | grep -o '"crossed":[0-9]*' | head -n 1 | cut -d: -f2)
@@ -9296,12 +9326,17 @@ cmd_evolve() (
     # Текущая применённая стратегия — всегда в корпусе эволюции: это
     # заведомо рабочая база, и отчёт не должен говорить «0 рабочих»,
     # когда в конфиге стоит работающая стратегия (issue #11).
-    local applied_script="" _apkg _asec
+    local applied_script="" _apkg _asec _seed_src=""
     _apkg=$(_strategy_pkg)
     _asec=$(_strategy_section "$target")
     [ -n "$_asec" ] && applied_script=$(uci -q get "$_apkg.$_asec.script" 2>/dev/null)
-    if [ -s "$OUTPUT_SCAN" ] || [ -n "$applied_script" ]; then
-        lua - "$OUTPUT_SCAN" "$corpus" "$corpus.candidates" "$domain" "$applied_script" << 'EVOSEED' 2>/dev/null
+    if [ -s "$RESULTS_DIR/$target.json" ]; then
+        _seed_src="$RESULTS_DIR/$target.json"
+    elif [ -s "$OUTPUT_SCAN" ]; then
+        _seed_src="$OUTPUT_SCAN"
+    fi
+    if [ -n "$_seed_src" ] || [ -n "$applied_script" ]; then
+        lua - "$_seed_src" "$corpus" "$corpus.candidates" "$domain" "$applied_script" << 'EVOSEED' 2>/dev/null
 local json = require("luci.jsonc")
 local scan_path, corpus_path, cand_path, domain, applied = arg[1], arg[2], arg[3], arg[4], arg[5] or ""
 local function hash(s)
@@ -9382,6 +9417,7 @@ EVOSEED
     shortlist=$(lua "$evo" shortlist "$corpus.candidates" "$scan" "$verify_n_eff" 2>/dev/null)
 
     local verified_lines="" applied=0 stable_count=0 best_args="" best_bytes=0
+    local best_okruns=0 best_ms=999999
     local tried_total=0 tried_done=0
     [ -n "$shortlist" ] && tried_total=$(printf '%s\n' "$shortlist" | grep -c '|')
     [ "${tried_total:-0}" -gt 0 ] || tried_total=$verify_n_eff
@@ -9445,12 +9481,15 @@ EVOSEED
         b=$(printf '%s' "$res" | grep -o '"size_bytes":[0-9]*' | head -n 1 | cut -d: -f2)
         [ -n "$b" ] && minbytes=$b
 
-        # серия замеров: стабильность важнее одного удачного ответа
+        # серия замеров: стабильность важнее одного удачного ответа;
+        # если набрать проходной балл уже невозможно — прерываем серию досрочно.
+        local need_ok=$(( (tests + 1) / 2 ))
+        local total_ms=0 ok_ms_cnt=0
         while [ "$t" -lt "$tests" ]; do
             t=$((t + 1))
             _evo_track "проверка кандидата $tried_done/$tried_total (тест $t/$tests)" "$tried_done" "$tried_total"
             echo "[$(_evo_ts)] … кандидат $tried_done/$tried_total: тест стабильности $t/$tests ($(( $(date +%s) - cand_t0 ))с)"
-            local r s
+            local r s tm_ms
             r=$(_timed_test 240 "$target" "" | tail -n 1)
             s=$(printf '%s' "$r" | grep -o '"size_bytes":[0-9]*' | head -n 1 | cut -d: -f2)
             if printf '%s' "$r" | grep -q '"all_ok":true'; then
@@ -9458,25 +9497,55 @@ EVOSEED
                 if [ -n "$s" ] && { [ "$minbytes" -eq 0 ] || [ "$s" -lt "$minbytes" ]; }; then
                     minbytes=$s
                 fi
+                tm_ms=$(printf '%s' "$r" | sed -n 's/.*"time_sec":"\([0-9]*\)\.\([0-9][0-9]*\)".*/\1 \2/p' | head -n 1 | awk '{printf "%d", $1*1000 + substr($2"000",1,3)+0}' 2>/dev/null)
+                case "$tm_ms" in ''|*[!0-9]*) tm_ms=0 ;; esac
+                if [ "$tm_ms" -gt 0 ]; then total_ms=$((total_ms + tm_ms)); ok_ms_cnt=$((ok_ms_cnt + 1)); fi
+            fi
+            local rem=$((tests - t))
+            if [ $((okruns + rem)) -lt "$need_ok" ]; then
+                echo "[$(_evo_ts)] … кандидат $tried_done/$tried_total: ранний выход (${okruns}/${t}, проходной порог ${need_ok}/${tests} недостижим)"
+                break
             fi
             [ "$t" -lt "$tests" ] && sleep "$pause"
         done
 
+        local avg_ms=999999
+        [ "$ok_ms_cnt" -gt 0 ] && avg_ms=$((total_ms / ok_ms_cnt))
         local stable=0
         [ $((okruns * 2)) -ge "$tests" ] && stable=1
         [ "$stable" = "1" ] && stable_count=$((stable_count + 1))
-        verified_lines="${verified_lines}${id}|${stable}|${minbytes}|${tests}|${okruns}
+        verified_lines="${verified_lines}${id}|${stable}|${minbytes}|${t}|${okruns}
 "
         if [ "$stable" = "1" ]; then
-            echo "[$(_evo_ts)] OK   ${okruns}/${tests} · ${minbytes} Б за $(( $(date +%s) - cand_t0 ))с · $args"
-            # запоминаем лучший стабильный, но продолжаем собирать данные
-            if [ "$applied" = "0" ] || [ "$minbytes" -gt "${best_bytes:-0}" ]; then
+            local ms_lbl=""
+            [ "$avg_ms" -lt 999999 ] && ms_lbl=" · ${avg_ms} мс"
+            echo "[$(_evo_ts)] OK   ${okruns}/${t} · ${minbytes} Б${ms_lbl} за $(( $(date +%s) - cand_t0 ))с · $args"
+            # Выбор лидера: 1) выше стабильность (okruns), 2) для YouTube — больше байт, 3) быстрее отклик.
+            local is_better=0
+            if [ "$applied" = "0" ]; then
+                is_better=1
+            elif [ "$okruns" -gt "${best_okruns:-0}" ]; then
+                is_better=1
+            elif [ "$okruns" -eq "${best_okruns:-0}" ]; then
+                if [ "$target" = "preset_youtube" ] && [ "$minbytes" -gt "${best_bytes:-0}" ]; then
+                    is_better=1
+                elif [ "$target" = "preset_youtube" ] && [ "$minbytes" -eq "${best_bytes:-0}" ] && [ "$avg_ms" -lt "${best_ms:-999999}" ]; then
+                    is_better=1
+                elif [ "$target" != "preset_youtube" ] && [ "$avg_ms" -lt "${best_ms:-999999}" ]; then
+                    is_better=1
+                elif [ "$target" != "preset_youtube" ] && [ "$avg_ms" -eq "${best_ms:-999999}" ] && [ "$minbytes" -gt "${best_bytes:-0}" ]; then
+                    is_better=1
+                fi
+            fi
+            if [ "$is_better" = "1" ]; then
                 applied=1
+                best_okruns=$okruns
                 best_bytes=$minbytes
+                best_ms=$avg_ms
                 best_args="$args"
             fi
         else
-            echo "[$(_evo_ts)] --   ${okruns}/${tests} · ${minbytes} Б за $(( $(date +%s) - cand_t0 ))с · $args"
+            echo "[$(_evo_ts)] --   ${okruns}/${t} · ${minbytes} Б за $(( $(date +%s) - cand_t0 ))с · $args"
         fi
     done <<EVOLIST
 $shortlist
@@ -11574,7 +11643,12 @@ cmd_tspu_class() {
     if [ "$2" = "bg" ]; then
         rm -f /tmp/bcw_tspu.stop
         : > /tmp/bcw_tspu_run.log
-        /bin/sh -c "/usr/bin/blockcheckw-helper tspu_class_run '$domain' > /tmp/bcw_tspu_run.log 2>&1 &"
+        printf '{"state":"running","percent":5,"phase":"Останавливаю службу и запускаю классификацию: %s"}\n' "$domain" > /tmp/bcw_tspu_status.json
+        if command -v setsid >/dev/null 2>&1; then
+            setsid /usr/bin/blockcheckw-helper tspu_class_run "$domain" </dev/null >/tmp/bcw_tspu_run.log 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+        else
+            /bin/sh -c "/usr/bin/blockcheckw-helper tspu_class_run '$domain'" </dev/null >/tmp/bcw_tspu_run.log 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+        fi
         sleep 1
         if tspu_running; then
             printf '{"ok":true,"started":true,"domain":"%s"}\n' "$domain"
@@ -11591,6 +11665,7 @@ cmd_tspu_class() {
 cmd_tspu_class_run() {
     local domain="${1:-www.youtube.com}"
     echo $$ > /tmp/bcw_tspu.pid
+    printf '{"state":"running","percent":5,"phase":"Останавливаю службу для классификации: %s"}\n' "$domain" > /tmp/bcw_tspu_status.json
     local was=0
     if _svc_running; then was=1; _svc_stop; fi
     : > /tmp/bcw_scan_paused
@@ -11606,7 +11681,7 @@ cmd_tspu_class_run() {
             _svc_start_bg
             logger -t zapret2wizard "сторож классификации: служба поднята"
         fi
-    ) &
+    ) </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
 
     local qnum=$(pick_scan_qnum)
     local scan_home=/tmp/bcw_scan_home
@@ -11614,7 +11689,7 @@ cmd_tspu_class_run() {
     local out="/tmp/bcw_tspu_scan.json"
     mkdir -p "$scan_home" 2>/dev/null || true
     rm -f "$out"
-    printf '{"state":"running","percent":10,"phase":"Классификация ТСПУ: %s"}\n' "$domain" > /tmp/bcw_tspu_status.json
+    printf '{"state":"running","percent":25,"phase":"Классификация ТСПУ: %s"}\n' "$domain" > /tmp/bcw_tspu_status.json
 
     echo "[blockcheckw-helper] TSPU class: прогон 34-стратегического каталога по $domain (queue $qnum)" >> "$LOG_FILE"
     local tspu_iso=$(scanner_isolate_opt)
@@ -11623,7 +11698,14 @@ cmd_tspu_class_run() {
     printf '{"state":"running","percent":80,"phase":"Считаю вердикт класса ТСПУ..."}\n' > /tmp/bcw_tspu_status.json
 
     # Вернуть службу
-    [ "$was" = "1" ] && _svc_start_bg
+    if [ "$was" = "1" ]; then
+        _svc_start_bg
+        local _w
+        for _w in 1 2 3 4 5 6 7 8; do
+            _svc_running && break
+            sleep 1
+        done
+    fi
     rm -f /tmp/bcw_scan_paused
     rm -f /tmp/bcw_tspu.pid
 
@@ -11661,10 +11743,21 @@ EOF
 }
 
 cmd_tspu_class_status() {
+    local st_raw=""
+    if [ -f /tmp/bcw_tspu_status.json ]; then
+        st_raw=$(cat /tmp/bcw_tspu_status.json 2>/dev/null)
+    fi
     if tspu_running; then
-        cat /tmp/bcw_tspu_status.json 2>/dev/null || printf '{"state":"running","percent":0,"phase":"..."}\n'
+        case "$st_raw" in
+            *'"state":"running"'*) printf '%s\n' "$st_raw" ;;
+            *) printf '{"state":"running","percent":5,"phase":"Подготовка классификации..."}\n' ;;
+        esac
     else
-        cat /tmp/bcw_tspu_status.json 2>/dev/null || printf '{"state":"idle"}\n'
+        case "$st_raw" in
+            *'"state":"running"'*) printf '{"state":"error","percent":100,"phase":"Процесс классификации завершился досрочно"}\n' ;;
+            "") printf '{"state":"idle"}\n' ;;
+            *) printf '%s\n' "$st_raw" ;;
+        esac
     fi
 }
 
@@ -12020,6 +12113,15 @@ cmd_live_health() {
     local c_iv=$(uci -q get zapret2wizard.main.canary_interval 2>/dev/null || echo 60)
     local alive=0
     canary_alive && alive=1
+    if [ "$alive" = "0" ] && [ "$c_en" != "0" ] && [ ! -e /var/run/bcw_service.stopped ] && _svc_running && ! scan_busy; then
+        local _now=$(date +%s 2>/dev/null || echo 0)
+        local _prev=$(cat /tmp/bcw_canary_revive.last 2>/dev/null || echo 0)
+        case "$_prev" in *[!0-9]*) _prev=0 ;; esac
+        if [ $((_now - _prev)) -ge 60 ]; then
+            echo "$_now" > /tmp/bcw_canary_revive.last 2>/dev/null || true
+            ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 1000>&-; /usr/bin/blockcheckw-helper canary_start preset_youtube "${c_iv:-60}" >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
+        fi
+    fi
     lua - "$lh" "$alive" "$c_en" "$c_iv" << 'LUA' 2>/dev/null
 local json = require("luci.jsonc")
 local path, alive, cen, civ = arg[1], arg[2] == "1", arg[3] ~= "0", tonumber(arg[4]) or 60
@@ -12159,50 +12261,219 @@ cmd_canary_log() {
     fi
 }
 
+# Быстрая проба доступности с проверкой передачи данных (до 32 КБ) и 1 повторной
+# перепроверкой при сбое, чтобы одиночный пропуск пакета не вызывал ложный авторемонт.
+_canary_probe_url() {
+    local url="$1" require_body="${2:-1}" attempt=0 r code tt sz ok=0
+    while [ "$attempt" -lt 2 ]; do
+        attempt=$((attempt + 1))
+        r=$(curl -4 -k -s -o /dev/null --connect-timeout 3 --max-time 6 --range 0-32767 \
+            -w "%{http_code}|%{time_total}|%{size_download}" "$url" 2>/dev/null || echo "000|0|0")
+        code=$(printf '%s' "$r" | cut -d'|' -f1)
+        tt=$(printf '%s' "$r" | cut -d'|' -f2)
+        sz=$(printf '%s' "$r" | cut -d'|' -f3)
+        case "$code" in ''|*[!0-9]*) code="000" ;; esac
+        case "$sz" in ''|*[!0-9]*) sz="0" ;; esac
+        ok=0
+        if [ "$code" != "000" ] && [ "$code" -lt 500 ] 2>/dev/null; then
+            if [ "$require_body" = "1" ] && { [ "$code" = "200" ] || [ "$code" = "206" ]; } && [ "$sz" -eq 0 ] 2>/dev/null; then
+                ok=0
+            else
+                ok=1
+            fi
+        fi
+        [ "$ok" = "1" ] && break
+        [ "$attempt" -lt 2 ] && sleep 2
+    done
+    printf '%s|%s|%s|%s\n' "$ok" "${code:-000}" "${tt:-0}" "${sz:-0}"
+}
+
+# Подбирает до 2 уже проверенных альтернативных стратегий (из genomes.json и
+# сохранённых результатов скана), отличных от текущей и не находящихся в бане.
+_canary_proven_fallbacks() {
+    local tgt="$1" cur_script="$2"
+    local genomes="${BCW_GENOMES_FILE:-/etc/zapret2wizard/genomes.json}"
+    local res_file="$RESULTS_DIR/$tgt.json"
+    local mem_file="${MEM_FILE:-/etc/zapret2wizard/memory.json}"
+    local dom=$(target_domain "$tgt")
+    local provider=$(evolve_provider 2>/dev/null || echo "default")
+    lua - "$genomes" "$res_file" "$mem_file" "$tgt" "$dom" "$provider" "$cur_script" << 'LUA' 2>/dev/null
+local json = require("luci.jsonc")
+local gpath, rpath, mpath, tgt, dom, prov_key, cur = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7] or ""
+local function norm(s)
+    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " "))
+end
+cur = norm(cur)
+local function read_j(p)
+    local f = io.open(p, "r")
+    if not f then return nil end
+    local ok, d = pcall(json.parse, f:read("*a") or "")
+    f:close()
+    return (ok and type(d) == "table") and d or nil
+end
+local banned = {}
+local m = read_j(mpath)
+if m and type(m.banned) == "table" and dom ~= "" and type(m.banned[dom]) == "table" then
+    local now = os.time()
+    for _, it in ipairs(m.banned[dom]) do
+        if type(it) == "table" then
+            local ts = tonumber(it.ts) or 0
+            if ts == 0 or (now - ts) <= 7 * 86400 then
+                if it.args then banned[norm(it.args)] = true end
+            end
+        end
+    end
+end
+local seen, out = {}, {}
+if cur ~= "" then seen[cur] = true end
+local function push(a)
+    local n = norm(a)
+    if n == "" or n:sub(1, 2) ~= "--" or seen[n] or banned[n] then return end
+    seen[n] = true
+    out[#out + 1] = n
+end
+local g = read_j(gpath)
+if g and type(g.providers) == "table" then
+    local asn = prov_key:match("(AS%d+)")
+    local target_hits, other_hits = {}, {}
+    for pk, pv in pairs(g.providers) do
+        if (pk == prov_key or (asn and pk:find(asn, 1, true))) and type(pv) == "table" and type(pv.genomes) == "table" then
+            for _, item in pairs(pv.genomes) do
+                if type(item) == "table" and item.args and (tonumber(item.ok) or 0) > 0 then
+                    local stab = tonumber(item.stability) or 0
+                    local sc = stab * 100 + (tonumber(item.ok) or 0) * 10 - (tonumber(item.fail) or 0) * 15
+                    local is_tgt = (item.target == tgt) or (type(item.targets) == "table" and item.targets[tgt] ~= nil)
+                    if is_tgt then target_hits[#target_hits + 1] = { a = item.args, s = sc }
+                    else other_hits[#other_hits + 1] = { a = item.args, s = sc } end
+                end
+            end
+        end
+    end
+    table.sort(target_hits, function(x, y) return x.s > y.s end)
+    table.sort(other_hits, function(x, y) return x.s > y.s end)
+    for _, x in ipairs(target_hits) do push(x.a); if #out >= 2 then break end end
+    if #out < 2 then
+        for _, x in ipairs(other_hits) do push(x.a); if #out >= 2 then break end end
+    end
+end
+if #out < 2 then
+    local r = read_j(rpath)
+    if r and type(r.strategies) == "table" then
+        for _, s in ipairs(r.strategies) do
+            local a = (type(s) == "table" and s.args) or s
+            push(a)
+            if #out >= 2 then break end
+        end
+    end
+end
+for _, a in ipairs(out) do print(a) end
+LUA
+}
+
 _canary_auto_heal() {
     local tgt="$1"
     local now=$(date +%s 2>/dev/null || echo 0)
     local cd_file="/tmp/bcw_heal_cd.${tgt}"
-    local prev=0
-    [ -f "$cd_file" ] && prev=$(cat "$cd_file" 2>/dev/null || echo 0)
-    case "$prev" in *[!0-9]*) prev=0 ;; esac
-    if [ $((now - prev)) -lt 1800 ]; then
+    local prev=0 cd_sec=1800
+    if [ -f "$cd_file" ]; then
+        local cd_raw=$(cat "$cd_file" 2>/dev/null || echo "0")
+        prev=$(printf '%s' "$cd_raw" | cut -d'|' -f1)
+        cd_sec=$(printf '%s' "$cd_raw" | cut -d'|' -f2)
+    fi
+    case "$prev" in ''|*[!0-9]*) prev=0 ;; esac
+    case "$cd_sec" in ''|*[!0-9]*) cd_sec=1800 ;; esac
+    [ "$cd_sec" -lt 600 ] && cd_sec=1800
+    if [ $((now - prev)) -lt "$cd_sec" ]; then
         return 0
     fi
     scan_busy && return 0
-    echo "$now" > "$cd_file"
-    history_add "autopilot" "$(metric_target_key "$tgt")" "Автопилот обнаружил 2 сбоя подряд — запущен ремонт" >/dev/null 2>&1 || true
-    bcw_notify_push "warn" "$tgt" "Автопилот: обнаружен сбой ($tgt)" "Две проверки подряд не прошли — запущено автоматическое восстановление." >/dev/null 2>&1 || true
+    printf '%s|1800\n' "$now" > "$cd_file"
+    history_add "autopilot" "$(metric_target_key "$tgt")" "Автопилот обнаружил 2 сбоя подряд — запущен поэтапный ремонт" >/dev/null 2>&1 || true
+    bcw_notify_push "warn" "$tgt" "Автопилот: обнаружен сбой ($tgt)" "Две проверки подряд не прошли — запускаю быструю диагностику и восстановление." >/dev/null 2>&1 || true
+
     case "$tgt" in
         preset_youtubei|youtubei|ytapi)
             local _api_out
             _api_out=$(cmd_fix_ytapi --deep 2>/dev/null | tail -n 1)
             case "$_api_out" in
                 *'"success":true'*)
+                    echo 0 > /tmp/bcw_canary_fails.ytapi 2>/dev/null || true
                     bcw_notify_push "ok" "preset_youtube" "Авторемонт API YouTube завершён" "Профиль YTApi автоматически восстановлен." >/dev/null 2>&1 || true
                     history_add "autopilot" "youtubei" "API YouTube (youtubei) автоматически восстановлен" >/dev/null 2>&1 || true
                     ;;
                 *)
+                    printf '%s|7200\n' "$now" > "$cd_file"
                     bcw_notify_push "error" "preset_youtube" "Не удалось автопочинить API YouTube" "Попробуйте ручной подбор или «Починить сейчас» в панели." >/dev/null 2>&1 || true
                     ;;
             esac
+            return 0
             ;;
-        preset_youtube)
+    esac
+
+    # Этап 1 (мгновенный, ~5–10 с): проверка DNS/nft/движка + рестарт без потери стратегии.
+    case "$tgt" in
+        preset_instagram|instagram) dns_fix_instagram force >/dev/null 2>&1 || true ;;
+        preset_discord|discord) dns_fix_discord >/dev/null 2>&1 || true ;;
+        preset_youtube|youtube)
             if dead_clusters_enabled 2>/dev/null; then
                 cmd_dead_clusters_cron_run >/dev/null 2>&1 || true
             fi
-            (
-                /usr/bin/blockcheckw-helper evolve --target preset_youtube --count 6 --verify 0 --tests 2 --sleep 2 --confirm 0 >>/tmp/bcw_evolve.log 2>&1
-                bcw_notify_push "info" "preset_youtube" "Автопереобучение YouTube завершено" "Результаты записаны в журнал эволюции." >/dev/null 2>&1 || true
-            ) &
-            ;;
-        *)
-            (
-                /usr/bin/blockcheckw-helper evolve --target "$tgt" --count 6 --verify 0 --tests 2 --sleep 2 --confirm 0 >>/tmp/bcw_evolve.log 2>&1
-                bcw_notify_push "info" "$tgt" "Автопереобучение ($tgt) завершено" "Результаты записаны в память геномов." >/dev/null 2>&1 || true
-            ) &
             ;;
     esac
+    _svc_heal >/dev/null 2>&1 || true
+    if ! _svc_running || ! nft list table inet zapret2wizard >/dev/null 2>&1; then
+        restart_dpi_service >/dev/null 2>&1 || true
+        wait_dpi_ready 12 >/dev/null 2>&1 || true
+    fi
+    local tdom=$(target_domain "$tgt")
+    if [ -n "$tdom" ]; then
+        local _p1 _ok1=0
+        _p1=$(_canary_probe_url "https://$tdom/" 1)
+        _ok1=$(printf '%s' "$_p1" | cut -d'|' -f1)
+        if [ "$_ok1" = "1" ] && [ "$tgt" = "preset_youtube" ]; then
+            local _pyt=$(_canary_probe_url "https://i.ytimg.com/generate_204" 0)
+            [ "$(printf '%s' "$_pyt" | cut -d'|' -f1)" = "1" ] || _ok1=0
+        fi
+        if [ "$_ok1" = "1" ]; then
+            echo 0 > "/tmp/bcw_canary_fails.${tgt}" 2>/dev/null || true
+            history_add "autopilot" "$(metric_target_key "$tgt")" "Этап 1: сервис восстановлен (DNS/NFT/перезапуск)" >/dev/null 2>&1 || true
+            bcw_notify_push "ok" "$tgt" "Автопилот восстановил $tgt" "Этап 1 (DNS/NFT/перезапуск) вернул доступ без перебора стратегий." >/dev/null 2>&1 || true
+            return 0
+        fi
+    fi
+
+    # Этап 2 (быстрый, ~30–60 с): переключение на проверенный резерв из памяти геномов или скана.
+    local pkg=$(_strategy_pkg) sec=$(_strategy_section "$tgt") cur_sc=""
+    [ -n "$sec" ] && cur_sc=$(uci -q get "$pkg.$sec.script" 2>/dev/null || true)
+    local fb_list=$(_canary_proven_fallbacks "$tgt" "$cur_sc")
+    if [ -n "$fb_list" ]; then
+        local fb_sc fb_res
+        while IFS= read -r fb_sc; do
+            [ -n "$fb_sc" ] || continue
+            fb_res=$(cmd_apply --target "$tgt" --script "$fb_sc" 2>/dev/null | tail -n 1)
+            if bcw_apply_accepted "$fb_res" "$tgt" "$fb_sc"; then
+                echo 0 > "/tmp/bcw_canary_fails.${tgt}" 2>/dev/null || true
+                history_add "autopilot" "$(metric_target_key "$tgt")" "Этап 2: применена проверенная резервная стратегия" >/dev/null 2>&1 || true
+                bcw_notify_push "ok" "$tgt" "Автопилот переключил $tgt на резерв" "Применена и подтверждена резервная стратегия из памяти." >/dev/null 2>&1 || true
+                return 0
+            fi
+        done <<FBLIST
+$fb_list
+FBLIST
+    fi
+
+    # Этап 3 (последний резерв): прицельная эволюция в фоне; при неудаче увеличиваем cooldown до 2 ч.
+    (
+        exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 1000>&-
+        /usr/bin/blockcheckw-helper evolve --target "$tgt" --count 8 --verify 6 --tests 2 --sleep 2 --confirm 0 >>/tmp/bcw_evolve.log 2>&1
+        if tail -n 8 /tmp/bcw_evolve.log 2>/dev/null | grep -qE 'Применена новая стратегия|Текущая стратегия подтверждена'; then
+            echo 0 > "/tmp/bcw_canary_fails.${tgt}" 2>/dev/null || true
+            bcw_notify_push "ok" "$tgt" "Автопилот подобрал новую стратегию ($tgt)" "Этап 3 (эволюция) успешно подтвердил и применил замену." >/dev/null 2>&1 || true
+        else
+            printf '%s|7200\n' "$(date +%s 2>/dev/null || echo "$now")" > "$cd_file" 2>/dev/null || true
+            bcw_notify_push "warn" "$tgt" "Автопилот не нашёл замену для $tgt" "Следующая автопопытка через 2 часа. Можно запустить ручной подбор." >/dev/null 2>&1 || true
+        fi
+    ) </dev/null >/dev/null 2>&1 &
 }
 
 cmd_canary_run() {
@@ -12255,55 +12526,65 @@ cmd_canary_run() {
                 local pkg=$(_strategy_pkg)
                 local lines_tmp="/tmp/bcw_lh_rows.$$"
                 : > "$lines_tmp"
-                local yt_ok=1 yt_code="000" yt_tt="0"
-                local tgt sec tdom r code tt fcnt cfile state_str heal_tgt=""
+                local checked_cnt=0 ok_cnt=0 fail_cnt=0 failed_list=""
+                local tgt sec tdom pr p_ok code tt sz fcnt cfile state_str heal_tgt=""
                 for tgt in $targets_check; do
                     sec=$(_strategy_section "$tgt")
                     [ -n "$sec" ] || continue
                     [ "$(uci -q get "$pkg.$sec.enabled" 2>/dev/null)" = "1" ] || continue
                     tdom=$(target_domain "$tgt")
                     [ -n "$tdom" ] || continue
-                    r=$(curl -4 -k -s -o /dev/null --connect-timeout 3 --max-time 6 -w "%{http_code}|%{time_total}" "https://$tdom/" 2>/dev/null || echo "000|0")
-                    code=$(printf '%s' "$r" | cut -d'|' -f1)
-                    tt=$(printf '%s' "$r" | cut -d'|' -f2)
+                    checked_cnt=$((checked_cnt + 1))
+                    pr=$(_canary_probe_url "https://$tdom/" 1)
+                    p_ok=$(printf '%s' "$pr" | cut -d'|' -f1)
+                    code=$(printf '%s' "$pr" | cut -d'|' -f2)
+                    tt=$(printf '%s' "$pr" | cut -d'|' -f3)
+                    sz=$(printf '%s' "$pr" | cut -d'|' -f4)
+                    # Для YouTube дополнительно проверяем превью/CDN (i.ytimg.com):
+                    # главная HTML-страница может отвечать 200, когда медиа уже режет ТСПУ.
+                    if [ "$p_ok" = "1" ] && [ "$tgt" = "preset_youtube" ]; then
+                        local yt_cdn=$(_canary_probe_url "https://i.ytimg.com/generate_204" 0)
+                        if [ "$(printf '%s' "$yt_cdn" | cut -d'|' -f1)" != "1" ]; then
+                            p_ok=0
+                            code="CDN"
+                        fi
+                    fi
                     cfile="/tmp/bcw_canary_fails.${tgt}"
                     fcnt=$(cat "$cfile" 2>/dev/null || echo 0)
                     case "$fcnt" in *[!0-9]*) fcnt=0 ;; esac
-                    if [ -n "$code" ] && [ "$code" != "000" ]; then
+                    if [ "$p_ok" = "1" ]; then
                         if [ "$fcnt" -ge 2 ]; then
                             bcw_notify_push "ok" "$tgt" "Сервис снова работает ($tdom)" "HTTP $code · ${tt:-0} с" >/dev/null 2>&1 || true
                         fi
                         fcnt=0
                         echo 0 > "$cfile" 2>/dev/null || true
                         state_str="ok"
-                        if [ "$tgt" = "preset_youtube" ]; then
-                            yt_ok=1; yt_code="$code"; yt_tt="$tt"
-                        fi
+                        ok_cnt=$((ok_cnt + 1))
                     else
                         fcnt=$((fcnt + 1))
                         echo "$fcnt" > "$cfile" 2>/dev/null || true
                         state_str="fail"
+                        fail_cnt=$((fail_cnt + 1))
+                        failed_list="${failed_list:+$failed_list, }$tdom"
                         if [ "$fcnt" -ge 2 ] && [ -z "$heal_tgt" ]; then
                             heal_tgt="$tgt"
                             state_str="repairing"
                         fi
-                        if [ "$tgt" = "preset_youtube" ]; then
-                            yt_ok=0; yt_code="000"; yt_tt="${tt:-0}"
-                        fi
                     fi
-                    printf '%s|%s|%s|%s|%s|%s\n' "$tgt" "$tdom" "${code:-000}" "${tt:-0}" "$fcnt" "$state_str" >> "$lines_tmp"
+                    printf '%s|%s|%s|%s|%s|%s|%s\n' "$tgt" "$tdom" "${code:-000}" "${tt:-0}" "$fcnt" "$state_str" "$p_ok" >> "$lines_tmp"
                 done
 
                 # YouTube API (youtubei) в фоне — не даём приложению отвалиться
                 local api_ok="true" api_code="000" api_tt="0"
                 if [ "$(uci -q get "$pkg.BlockcheckW_YouTube.enabled" 2>/dev/null)" = "1" ]; then
-                    local ar=$(curl -4 -k -s -o /dev/null --connect-timeout 3 --max-time 6 -w "%{http_code}|%{time_total}" "https://youtubei.googleapis.com/" 2>/dev/null || echo "000|0")
-                    api_code=$(printf '%s' "$ar" | cut -d'|' -f1)
-                    api_tt=$(printf '%s' "$ar" | cut -d'|' -f2)
+                    local ar=$(_canary_probe_url "https://youtubei.googleapis.com/" 0)
+                    local a_ok=$(printf '%s' "$ar" | cut -d'|' -f1)
+                    api_code=$(printf '%s' "$ar" | cut -d'|' -f2)
+                    api_tt=$(printf '%s' "$ar" | cut -d'|' -f3)
                     local afail_f="/tmp/bcw_canary_fails.ytapi"
                     local afcnt=$(cat "$afail_f" 2>/dev/null || echo 0)
                     case "$afcnt" in *[!0-9]*) afcnt=0 ;; esac
-                    if [ -n "$api_code" ] && [ "$api_code" != "000" ]; then
+                    if [ "$a_ok" = "1" ]; then
                         api_ok="true"
                         echo 0 > "$afail_f" 2>/dev/null || true
                     else
@@ -12320,13 +12601,16 @@ cmd_canary_run() {
                 dead_clusters_enabled 2>/dev/null && dead_en="true"
                 [ -f /etc/zapret2wizard/dead_ggc.txt ] && dead_cnt=$(grep -cvE '^[[:space:]]*(#|$)' /etc/zapret2wizard/dead_ggc.txt 2>/dev/null || echo 0)
 
-                if [ "$yt_ok" = "1" ] && [ "$yt_code" != "000" ]; then
-                    echo "$(date '+%Y-%m-%d %H:%M:%S') — ОК (код=$yt_code, ${yt_tt:-?} с)" >> "$CANARY_LOG"
+                if [ "$checked_cnt" -eq 0 ]; then
+                    echo "$(date '+%Y-%m-%d %H:%M:%S') — пропуск: нет включённых пресетов" >> "$CANARY_LOG"
+                    lastres="пропуск"
+                elif [ "$fail_cnt" -eq 0 ]; then
+                    echo "$(date '+%Y-%m-%d %H:%M:%S') — ОК (${ok_cnt}/${checked_cnt} сервисов)" >> "$CANARY_LOG"
                     lastres="ОК"
                 else
-                    echo "$(date '+%Y-%m-%d %H:%M:%S') — СБОЙ (сайт не открылся)" >> "$CANARY_LOG"
+                    echo "$(date '+%Y-%m-%d %H:%M:%S') — СБОЙ (${fail_cnt}/${checked_cnt}: ${failed_list})" >> "$CANARY_LOG"
                     lastres="СБОЙ"
-                    history_add "canary" "$dom" "СБОЙ — стратегия не отвечает" >/dev/null 2>&1 || true
+                    history_add "canary" "${failed_list:-$dom}" "СБОЙ — не отвечает (${fail_cnt}/${checked_cnt})" >/dev/null 2>&1 || true
                 fi
 
                 lua - "$lines_tmp" "$lh" "$api_ok" "$api_code" "$api_tt" "$dead_en" "${dead_cnt:-0}" << 'LUA' 2>/dev/null || true
@@ -12337,10 +12621,10 @@ local services = {}
 local f = io.open(rows_path, "r")
 if f then
     for line in f:lines() do
-        local tgt, tdom, code, tt, fails, st = line:match("^([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)$")
+        local tgt, tdom, code, tt, fails, st, okf = line:match("^([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)$")
         if tgt then
             services[tgt] = {
-                ok = (code ~= "000" and code ~= ""),
+                ok = (okf == "1"),
                 domain = tdom,
                 code = code,
                 time_s = tonumber(tt) or 0,

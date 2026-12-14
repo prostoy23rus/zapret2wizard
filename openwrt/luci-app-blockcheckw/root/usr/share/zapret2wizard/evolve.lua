@@ -508,12 +508,36 @@ local function adopt_merged(db, provider)
     end
     return added
 end
+local function strategy_family(args)
+    local s = tostring(args or "")
+    if s:find("circular", 1, true) then return "circular" end
+    if s:find("temporal_choke", 1, true) then return "wizard_temporal" end
+    if s:find("sni_shadow_overlap", 1, true) then return "wizard_shadow" end
+    if s:find("tls_rec_poison", 1, true) then return "wizard_recpoison" end
+    if s:find("poly_rotor", 1, true) then return "wizard_poly" end
+    if s:find("data_phase_shield", 1, true) then return "wizard_shield" end
+    if s:find("tls_client_hello_clone", 1, true) then return "clone" end
+    if s:find("lua%-desync=send:") then return "send" end
+    if s:find(":badsum:", 1, true) and s:find(":nodrop", 1, true) then return "data_badsum" end
+    if s:find("wssize", 1, true) then return "wssize" end
+    if s:find("hostfakesplit", 1, true) then return "hostfake" end
+    if s:find("ip_autottl", 1, true) or s:find("ip_ttl=", 1, true) then return "autottl" end
+    if s:find("seqovl=", 1, true) then return "seqovl" end
+    if s:find("fakeddisorder", 1, true) then return "fakeddisorder" end
+    if s:find("multidisorder", 1, true) then return "multidisorder" end
+    if s:find("multisplit", 1, true) then return "multisplit" end
+    if s:find("fake:", 1, true) then return "fake" end
+    return "other"
+end
+
 local function mode_gen()
     local genomes_path = arg[2]
     local provider = arg[3] or "default"
     local corpus_path = arg[4]
     local domain = arg[5]
     local count = tonumber(arg[6] or "16") or 16
+    local target_name = arg[7] or ""
+    if target_name == "nil" or target_name == "all" then target_name = "" end
 
     math.randomseed(now_ts() + (os.time() % 1000))
 
@@ -524,17 +548,42 @@ local function mode_gen()
     db.providers[provider] = prov
     prov.genomes = prov.genomes or {}
 
-    -- Режим эксплуатации: лучшие известные геномы провайдера, включая
-    -- стратегии из старых ключей того же ASN (см. merged_genomes).
-    local adopted = adopt_merged(db, provider)
-    local merged = merged_genomes(db, provider)
-    local known = {}
-    for _, g in pairs(merged) do
-        if g.args and (g.ok or 0) > 0 then
-            known[#known + 1] = { args = g.args, score = genome_score(g) }
+    -- Короткий cooldown (24 ч) для недавно провалившихся кандидатов, чтобы
+    -- эволюция не тратила слоты повторно на заведомо мёртвые мутации.
+    local failed_skip = {}
+    local now = now_ts()
+    if type(prov.failed) == "table" then
+        for fid, fts in pairs(prov.failed) do
+            if tonumber(fts) and (now - tonumber(fts)) <= 86400 then
+                failed_skip[fid] = true
+            end
         end
     end
-    table.sort(known, function(a, b) return a.score > b.score end)
+
+    -- Режим эксплуатации: сначала проверенные геномы именно для целевого
+    -- пресета, затем проверенные геномы провайдера того же ASN.
+    local adopted = adopt_merged(db, provider)
+    local merged = merged_genomes(db, provider)
+    local target_known, other_known = {}, {}
+    for _, g in pairs(merged) do
+        if g.args and (g.ok or 0) > 0 then
+            local rec = { args = g.args, score = genome_score(g) }
+            local is_tgt = (target_name ~= "") and (
+                g.target == target_name
+                or (type(g.targets) == "table" and g.targets[target_name] ~= nil)
+            )
+            if is_tgt then
+                target_known[#target_known + 1] = rec
+            else
+                other_known[#other_known + 1] = rec
+            end
+        end
+    end
+    table.sort(target_known, function(a, b) return a.score > b.score end)
+    table.sort(other_known, function(a, b) return a.score > b.score end)
+    local known = {}
+    for _, r in ipairs(target_known) do known[#known + 1] = r end
+    for _, r in ipairs(other_known) do known[#known + 1] = r end
 
     local chosen, seen = {}, {}
     local exploit = math.min(#known, math.floor(count / 2))
@@ -552,7 +601,7 @@ local function mode_gen()
             local parent_b = known[i + 1].args
             -- один кривой кроссовер не должен обнулять весь подбор
             local okc, child = pcall(crossover, parent_a, parent_b)
-            if okc and child and not seen[child] then
+            if okc and child and not seen[child] and not failed_skip[hash(child)] then
                 seen[child] = true
                 chosen[#chosen + 1] = child
                 crossed = crossed + 1
@@ -560,9 +609,19 @@ local function mode_gen()
         end
     end
 
-    -- исследование: новые комбинации
+    -- исследование: новые комбинации (пропускаем недавно провалившиеся)
     local guard = 0
-    while #chosen < count and guard < count * 20 do
+    while #chosen < count and guard < count * 25 do
+        guard = guard + 1
+        local args = build_genome(math.random())
+        if not seen[args] and not failed_skip[hash(args)] then
+            seen[args] = true
+            chosen[#chosen + 1] = args
+        end
+    end
+    -- если строгий фильтр исчерпал попытки, добираем без failed_skip
+    guard = 0
+    while #chosen < count and guard < count * 10 do
         guard = guard + 1
         local args = build_genome(math.random())
         if not seen[args] then
@@ -584,7 +643,7 @@ local function mode_gen()
 
     -- кандидаты кладём рядом с корпусом: helper читает <corpus>.candidates
     write_json(corpus_path .. ".candidates", candidates)
-    print(json.stringify({ provider = provider, generated = #candidates, exploit = exploit, crossed = crossed }))
+    print(json.stringify({ provider = provider, target = target_name, generated = #candidates, exploit = exploit, crossed = crossed }))
 end
 
 -- ----------------------------------------------------------- режим update ----
@@ -605,13 +664,28 @@ local function mode_update()
     local prov = db.providers[provider] or { genomes = {} }
     db.providers[provider] = prov
     prov.genomes = prov.genomes or {}
+    prov.failed = type(prov.failed) == "table" and prov.failed or {}
     -- переносим стратегии из старых ключей провайдера, иначе статистика
     -- «теряется» при смене ключа (ISP/block_type)
     adopt_merged(db, provider)
 
+    -- Очищаем старые мёртвые записи (ok=0, fail>0) и просроченный failed-кэш (>24 ч),
+    -- чтобы память проверенных геномов не засорялась нерабочими кандидатами.
+    local now = now_ts()
+    for gid, gg in pairs(prov.genomes) do
+        if type(gg) ~= "table" or not gg.args or ((tonumber(gg.ok) or 0) <= 0 and (tonumber(gg.fail) or 0) > 0) then
+            prov.genomes[gid] = nil
+        end
+    end
+    for fid, fts in pairs(prov.failed) do
+        if not tonumber(fts) or (now - tonumber(fts)) > 86400 then
+            prov.failed[fid] = nil
+        end
+    end
+
     local candidates = read_json(candidates_path, true) or {}
     local scan = read_json(scan_path, true) or {}
-    -- verified_path: текстовый файл, по строке "id|ok|bytes"
+    -- verified_path: текстовый файл, по строке "id|ok|bytes|runs|okruns"
     local verified_map = {}
     do
         local vf = io.open(verified_path, "r")
@@ -638,24 +712,24 @@ local function mode_update()
         if a then scan_ok[a] = true end
     end
 
-
     local touched, learned = 0, 0
     for _, c in ipairs(candidates) do
         local args = c.args
         if args then
-            local g = prov.genomes[c.id]
-            if not g then
-                g = { args = args, ok = 0, fail = 0, best = 0, last = 0 }
-                prov.genomes[c.id] = g
-            end
-            g.last = now_ts()
-            g.scan_ok = scan_ok[args] and true or false
-            if target_name ~= "" then
-                g.target = target_name
-                g.targets = type(g.targets) == "table" and g.targets or {}
-            end
             local v = verified_map[c.id]
-            if v then
+            local g = prov.genomes[c.id]
+            if v and v.ok then
+                if not g then
+                    g = { args = args, ok = 0, fail = 0, best = 0, last = 0 }
+                    prov.genomes[c.id] = g
+                end
+                prov.failed[c.id] = nil
+                g.last = now
+                g.scan_ok = true
+                if target_name ~= "" then
+                    g.target = target_name
+                    g.targets = type(g.targets) == "table" and g.targets or {}
+                end
                 local pre_total = (g.ok or 0) + (g.fail or 0)
                 if pre_total > (g.runs or 0) or ((g.runs or 0) - (g.okruns or 0)) < (g.fail or 0) then
                     g.runs = pre_total
@@ -666,36 +740,66 @@ local function mode_update()
                 if g.runs > 0 then
                     g.stability = math.floor(g.okruns * 100 / g.runs)
                 end
-                if v.ok then
-                    g.ok = (g.ok or 0) + 1
-                    if (v.bytes or 0) > (g.best or 0) then g.best = v.bytes end
-                    learned = learned + 1
-                else
-                    g.fail = (g.fail or 0) + 1
-                end
+                g.ok = (g.ok or 0) + 1
+                if (v.bytes or 0) > (g.best or 0) then g.best = v.bytes end
+                learned = learned + 1
                 if target_name ~= "" then
                     local tg = g.targets[target_name] or { ok = 0, fail = 0, best = 0, stability = 0, last = 0 }
                     tg.last = g.last
-                    if v.ok then
-                        tg.ok = (tg.ok or 0) + 1
-                        if (v.bytes or 0) > (tg.best or 0) then tg.best = v.bytes end
-                    else
-                        tg.fail = (tg.fail or 0) + 1
-                    end
+                    tg.ok = (tg.ok or 0) + 1
+                    if (v.bytes or 0) > (tg.best or 0) then tg.best = v.bytes end
                     local tr = (tg.ok or 0) + (tg.fail or 0)
                     if tr > 0 then tg.stability = math.floor((tg.ok or 0) * 100 / tr) end
                     g.targets[target_name] = tg
                 end
-            elseif not scan_ok[args] then
-                g.fail = (g.fail or 0) + 1
-                g.runs = (g.runs or 0) + 1
-                g.stability = effective_stability(g)
+                touched = touched + 1
+            elseif g and (tonumber(g.ok) or 0) > 0 then
+                -- Ранее рабочий геном дал сбой: честно обновляем его статистику.
+                g.last = now
+                g.scan_ok = scan_ok[args] and true or false
+                if v then
+                    local pre_total = (g.ok or 0) + (g.fail or 0)
+                    if pre_total > (g.runs or 0) or ((g.runs or 0) - (g.okruns or 0)) < (g.fail or 0) then
+                        g.runs = pre_total
+                        g.okruns = g.ok or 0
+                    end
+                    g.runs = (g.runs or 0) + (v.runs or 1)
+                    g.okruns = (g.okruns or 0) + (v.okruns or 0)
+                    g.fail = (g.fail or 0) + 1
+                    if g.runs > 0 then g.stability = math.floor(g.okruns * 100 / g.runs) end
+                    if target_name ~= "" and type(g.targets) == "table" and g.targets[target_name] then
+                        local tg = g.targets[target_name]
+                        tg.last = now
+                        tg.fail = (tg.fail or 0) + 1
+                        local tr = (tg.ok or 0) + (tg.fail or 0)
+                        if tr > 0 then tg.stability = math.floor((tg.ok or 0) * 100 / tr) end
+                    end
+                elseif not scan_ok[args] then
+                    g.fail = (g.fail or 0) + 1
+                    g.runs = (g.runs or 0) + 1
+                    g.stability = effective_stability(g)
+                end
+                touched = touched + 1
+            else
+                -- Новый кандидат не подтвердился: в память проверенных не добавляем,
+                -- запоминаем хэш на 24 ч в prov.failed, чтобы не повторять впустую.
+                if v or not scan_ok[args] then
+                    prov.failed[c.id] = now
+                    touched = touched + 1
+                end
             end
-            touched = touched + 1
         end
     end
 
-    -- ограничим память: держим 200 лучших геномов провайдера
+    -- Ограничим failed-кэш 120 свежими записями.
+    local fids = {}
+    for fid in pairs(prov.failed) do fids[#fids + 1] = fid end
+    if #fids > 120 then
+        table.sort(fids, function(a, b) return (tonumber(prov.failed[a]) or 0) > (tonumber(prov.failed[b]) or 0) end)
+        for i = 121, #fids do prov.failed[fids[i]] = nil end
+    end
+
+    -- ограничим память: держим 200 лучших проверенных геномов провайдера
     local ids = {}
     for id in pairs(prov.genomes) do ids[#ids + 1] = id end
     if #ids > 200 then
@@ -753,16 +857,47 @@ local function mode_shortlist()
         end
     end
 
-    -- limit <= 0 — проверяем ВСЕХ прошедших пробу (issue #9d): эволюция не
-    -- должна отбрасывать равных кандидатов только из-за порядка ранга.
+    -- Чередуем прошедших пробу round-robin по семействам DPI (первого кандидата
+    -- сохраняем первым, т.к. helper ставит туда текущую рабочую стратегию).
     local all = limit <= 0
-    local n = 0
+    local matched = {}
     for _, c in ipairs(candidates) do
         if c.args and ok[c.args] then
-            print(c.id .. "|" .. c.args)
-            n = n + 1
-            if not all and n >= limit then break end
+            matched[#matched + 1] = c
         end
+    end
+    local ordered = {}
+    if #matched > 0 then
+        ordered[1] = matched[1]
+        local fam_order, buckets = {}, {}
+        for i = 2, #matched do
+            local c = matched[i]
+            local fam = strategy_family(c.args)
+            if not buckets[fam] then
+                buckets[fam] = {}
+                fam_order[#fam_order + 1] = fam
+            end
+            buckets[fam][#buckets[fam] + 1] = c
+        end
+        local progressed = true
+        local idx = 1
+        while progressed do
+            progressed = false
+            for _, fam in ipairs(fam_order) do
+                local b = buckets[fam]
+                if b[idx] then
+                    ordered[#ordered + 1] = b[idx]
+                    progressed = true
+                end
+            end
+            idx = idx + 1
+        end
+    end
+    local n = 0
+    for _, c in ipairs(ordered) do
+        print(c.id .. "|" .. c.args)
+        n = n + 1
+        if not all and n >= limit then break end
     end
 end
 
@@ -858,51 +993,59 @@ local function mode_status()
 
     local by_target = {}
     local top = {}
+    local failed_count = 0
+    if type(prov.failed) == "table" then
+        for _ in pairs(prov.failed) do failed_count = failed_count + 1 end
+    end
     for id, g in pairs(merged) do
         if g.args then
-            local tlist = {}
-            local tseen = {}
-            if type(g.target) == "string" and g.target ~= "" then
-                tseen[g.target] = true
-                tlist[#tlist + 1] = g.target
-            end
-            if type(g.targets) == "table" then
-                for tk in pairs(g.targets) do
-                    if type(tk) == "string" and tk ~= "" and not tseen[tk] then
-                        tseen[tk] = true
-                        tlist[#tlist + 1] = tk
+            if (tonumber(g.ok) or 0) <= 0 then
+                failed_count = failed_count + 1
+            else
+                local tlist = {}
+                local tseen = {}
+                if type(g.target) == "string" and g.target ~= "" then
+                    tseen[g.target] = true
+                    tlist[#tlist + 1] = g.target
+                end
+                if type(g.targets) == "table" then
+                    for tk in pairs(g.targets) do
+                        if type(tk) == "string" and tk ~= "" and not tseen[tk] then
+                            tseen[tk] = true
+                            tlist[#tlist + 1] = tk
+                        end
                     end
                 end
-            end
-            if #tlist == 0 then
-                by_target["_untagged"] = (by_target["_untagged"] or 0) + 1
-            else
-                for _, tk in ipairs(tlist) do
-                    by_target[tk] = (by_target[tk] or 0) + 1
+                if #tlist == 0 then
+                    by_target["_untagged"] = (by_target["_untagged"] or 0) + 1
+                else
+                    for _, tk in ipairs(tlist) do
+                        by_target[tk] = (by_target[tk] or 0) + 1
+                    end
                 end
-            end
-            local matches = (filter_target == "")
-            if not matches then
-                if tseen[filter_target] then matches = true
-                elseif filter_target == "_untagged" and #tlist == 0 then matches = true end
-            end
-            if matches then
-                local exact_score = genome_score(g)
-                top[#top + 1] = {
-                    id = hash(g.args),
-                    args = g.args,
-                    target = (type(g.target) == "string" and g.target ~= "") and g.target or nil,
-                    targets = (#tlist > 0) and tlist or nil,
-                    ok = g.ok or 0,
-                    fail = g.fail or 0,
-                    runs = g.runs,
-                    okruns = g.okruns,
-                    best = g.best or 0,
-                    stability = effective_stability(g),
-                    score = math.floor(exact_score),
-                    last = g.last or 0,
-                    _score = exact_score,
-                }
+                local matches = (filter_target == "")
+                if not matches then
+                    if tseen[filter_target] then matches = true
+                    elseif filter_target == "_untagged" and #tlist == 0 then matches = true end
+                end
+                if matches then
+                    local exact_score = genome_score(g)
+                    top[#top + 1] = {
+                        id = hash(g.args),
+                        args = g.args,
+                        target = (type(g.target) == "string" and g.target ~= "") and g.target or nil,
+                        targets = (#tlist > 0) and tlist or nil,
+                        ok = g.ok or 0,
+                        fail = g.fail or 0,
+                        runs = g.runs,
+                        okruns = g.okruns,
+                        best = g.best or 0,
+                        stability = effective_stability(g),
+                        score = math.floor(exact_score),
+                        last = g.last or 0,
+                        _score = exact_score,
+                    }
+                end
             end
         end
     end
@@ -988,6 +1131,7 @@ local function mode_status()
         schedule = { enabled = nightly_enabled and has_cron, hour = nh, minute = nm },
         by_target = by_target,
         total_genomes = #top,
+        failed_count = failed_count,
         corrupt = corrupt or nil,
         history = hist_n,
         top = top_n,
