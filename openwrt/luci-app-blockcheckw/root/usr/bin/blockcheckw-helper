@@ -2304,6 +2304,7 @@ cmd_start() {
         # На время подбора службу останавливаем: иначе её правила перехватывают
         # пробный трафик и сканер видит искажённую картину.
         if _svc_running; then
+            _doh_pause_conf >/dev/null 2>&1 || true
             _svc_stop
             echo "[blockcheckw-helper] Служба остановлена на время подбора" >> "$LOG_FILE"
             history_add "scan_pause" "$(metric_target_key "$target")" "Служба остановлена на время подбора"
@@ -5850,6 +5851,9 @@ cmd_apply_impl() {
         _w=$((_w + 1))
     done
     sleep 2
+    if [ "$(_doh_enabled)" = "1" ] && [ -n "$(_doh_running_pid 2>/dev/null)" ]; then
+        cmd_doh_sync >/dev/null 2>&1 || true
+    fi
     local zapret_running=$(get_dpi_service_status)
 
     # Test connectivity with curl (Multi-Domain and Data Flow validation)
@@ -5955,6 +5959,9 @@ print(json.stringify(arg[1]))
 LUA
 )
         [ -n "$accepted_recipe_json" ] || { accepted_recipe_json=null; all_ok_val=false; }
+    fi
+    if [ "$all_ok_val" = "true" ] && [ "${BCW_EVOLVE_TRIAL:-0}" != "1" ]; then
+        cmd_doh_sync >/dev/null 2>&1 || true
     fi
     local res_json=$(cat <<EOF
 {
@@ -7504,6 +7511,445 @@ _gv_ip_reachable() {
     [ -n "$ip" ] || return 1
     code=$(curl -4 -s -o /dev/null -m 4 --resolve "redirector.googlevideo.com:443:$ip" -w '%{http_code}' https://redirector.googlevideo.com/ 2>/dev/null)
     [ -n "$code" ] && [ "$code" != "000" ]
+}
+
+# === Встроенный обход DNS-блокировок (DoH-мост blockcheckw dns-proxy) ===
+_doh_conf_dir() {
+    if [ -n "${BCW_DOH_CONF_DIR:-}" ]; then
+        echo "$BCW_DOH_CONF_DIR"
+        return 0
+    fi
+    local d
+    d=$(uci -q get dhcp.@dnsmasq[0].confdir 2>/dev/null)
+    case "$d" in
+        ""|*..*) echo "/tmp/dnsmasq.d" ;;
+        *) echo "$d" ;;
+    esac
+}
+
+_doh_conf_file() {
+    echo "$(_doh_conf_dir)/zapret2wizard-doh.conf"
+}
+
+_doh_port_file() {
+    echo "${BCW_DOH_PORT_FILE:-/var/run/bcw_doh.port}"
+}
+
+_doh_state_file() {
+    echo "${BCW_DOH_STATE_FILE:-/tmp/bcw_doh_state.json}"
+}
+
+_doh_enabled() {
+    local v
+    v=$(uci -q get zapret2wizard.main.doh_bypass 2>/dev/null)
+    case "$v" in
+        0|false|off|no) echo 0 ;;
+        *) echo 1 ;;
+    esac
+}
+
+_doh_mode() {
+    local m
+    m=$(uci -q get zapret2wizard.main.doh_mode 2>/dev/null)
+    case "$m" in
+        blocked) echo "blocked" ;;
+        *) echo "all" ;;
+    esac
+}
+
+_doh_running_pid() {
+    local c p cmd
+    for c in /proc/[0-9]*/comm; do
+        [ -r "$c" ] || continue
+        [ "$(cat "$c" 2>/dev/null)" = "blockcheckw" ] || continue
+        p=${c#/proc/}; p=${p%/comm}
+        cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null)
+        case "$cmd" in
+            *dns-proxy*) echo "$p"; return 0 ;;
+        esac
+    done
+    return 1
+}
+
+_doh_effective_port() {
+    local pf=$(_doh_port_file) p=""
+    [ -r "$pf" ] && p=$(cat "$pf" 2>/dev/null | tr -dc '0-9')
+    if [ -z "$p" ]; then
+        p=$(uci -q get zapret2wizard.main.doh_port 2>/dev/null | tr -dc '0-9')
+    fi
+    [ -n "$p" ] || p="5354"
+    echo "$p"
+}
+
+_doh_pause_conf() {
+    local cf=$(_doh_conf_file)
+    if [ -f "$cf" ]; then
+        rm -f "$cf" 2>/dev/null || true
+        safe_dns_restart >/dev/null 2>&1 || true
+    fi
+}
+
+# Генерирует /tmp/dnsmasq.d/zapret2wizard-doh.conf со строками server=/dom/127.0.0.1#<port>
+# для доменов активных пресетов, не затрагивая чужие правила steer/Podkop/AdGuardHome.
+cmd_doh_sync() {
+    local force_write=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --force-write) force_write=1 ;;
+        esac
+        shift
+    done
+    local enabled=$(_doh_enabled)
+    local mode=$(_doh_mode)
+    local port=$(_doh_effective_port)
+    local cf=$(_doh_conf_file)
+    local cdir=$(_doh_conf_dir)
+    local stf=$(_doh_state_file)
+    local pid=""
+    pid=$(_doh_running_pid 2>/dev/null || true)
+
+    if [ "$enabled" != "1" ] || { [ -z "$pid" ] && [ "$force_write" != "1" ]; }; then
+        local changed=0
+        if [ -f "$cf" ]; then
+            rm -f "$cf" 2>/dev/null || true
+            safe_dns_restart >/dev/null 2>&1 || true
+            changed=1
+        fi
+        printf '{"ok":true,"enabled":%s,"running":%s,"mode":"%s","port":%s,"domains_count":0,"skipped_foreign":0,"changed":%s,"conf_path":"%s"}\n' \
+            "$([ "$enabled" = "1" ] && echo true || echo false)" \
+            "$([ -n "$pid" ] && echo true || echo false)" \
+            "$mode" "$port" "$changed" "$cf" | tee "$stf"
+        return 0
+    fi
+
+    mkdir -p "$cdir" 2>/dev/null || true
+    local pkg=$(_strategy_pkg)
+    local tmp_conf="${cf}.tmp.$$"
+    local tmp_meta="/tmp/bcw_doh_meta.$$"
+    rm -f "$tmp_conf" "$tmp_meta"
+
+    local uci_dump=""
+    uci_dump=$(uci -q show "$pkg" 2>/dev/null || true)
+    local dhcp_servers=""
+    dhcp_servers=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null || true)
+
+    lua - "$pkg" "$mode" "$port" "$cf" "$tmp_conf" "$tmp_meta" "$uci_dump" "$dhcp_servers" <<'DOHLUA' 2>/dev/null
+local pkg, mode, port, conf_path, out_conf, out_meta, uci_dump, dhcp_srv =
+    arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7] or "", arg[8] or ""
+
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+local function valid_dom(d)
+    if not d or #d < 3 or #d > 253 then return false end
+    if not d:find(".", 1, true) then return false end
+    if d:match("^[0-9.]+$") then return false end
+    if d:find("[^a-z0-9._%-]") then return false end
+    if d:sub(1, 1) == "." or d:sub(-1) == "." or d:find("..", 1, true) then return false end
+    return true
+end
+
+-- 1. Parse UCI strategy sections & hostlist paths
+local enabled_sec = {}
+local sec_hostlists = {}
+local list_paths = {}
+
+for line in uci_dump:gmatch("[^\r\n]+") do
+    local sec, key, val = line:match("^[^%.]+%.([^%.=]+)%.([^=]+)=(.*)$")
+    if sec and key and val then
+        val = val:gsub("^'(.*)'$", "%1")
+        if key == "enabled" and val == "1" then
+            enabled_sec[sec] = true
+        elseif key == "hostlist" then
+            sec_hostlists[sec] = sec_hostlists[sec] or {}
+            for tok in val:gmatch("[^%s']+") do
+                sec_hostlists[sec][#sec_hostlists[sec] + 1] = tok
+            end
+        elseif key == "path" then
+            list_paths[sec] = val
+        end
+    end
+end
+
+-- Fallback standard hostlist paths if list section not yet materialized
+local default_paths = {
+    list_hosts_youtube = "/etc/zapret2wizard/ipset/zapret_hosts_youtube.txt",
+    list_hosts_discord = "/etc/zapret2wizard/ipset/zapret_hosts_discord.txt",
+    list_hosts_instagram = "/etc/zapret2wizard/ipset/zapret_hosts_instagram.txt",
+    list_hosts_x = "/etc/zapret2wizard/ipset/zapret_hosts_x.txt",
+    list_hosts_twitch = "/etc/zapret2wizard/ipset/zapret_hosts_twitch.txt",
+    list_hosts_user = "/etc/zapret2wizard/ipset/zapret_hosts_user.txt",
+    ytapi_hostlist = "/etc/zapret2wizard/ipset/zapret_hosts_ytapi.txt",
+    list_hosts_user_exclude = "/etc/zapret2wizard/ipset/zapret_hosts_user_exclude.txt",
+}
+for k, v in pairs(default_paths) do
+    if not list_paths[k] then list_paths[k] = v end
+end
+
+local function read_lines(path)
+    local out = {}
+    local f = io.open(path, "r")
+    if not f then return out end
+    for l in f:lines() do out[#out + 1] = l end
+    f:close()
+    return out
+end
+
+-- 2. Global excludes
+local excluded = {}
+for _, l in ipairs(read_lines(list_paths.list_hosts_user_exclude or "")) do
+    local d = trim(l):gsub("#.*$", "")
+    d = trim(d):lower():gsub("^%^", "")
+    if d ~= "" and d:sub(1, 1) ~= "!" then excluded[d] = true end
+end
+
+-- 3. Own DNS journal (these are NOT foreign)
+local owned_srv = {}
+for _, l in ipairs(read_lines("/etc/zapret2wizard/dns-owned")) do
+    local k, v = l:match("^([^|]+)|(.+)$")
+    if k == "server" and v then owned_srv[v] = true end
+end
+
+-- 4. Foreign per-domain rules in dnsmasq configs (steer, Podkop, AdGuardHome, PBR, etc.)
+local foreign = {}
+local function mark_foreign_rule(line)
+    local s = trim(line):gsub("#.*$", "")
+    if s == "" then return end
+    local kind, rest = s:match("^([a-zA-Z0-9_-]+)=/(.+)$")
+    if not kind or not rest then return end
+    kind = kind:lower()
+    if kind ~= "nftset" and kind ~= "ipset" and kind ~= "server" and kind ~= "address" then return end
+    -- Ignore our own DoH port or legacy alt-DNS fallbacks
+    if kind == "server" and (rest:find("127.0.0.1#" .. port, 1, true)
+        or rest:find("208.67.222.222#5353", 1, true)
+        or rest:find("77.88.8.8#1253", 1, true)) then
+        return
+    end
+    local parts = {}
+    for seg in rest:gmatch("[^/]+") do parts[#parts + 1] = seg end
+    if #parts < 2 then return end
+    for i = 1, #parts - 1 do
+        local d = trim(parts[i]):lower():gsub("^%.", "")
+        if valid_dom(d) then foreign[d] = true end
+    end
+end
+
+local scan_dirs = { "/etc/dnsmasq.conf" }
+local extra_glob = os.getenv("BCW_DOH_FOREIGN_DIR")
+local p = io.popen("ls -1 /etc/dnsmasq.conf /tmp/dnsmasq.d/* /tmp/dnsmasq.cfg*/* " .. (extra_glob and (extra_glob .. "/* ") or "") .. "2>/dev/null")
+if p then
+    for path in p:lines() do
+        if path ~= conf_path and not path:match("/zapret2wizard%-doh%.conf$") then
+            for _, l in ipairs(read_lines(path)) do mark_foreign_rule(l) end
+        end
+    end
+    p:close()
+end
+
+for tok in dhcp_srv:gmatch("[^%s']+") do
+    if tok:sub(1, 1) == "/" and not owned_srv[tok] then
+        mark_foreign_rule("server=" .. tok)
+    end
+end
+
+local function is_foreign(dom)
+    if foreign[dom] then return true end
+    local cur = dom
+    while true do
+        local dot = cur:find(".", 1, true)
+        if not dot then break end
+        cur = cur:sub(dot + 1)
+        if foreign[cur] then return true end
+    end
+    return false
+end
+
+local function resolves_local(dom)
+    local ph = io.popen("nslookup '" .. dom .. "' 127.0.0.1 2>&1")
+    if not ph then return false end
+    local out = ph:read("*a") or ""
+    ph:close()
+    if out == "" or out:find("can't find", 1, true) or out:find("NXDOMAIN", 1, true)
+        or out:find("SERVFAIL", 1, true) or out:find("timed out", 1, true)
+        or out:find("connection refused", 1, true) then
+        return false
+    end
+    local seen_name = false
+    for l in out:gmatch("[^\r\n]+") do
+        if l:match("^Name:") then
+            seen_name = true
+        elseif seen_name and l:match("^Address:") then
+            for ip in l:gmatch("(%d+%.%d+%.%d+%.%d+)") do
+                if ip ~= "127.0.0.1" and ip ~= "0.0.0.0" then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- 5. Collect active preset domains
+local seen, doms = {}, {}
+local skipped_foreign = 0
+
+for sec in pairs(enabled_sec) do
+    local lists = sec_hostlists[sec] or {}
+    for _, lname in ipairs(lists) do
+        local lpath = list_paths[lname]
+        if not lpath and lname:match("^list_hosts_custom_") then
+            lpath = "/etc/zapret2wizard/ipset/zapret_hosts_" .. lname:sub(12) .. ".txt"
+        end
+        if lpath then
+            for _, l in ipairs(read_lines(lpath)) do
+                local raw = trim(l):gsub("#.*$", "")
+                for tok in raw:gmatch("%S+") do
+                    if tok:sub(1, 1) ~= "!" then
+                        local d = tok:lower():gsub("^%^", "")
+                        if valid_dom(d) and not excluded[d] and not seen[d] then
+                            seen[d] = true
+                            if is_foreign(d) then
+                                skipped_foreign = skipped_foreign + 1
+                            elseif mode == "blocked" then
+                                if not resolves_local(d) then doms[#doms + 1] = d end
+                            else
+                                doms[#doms + 1] = d
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+table.sort(doms)
+local wf = io.open(out_conf, "w")
+if wf then
+    wf:write(string.format("# Managed by Zapret2Wizard DoH bypass (mode=%s, port=%s, domains=%d)\n", mode, port, #doms))
+    for _, d in ipairs(doms) do
+        wf:write(string.format("server=/%s/127.0.0.1#%s\n", d, port))
+    end
+    wf:close()
+end
+local mf = io.open(out_meta, "w")
+if mf then
+    mf:write(string.format("%d|%d\n", #doms, skipped_foreign))
+    mf:close()
+end
+DOHLUA
+
+    local dom_cnt=0 skipped_f=0 changed=0
+    if [ -r "$tmp_meta" ]; then
+        IFS='|' read -r dom_cnt skipped_f < "$tmp_meta" || true
+        rm -f "$tmp_meta"
+    fi
+    case "$dom_cnt" in ''|*[!0-9]*) dom_cnt=0 ;; esac
+    case "$skipped_f" in ''|*[!0-9]*) skipped_f=0 ;; esac
+
+    # Снимаем наши устаревшие alt-DNS записи (208.67.222.222#5353 / 77.88.8.8#1253)
+    # из /etc/config/dhcp, чтобы они не конфликтовали с новым DoH-мостом.
+    if [ "$dom_cnt" -gt 0 ] && [ -f /etc/zapret2wizard/dns-owned ]; then
+        local _old_alt="" _alt_changed=0
+        _old_alt=$(grep -E '^server\|/.+/(208\.67\.222\.222#5353|77\.88\.8\.8#1253)$' /etc/zapret2wizard/dns-owned 2>/dev/null | cut -d'|' -f2 || true)
+        if [ -n "$_old_alt" ]; then
+            local _ae
+            for _ae in $_old_alt; do
+                uci -q del_list "dhcp.@dnsmasq[0].server=$_ae" 2>/dev/null && _alt_changed=1 || true
+            done
+            if [ "$_alt_changed" = "1" ]; then
+                uci -q commit dhcp 2>/dev/null || true
+                grep -Ev '^server\|/.+/(208\.67\.222\.222#5353|77\.88\.8\.8#1253)$' /etc/zapret2wizard/dns-owned > /etc/zapret2wizard/dns-owned.tmp 2>/dev/null && mv -f /etc/zapret2wizard/dns-owned.tmp /etc/zapret2wizard/dns-owned 2>/dev/null || true
+                changed=1
+            fi
+        fi
+    fi
+
+    if [ "$dom_cnt" -gt 0 ] && [ -s "$tmp_conf" ]; then
+        if [ ! -f "$cf" ] || ! cmp -s "$tmp_conf" "$cf" 2>/dev/null; then
+            mv -f "$tmp_conf" "$cf" 2>/dev/null || cp -f "$tmp_conf" "$cf" 2>/dev/null || true
+            chmod 644 "$cf" 2>/dev/null || true
+            changed=1
+        else
+            rm -f "$tmp_conf"
+        fi
+    else
+        rm -f "$tmp_conf"
+        if [ -f "$cf" ]; then
+            rm -f "$cf" 2>/dev/null || true
+            changed=1
+        fi
+    fi
+
+    if [ "$changed" = "1" ]; then
+        safe_dns_restart >/dev/null 2>&1 || true
+    fi
+
+    printf '{"ok":true,"enabled":true,"running":%s,"mode":"%s","port":%s,"domains_count":%s,"skipped_foreign":%s,"changed":%s,"conf_path":"%s"}\n' \
+        "$([ -n "$pid" ] && echo true || echo false)" \
+        "$mode" "$port" "$dom_cnt" "$skipped_f" "$changed" "$cf" | tee "$stf"
+}
+
+cmd_doh_status() {
+    local enabled=$(_doh_enabled)
+    local mode=$(_doh_mode)
+    local port=$(_doh_effective_port)
+    local cf=$(_doh_conf_file)
+    local stf=$(_doh_state_file)
+    local pid="" bin_ok=false dom_cnt=0 skipped_f=0
+    pid=$(_doh_running_pid 2>/dev/null || true)
+    if [ -x /usr/bin/blockcheckw ] && /usr/bin/blockcheckw dns-proxy --help >/dev/null 2>&1; then
+        bin_ok=true
+    fi
+    if [ -f "$cf" ]; then
+        dom_cnt=$(grep -c '^server=/' "$cf" 2>/dev/null || echo 0)
+    fi
+    if [ -r "$stf" ]; then
+        skipped_f=$(sed -n 's/.*"skipped_foreign":\([0-9]*\).*/\1/p' "$stf" | head -n 1)
+    fi
+    case "$dom_cnt" in ''|*[!0-9]*) dom_cnt=0 ;; esac
+    case "$skipped_f" in ''|*[!0-9]*) skipped_f=0 ;; esac
+    printf '{"ok":true,"enabled":%s,"mode":"%s","running":%s,"pid":%s,"port":%s,"domains_count":%s,"skipped_foreign":%s,"conf_path":"%s","binary_supported":%s}\n' \
+        "$([ "$enabled" = "1" ] && echo true || echo false)" \
+        "$mode" \
+        "$([ -n "$pid" ] && echo true || echo false)" \
+        "${pid:-0}" \
+        "$port" \
+        "$dom_cnt" \
+        "$skipped_f" \
+        "$cf" \
+        "$bin_ok"
+}
+
+cmd_doh_config_set() {
+    local en="" mode=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --enabled) en="$2"; shift 2 ;;
+            --mode) mode="$2"; shift 2 ;;
+            *) shift ;;
+        esac
+    done
+    local need_restart=0
+    if [ -n "$en" ]; then
+        case "$en" in
+            1|true|on) uci -q set zapret2wizard.main.doh_bypass=1; need_restart=1 ;;
+            0|false|off) uci -q set zapret2wizard.main.doh_bypass=0; need_restart=1 ;;
+            *) echo '{"ok":false,"error":"invalid --enabled"}'; return 1 ;;
+        esac
+    fi
+    if [ -n "$mode" ]; then
+        case "$mode" in
+            all|blocked) uci -q set "zapret2wizard.main.doh_mode=$mode" ;;
+            *) echo '{"ok":false,"error":"invalid --mode (expected all|blocked)"}'; return 1 ;;
+        esac
+    fi
+    uci -q commit zapret2wizard 2>/dev/null || true
+    if [ "$need_restart" = "1" ]; then
+        if [ "$(_doh_enabled)" = "0" ]; then
+            _doh_pause_conf >/dev/null 2>&1 || true
+        fi
+        restart_dpi_service >/dev/null 2>&1 || true
+        sleep 2
+    fi
+    cmd_doh_sync >/dev/null 2>&1 || true
+    cmd_doh_status
 }
 
 default_instagram_script() {
@@ -9664,6 +10110,7 @@ cmd_service_overlap_audit() {
     : > "$dns_concat"
     local df
     for df in /etc/dnsmasq.conf /tmp/etc/dnsmasq.conf* /tmp/dnsmasq.d/* /tmp/dnsmasq.cfg*/*; do
+        case "$df" in */zapret2wizard-doh.conf) continue ;; esac
         [ -r "$df" ] && [ -f "$df" ] && head -c 131072 "$df" >> "$dns_concat" 2>/dev/null && printf '\n' >> "$dns_concat"
     done
     [ -s "$dns_concat" ] && printf 'DNSMASQ_FILE|%s\n' "$dns_concat" >> "$tsv"
@@ -13009,6 +13456,7 @@ EOF
     count=$(_hl_count "$tmp") || { _hl_error count_failed; exit 1; }
     revision=$(_hl_revision "$tmp") || { _hl_error read_failed; exit 1; }
     hostlist_io_save "$tmp" "$file" || { _hl_error save_failed; exit 1; }
+    [ -n "$(_doh_running_pid 2>/dev/null)" ] && cmd_doh_sync >/dev/null 2>&1 || true
     _hl_result
 )
 
@@ -14400,6 +14848,9 @@ optimize_dns) cmd_optimize_dns ;;
     dead_clusters_scan) cmd_dead_clusters_scan_impl ;;
     dead_clusters_cron_run) cmd_dead_clusters_cron_run ;;
     dead_clusters_apply_state) cmd_dead_clusters_apply_state ;;
+    doh_status) cmd_doh_status ;;
+    doh_sync) shift; cmd_doh_sync "$@" ;;
+    doh_config_set) shift; cmd_doh_config_set "$@" ;;
     service) shift; cmd_service "$@" ;;
     svc_heal) _svc_heal ;;
     genome_args) shift; cmd_genome_args "$@" ;;

@@ -1,5 +1,6 @@
 pub mod cause;
 pub mod dns;
+pub mod dns_proxy;
 pub mod doh;
 pub mod http_client;
 pub mod isp;

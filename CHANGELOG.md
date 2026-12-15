@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.52.0] (2026-12-15)
+- **feat(dns,rust):** в бинарник `/usr/bin/blockcheckw` встроен собственный лёгкий локальный **UDP → DoH (RFC 8484) мост** (`blockcheckw dns-proxy`, `src/network/dns_proxy.rs`, `post_https_bytes` в `src/network/http_client.rs`):
+  - работает на уже вкомпиленных `tokio` + `rustls` + `hyper` без новых зависимостей и переносим на все 5 архитектур OpenWrt (32-bit/MIPS-safe, без `AtomicU64`);
+  - шлёт RFC 8484 `application/dns-message` напрямую по IPv4 на пул `1.1.1.1` (`cloudflare-dns.com`) → `8.8.8.8` (`dns.google`) → `9.9.9.9` (`dns.quad9.net`) → `1.0.0.1` без DNS-рекурсии, с in-memory TTL-кэшем (до 2048 записей), автопереключением апстримов и отсевом НСДИ-заглушек (`ns1.cascadedns.local` / `SERVFAIL` / `REFUSED`);
+  - запускается до `require_root()` и до `acquire_instance_lock()`, поэтому никогда не мешает параллельной работе сканера `blockcheckw scan`.
+- **feat(init,dnsmasq,lifecycle):** автономная интеграция DoH-обхода в OpenWrt (`init.d/zapret2wizard`, `lifecycle.sh`, `blockcheckw-helper`, `etc/config/zapret2wizard`):
+  - отдельный `procd`-инстанс `doh` на `127.0.0.1:5354` (с автоподбором свободного порта `5354..5364`) при `zapret2wizard.main.doh_bypass=1` (включён по умолчанию);
+  - генерация точечного drop-in `/tmp/dnsmasq.d/zapret2wizard-doh.conf` со строками `server=/<домен>/127.0.0.1#<порт>` (автоматически покрывает все поддомены: `forum.rutracker.org`, `api.openai.com` и др.);
+  - режим по умолчанию **`all`** (**«Все домены активных пресетов»**), также доступен режим `blocked` (только DNS-заблокированные);
+  - сохраняет неприкосновенность чужих правил (`steer`, `Podkop`, `HomeProxy`, `Passwall`, `PBR`, `AdGuardHome`), глобальных исключений и российских сайтов; снимает устаревшие собственные `208.67.222.222#5353` записи; автоматически синхронизируется после `apply`, `write_hostlist` и старта службы, временно снимается на паузе скана и полностью удаляется при остановке/удалении пакета (`bcw_lifecycle_dns_cleanup`).
+- **feat(ui):** в `main.js` добавлена карточка **«🛡 Встроенный обход DNS (DoH)»** во вкладке «Диагностика и Система» (тумблер, выбор режима, живой статус порта и числа доменов, кнопка «🔄 Синхронизировать DNS») и бейдж **`🛡 DoH`** в шапке активных пресетов на Пульте.
+- **test(ci):** добавлены 5 Rust unit-тестов в `src/network/dns_proxy.rs` и регрессионный тест `test_v0520_builtin_doh_bypass_sync_foreign_preservation_and_ui` в `tools/test_v050_redesign.py`.
+
 ## [0.51.6] (2026-12-15)
 - **fix(builtin,apply):** исправлен провал применения найденных стратегий для **«Общих сайтов» (`builtin`) и пользовательских пресетов (`custom_*`)** (`Проверка доменов: degraded (HTTP 000)`):
   - при автовыборе заблокированного домена пробы в `cmd_start` (до Фазы 1, при `open_or_soft` и перед авто-применением) выбранный домен сразу сохраняется в UCI (`builtin_probe_domain` / `probe_domain`) через `_bcw_persist_probe_domain`;

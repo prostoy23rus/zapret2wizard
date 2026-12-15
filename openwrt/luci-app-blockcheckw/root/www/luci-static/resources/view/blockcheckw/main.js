@@ -2476,6 +2476,36 @@ return view.extend({
 		var summaryDescEl = E('div', { style: 'font-size: 12px; color: var(--bcw-text-muted); margin-top: 2px;' }, 'googlevideo.com, i.ytimg.com, youtube.com');
 		var summaryStatusBadgeEl = E('span', { class: 'bcw-live-chip ok' }, '✓ Настроено');
 		var lastOverlapAuditData = null;
+		var lastDohStatusData = null;
+		var summaryDohBadgeEl = E('button', {
+			type: 'button',
+			class: 'bcw-live-chip ok',
+			style: 'display:none;cursor:pointer;',
+			title: 'Встроенный DoH-мост защищает домены активных пресетов от DNS-блокировок НСДИ. Нажмите для настройки.',
+			click: function() {
+				if (typeof switchMainTab === 'function') switchMainTab('diag');
+				setTimeout(function() {
+					var el = document.getElementById('bcw-doh-bypass-card');
+					if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+				}, 80);
+			}
+		}, '🛡 DoH');
+		function updateDohBadge() {
+			if (!summaryDohBadgeEl) return;
+			var st = lastDohStatusData;
+			if (!st || !st.enabled || !st.running || !(st.domains_count > 0)) {
+				summaryDohBadgeEl.style.display = 'none';
+				return;
+			}
+			var secObj = (typeof findStrategyForTarget === 'function' && currentTarget) ? findStrategyForTarget(currentTarget) : null;
+			var isActivePreset = !!(secObj && secObj.enabled);
+			if (!isActivePreset) {
+				summaryDohBadgeEl.style.display = 'none';
+				return;
+			}
+			summaryDohBadgeEl.style.display = 'inline-flex';
+			summaryDohBadgeEl.textContent = '🛡 DoH (' + (st.mode === 'blocked' ? 'авто' : 'все') + ')';
+		}
 		var summaryOverlapBadgeEl = E('button', {
 			type: 'button',
 			class: 'bcw-live-chip warn',
@@ -2497,6 +2527,7 @@ return view.extend({
 			var info = (byT && currentTarget) ? byT[currentTarget] : null;
 			if (!info || !info.status || info.status === 'clean') {
 				summaryOverlapBadgeEl.style.display = 'none';
+				updateDohBadge();
 				return;
 			}
 			summaryOverlapBadgeEl.style.display = 'inline-flex';
@@ -2732,6 +2763,7 @@ return view.extend({
 					E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
 						summaryTitleEl,
 						summaryStatusBadgeEl,
+						summaryDohBadgeEl,
 						summaryOverlapBadgeEl
 					]),
 					summaryDescEl
@@ -5693,6 +5725,126 @@ return view.extend({
 			});
 		}
 
+		// -------- Встроенный обход DNS-блокировок (DoH-мост RFC 8484) --------
+		function buildDohBypassCard() {
+			var sw = makeToggleSwitch(true, function(v) { saveConfig(v ? '1' : '0', modeSel.value); }, 'Встроенный обход DNS (DoH)');
+			var modeSel = E('select', { class: 'bcw-select', id: 'bcw-doh-mode-select' }, [
+				E('option', { value: 'all' }, 'Все домены активных пресетов (рекомендуется)'),
+				E('option', { value: 'blocked' }, 'Только DNS-заблокированные (авто)')
+			]);
+			var statusEl = E('div', { style: 'font-size:12.5px;line-height:1.5;margin-bottom:6px;' }, 'Загрузка состояния…');
+			var detailEl = E('div', { style: 'font-size:11.5px;color:var(--bcw-text-muted);line-height:1.45;' }, '');
+			var syncBtn = E('button', { type: 'button', class: 'bcw-diag-btn', id: 'bcw-doh-sync-btn' }, '🔄 Синхронизировать DNS');
+			var busy = false;
+
+			function render(st) {
+				lastDohStatusData = st || null;
+				updateDohBadge();
+				if (!st || !st.ok) {
+					statusEl.style.color = '#e06c75';
+					statusEl.textContent = '✗ Нет ответа helper';
+					return;
+				}
+				sw.setSilent(!!st.enabled);
+				modeSel.value = (st.mode === 'blocked') ? 'blocked' : 'all';
+				if (!st.binary_supported) {
+					statusEl.style.color = '#e5c07b';
+					statusEl.textContent = '⚠ Бинарник blockcheckw не поддерживает dns-proxy — обновите пакет';
+				} else if (!st.enabled) {
+					statusEl.style.color = '#abb2bf';
+					statusEl.textContent = '⚪ Выключено · используется штатный DNS роутера';
+				} else if (st.running) {
+					statusEl.style.color = '#98c379';
+					statusEl.textContent = '✅ DoH-мост активен (127.0.0.1:' + (st.port || 5354) + ') · защищено доменов: ' + (st.domains_count || 0);
+				} else {
+					statusEl.style.color = '#e5c07b';
+					statusEl.textContent = '⚠ Включено, но процесс DoH-моста не запущен (перезапустите службу)';
+				}
+				var parts = [];
+				parts.push('режим: ' + (st.mode === 'blocked' ? 'только заблокированные' : 'все домены активных пресетов'));
+				parts.push('апстримы: 1.1.1.1 / 8.8.8.8 / 9.9.9.9');
+				if (st.skipped_foreign > 0) parts.push('пропущено чужих правил: ' + st.skipped_foreign);
+				detailEl.textContent = parts.join(' · ');
+				syncBtn.disabled = busy || !st.enabled;
+				modeSel.disabled = busy || !st.enabled;
+			}
+
+			function refresh() {
+				fs.exec(HELPER_BIN, ['doh_status']).then(function(res) {
+					var st = null; try { st = JSON.parse((res && res.stdout) || '{}'); } catch (e) {}
+					render(st);
+				}).catch(function() { render(null); });
+			}
+
+			function saveConfig(enVal, modeVal) {
+				if (busy) return;
+				busy = true;
+				sw.classList.add('bcw-switch-busy');
+				syncBtn.disabled = true;
+				modeSel.disabled = true;
+				fs.exec(HELPER_BIN, ['doh_config_set', '--enabled', enVal, '--mode', modeVal]).then(function(res) {
+					busy = false;
+					sw.classList.remove('bcw-switch-busy');
+					var st = null; try { st = JSON.parse((res && res.stdout) || '{}'); } catch (e) {}
+					if (st && st.ok) {
+						render(st);
+						ui.addNotification(null, E('p', {}, enVal === '1'
+							? ('🛡 Обход DNS (DoH) обновлён · доменов под защитой: ' + (st.domains_count || 0))
+							: '⚪ Встроенный обход DNS (DoH) выключен'), 'info');
+					} else {
+						ui.addNotification(null, E('p', {}, '⚠ Не удалось обновить настройки DoH'), 'warning');
+						refresh();
+					}
+				}).catch(function() {
+					busy = false;
+					sw.classList.remove('bcw-switch-busy');
+					refresh();
+				});
+			}
+
+			modeSel.addEventListener('change', function() {
+				saveConfig(sw.checked ? '1' : '0', modeSel.value);
+			});
+
+			syncBtn.addEventListener('click', function() {
+				if (busy) return;
+				busy = true;
+				syncBtn.disabled = true;
+				syncBtn.textContent = '⏳ Синхронизирую…';
+				fs.exec(HELPER_BIN, ['doh_sync']).then(function(res) {
+					busy = false;
+					syncBtn.textContent = '🔄 Синхронизировать DNS';
+					var out = null; try { out = JSON.parse((res && res.stdout) || '{}'); } catch (e) {}
+					if (out && out.ok) {
+						ui.addNotification(null, E('p', {}, '✓ DNS синхронизирован · под DoH-защитой доменов: ' + (out.domains_count || 0)), 'info');
+					}
+					refresh();
+				}).catch(function() {
+					busy = false;
+					syncBtn.textContent = '🔄 Синхронизировать DNS';
+					refresh();
+				});
+			});
+
+			var card = E('div', { class: 'bcw-card bcw-diag-card', id: 'bcw-doh-bypass-card' }, [
+				E('div', { class: 'bcw-diag-card-hdr' }, [
+					E('h3', { class: 'bcw-diag-card-title' }, '🛡 Встроенный обход DNS (DoH)'),
+					sw
+				]),
+				E('div', { class: 'bcw-diag-card-desc' },
+					'Обходит DNS-цензуру провайдера и НСДИ (ns1.cascadedns.local / ERR_NAME_NOT_RESOLVED) для доменов и всех поддоменов включённых пресетов через собственный локальный DoH-мост (RFC 8484). Чужие правила steer / Podkop / AdGuardHome и российские сайты не затрагиваются.'),
+				E('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;' }, [
+					E('span', { style: 'font-size:12.5px;color:var(--bcw-text-main);font-weight:500;' }, 'Режим:'),
+					modeSel
+				]),
+				statusEl,
+				detailEl,
+				E('div', { class: 'bcw-diag-card-footer' }, [syncBtn])
+			]);
+			setTimeout(refresh, 900);
+			return card;
+		}
+
 		// -------- Проверка YouTube: измерение без вмешательства --------
 		// issue #8: googlevideo dead clusters (default off) — fast TCP RST instead of
 		// 20s SYN-drop timeouts. The map is built by helper (watch pages -> DNS ->
@@ -6310,6 +6462,8 @@ return view.extend({
 				])
 			]);
 
+			var _dohCard = null;
+			try { _dohCard = buildDohBypassCard(); } catch (e) {}
 			var _deadCard = null;
 			try { _deadCard = buildDeadClustersCard(); } catch (e) {}
 			var _auditCard = null;
@@ -6321,10 +6475,11 @@ return view.extend({
 			var grid = E('div', { class: 'bcw-diag-grid' }, [
 				autopilotCard,
 				toolsCard,
+				_dohCard,
 				_deadCard,
 				_auditCard,
-				_overlapCard,
-				tspuCard
+				tspuCard,
+				_overlapCard
 			].filter(Boolean));
 			diagPanel.appendChild(grid);
 		})();

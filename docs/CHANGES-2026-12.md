@@ -202,3 +202,15 @@
   - В сайдбаре «Мои пресеты доменов» кнопка переименована в `＋ Создать` с `flex-shrink: 0` и `text-overflow: ellipsis` на заголовке — устранена обрезка `+ Создать пресе`.
   - В `applyStrategyFromCard()` текст «проверяю видео» оставлен только для YouTube.
 - **Тесты (`tools/test_v050_redesign.py`):** добавлен `test_v0516_builtin_apply_probe_domain_http_req_and_modal_wrap`.
+
+## 22. Встроенный обход DNS-блокировок (DoH-мост RFC 8484) в `blockcheckw` (`v0.52.0`)
+
+- **Rust DoH-прокси (`src/network/dns_proxy.rs`, `src/network/http_client.rs`, `src/main.rs`):**
+  - Добавлена подкоманда `blockcheckw dns-proxy` (UDP → HTTPS RFC 8484 `application/dns-message`), исполняемая до `require_root()` и `acquire_instance_lock()`.
+  - Прямые IPv4-апстримы `1.1.1.1` / `8.8.8.8` / `9.9.9.9` / `1.0.0.1` с TLS SNI по `webpki-roots`, in-memory TTL-кэш, лимит конкурентности (64), авто-failover по `AtomicUsize` (MIPS/32-bit safe) и отсев НСДИ-заглушек (`cascadedns.local` / `SERVFAIL` / `REFUSED`).
+- **OpenWrt runtime и жизненный цикл (`init.d/zapret2wizard`, `lifecycle.sh`, `blockcheckw-helper`, `etc/config/zapret2wizard`):**
+  - Добавлены опции UCI `doh_bypass='1'`, `doh_mode='all'` (по умолчанию — все домены активных пресетов), `doh_port='5354'`.
+  - Поднятие `procd`-инстанса `doh` на свободном порту `5354..5364` и генерация `/tmp/dnsmasq.d/zapret2wizard-doh.conf` командами `doh_sync` / `doh_status` / `doh_config_set`.
+  - Автоматический пропуск чужих per-domain правил (`nftset`/`ipset`/`server`/`address` от `steer`/`Podkop`/`AdGuardHome`) и глобальных исключений; игнорирование собственного `zapret2wizard-doh.conf` в `cmd_service_overlap_audit`; очистка при стопе/удалении (`bcw_lifecycle_dns_cleanup`) и пропуск `dns-proxy` при проверке активного сканера в `bcw_lifecycle_prepare_remove_locked`.
+- **UI (`main.js`):** добавлена карточка «🛡 Встроенный обход DNS (DoH)» в «Диагностика и Система» и бейдж `🛡 DoH` в шапке активного пресета на Пульте.
+- **Тесты:** 5 unit-тестов в `src/network/dns_proxy.rs` + `test_v0520_builtin_doh_bypass_sync_foreign_preservation_and_ui` в `tools/test_v050_redesign.py`.

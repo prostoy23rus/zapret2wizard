@@ -291,6 +291,15 @@ bcw_lifecycle_dns_cleanup() {
             done
         done < "$journal"
     fi
+    local doh_dir doh_conf
+    doh_dir=$(uci -q get dhcp.@dnsmasq[0].confdir 2>/dev/null)
+    case "$doh_dir" in ""|*..*) doh_dir="/tmp/dnsmasq.d" ;; esac
+    doh_conf="${BCW_LIFECYCLE_ROOT:-}${doh_dir}/zapret2wizard-doh.conf"
+    if [ -f "$doh_conf" ]; then
+        rm -f "$doh_conf" || return 1
+        changed=1
+    fi
+    rm -f "${BCW_LIFECYCLE_ROOT:-}/var/run/bcw_doh.port" "${BCW_LIFECYCLE_ROOT:-}/tmp/bcw_doh_state.json" 2>/dev/null || true
     if [ "$changed" = 1 ]; then
         uci -q commit dhcp && bcw_lifecycle_init dnsmasq restart || return 1
     fi
@@ -329,7 +338,12 @@ bcw_lifecycle_prepare_remove_locked() {
     bcw_lifecycle_root || return 1
     local comm
     for comm in "${BCW_LIFECYCLE_ROOT:-}"/proc/[0-9]*/comm; do
-        [ "$(cat "$comm" 2>/dev/null)" != blockcheckw ] || { bcw_lifecycle_error "scanner active"; return 1; }
+        [ "$(cat "$comm" 2>/dev/null)" = blockcheckw ] || continue
+        local _pdir="${comm%/comm}"
+        case "$(tr '\0' ' ' < "$_pdir/cmdline" 2>/dev/null)" in
+            *dns-proxy*) continue ;;
+        esac
+        bcw_lifecycle_error "scanner active"; return 1
     done
     local root="${BCW_LIFECYCLE_ROOT:-}" link
     mkdir -p "$root/var/run" && touch "$root/var/run/bcw_service.removing" || return 1

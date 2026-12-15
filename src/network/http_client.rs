@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::{BodyExt, Empty};
+use http_body_util::{BodyExt, Empty, Full};
 use hyper::body::Bytes;
 use hyper::client::conn::http1;
 use hyper::Request;
@@ -1563,6 +1563,89 @@ pub async fn fetch_https_body(
             }
         }
         Ok(String::from_utf8_lossy(&collected).into_owned())
+    };
+
+    match tokio::time::timeout(timeout, work).await {
+        Ok(result) => result,
+        Err(_) => Err(FetchError::Timeout),
+    }
+}
+
+/// Отправить POST по HTTPS на прямой IP (для RFC 8484 DoH `application/dns-message`).
+///
+/// Принимает заранее собранный `tls_config`, чтобы долгоживущий DoH-прокси не
+/// пересоздавал `RootCertStore` на каждый DNS-пакет.
+pub async fn post_https_bytes(
+    tls_config: Arc<ClientConfig>,
+    ip: &str,
+    host: &str,
+    path: &str,
+    content_type: &str,
+    accept: &str,
+    payload: Vec<u8>,
+    fwmark: u32,
+    timeout: Duration,
+    limit: usize,
+) -> Result<Vec<u8>, FetchError> {
+    let work = async {
+        let addr: SocketAddr = format!("{ip}:443")
+            .parse()
+            .map_err(|e| FetchError::Connect(format!("{e}")))?;
+        let tcp = marked_tcp_connect(addr, fwmark)
+            .await
+            .map_err(|e| FetchError::Connect(e.to_string()))?;
+
+        let connector = TlsConnector::from(tls_config);
+        let server_name = rustls::pki_types::ServerName::try_from(host.to_string())
+            .map_err(|e| FetchError::Tls(e.to_string()))?;
+        let tls = connector
+            .connect(server_name, tcp)
+            .await
+            .map_err(|e| FetchError::Tls(e.to_string()))?;
+
+        let (mut sender, conn) = http1::handshake(TokioIo::new(tls))
+            .await
+            .map_err(|e| FetchError::Http(e.to_string()))?;
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+
+        let len_hdr = payload.len().to_string();
+        let request = Request::builder()
+            .method(hyper::Method::POST)
+            .uri(path)
+            .header("Host", host)
+            .header("Content-Type", content_type)
+            .header("Accept", accept)
+            .header("Content-Length", len_hdr)
+            .header("Connection", "close")
+            .header("User-Agent", "blockcheckw")
+            .body(Full::new(Bytes::from(payload)))
+            .map_err(|e| FetchError::Http(e.to_string()))?;
+
+        let response = sender
+            .send_request(request)
+            .await
+            .map_err(|e| FetchError::Http(e.to_string()))?;
+
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(FetchError::Status(status));
+        }
+
+        let mut body = response.into_body();
+        let mut collected = Vec::with_capacity(512);
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|e| FetchError::Http(e.to_string()))?;
+            if let Some(chunk) = frame.data_ref() {
+                collected.extend_from_slice(chunk);
+                if collected.len() >= limit {
+                    collected.truncate(limit);
+                    break;
+                }
+            }
+        }
+        Ok(collected)
     };
 
     match tokio::time::timeout(timeout, work).await {

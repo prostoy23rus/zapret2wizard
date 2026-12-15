@@ -179,6 +179,9 @@ elif cmd == 'show' and len(args) >= 2:
     for sec, d in db.get(pkg, {{}}).items():
         if '.type' in d:
             print(f"{{pkg}}.{{sec}}={{d['.type']}}")
+        for k, v in d.items():
+            if k not in ('.type', '.name'):
+                print(f"{{pkg}}.{{sec}}.{{k}}='{{v}}'")
 elif cmd == 'commit':
     pass
 """,
@@ -771,6 +774,85 @@ cmd_test builtin
         self.assertIn("flex-wrap: wrap", js)
         self.assertIn(".bcw-modal-actions {", js)
         self.assertNotIn("'＋ Создать пресет'", js)
+
+    def test_v0520_builtin_doh_bypass_sync_foreign_preservation_and_ui(self):
+        tdir = self.work
+        conf_dir = tdir / "dnsmasq.d"
+        foreign_dir = tdir / "foreign_dnsmasq"
+        conf_dir.mkdir(parents=True, exist_ok=True)
+        foreign_dir.mkdir(parents=True, exist_ok=True)
+
+        user_hl = tdir / "zapret_hosts_user.txt"
+        x_hl = tdir / "zapret_hosts_x.txt"
+        excl_hl = tdir / "zapret_hosts_user_exclude.txt"
+        user_hl.write_text(
+            "rutracker.org\nnnmlub.to\n^bbc.com\n!sub.rutracker.org\nopenai.com\nexcluded.example\n1.2.3.4\n",
+            encoding="utf-8",
+        )
+        x_hl.write_text("x.com\ntwitter.com\n", encoding="utf-8")
+        excl_hl.write_text("excluded.example\n", encoding="utf-8")
+        # Foreign steer/Podkop rule must be preserved and skipped by DoH bypass
+        (foreign_dir / "steer.conf").write_text("nftset=/openai.com/4#inet#steer#proxy\n", encoding="utf-8")
+        port_file = tdir / "bcw_doh.port"
+        port_file.write_text("5354\n", encoding="utf-8")
+        state_file = tdir / "bcw_doh_state.json"
+
+        r = self.run_helper_sh(f"""
+export BCW_DOH_CONF_DIR="{conf_dir}"
+export BCW_DOH_FOREIGN_DIR="{foreign_dir}"
+export BCW_DOH_PORT_FILE="{port_file}"
+export BCW_DOH_STATE_FILE="{state_file}"
+safe_dns_restart() {{ :; }}
+uci set zapret2wizard.main=zapret2wizard
+uci set zapret2wizard.main.doh_bypass=1
+uci set zapret2wizard.main.doh_mode=all
+uci set zapret2wizard.list_hosts_user=list
+uci set zapret2wizard.list_hosts_user.path="{user_hl}"
+uci set zapret2wizard.list_hosts_x=list
+uci set zapret2wizard.list_hosts_x.path="{x_hl}"
+uci set zapret2wizard.list_hosts_user_exclude=list
+uci set zapret2wizard.list_hosts_user_exclude.path="{excl_hl}"
+uci set zapret2wizard.BlockcheckW_General=strategy
+uci set zapret2wizard.BlockcheckW_General.enabled=1
+uci set zapret2wizard.BlockcheckW_General.hostlist=list_hosts_user
+uci set zapret2wizard.BlockcheckW_X=strategy
+uci set zapret2wizard.BlockcheckW_X.enabled=0
+uci set zapret2wizard.BlockcheckW_X.hostlist=list_hosts_x
+cmd_doh_sync --force-write
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["mode"], "all")
+        self.assertEqual(out["port"], 5354)
+        self.assertEqual(out["domains_count"], 3, out)
+        self.assertEqual(out["skipped_foreign"], 1, out)
+
+        conf_text = (conf_dir / "zapret2wizard-doh.conf").read_text(encoding="utf-8")
+        self.assertIn("server=/rutracker.org/127.0.0.1#5354", conf_text)
+        self.assertIn("server=/bbc.com/127.0.0.1#5354", conf_text)
+        self.assertNotIn("openai.com", conf_text)
+        self.assertNotIn("excluded.example", conf_text)
+        self.assertNotIn("x.com", conf_text)
+        self.assertNotIn("1.2.3.4", conf_text)
+
+        # Disabling doh_bypass must remove the generated dnsmasq drop-in cleanly.
+        r2 = self.run_helper_sh(f"""
+export BCW_DOH_CONF_DIR="{conf_dir}"
+export BCW_DOH_PORT_FILE="{port_file}"
+export BCW_DOH_STATE_FILE="{state_file}"
+safe_dns_restart() {{ :; }}
+uci set zapret2wizard.main.doh_bypass=0
+cmd_doh_sync
+""")
+        self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+        self.assertFalse((conf_dir / "zapret2wizard-doh.conf").exists())
+
+        js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
+        self.assertIn("bcw-doh-bypass-card", js)
+        self.assertIn("doh_config_set", js)
+        self.assertIn("doh_sync", js)
+        self.assertIn("doh_status", js)
 
 
 if __name__ == "__main__":

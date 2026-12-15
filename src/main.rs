@@ -307,6 +307,25 @@ enum Command {
         output: Option<String>,
     },
 
+    /// Run lightweight local UDP -> DoH (RFC 8484) forwarding proxy for dnsmasq
+    DnsProxy {
+        /// Local UDP bind address (default: 127.0.0.1:5354)
+        #[arg(long, default_value = "127.0.0.1:5354")]
+        listen: String,
+
+        /// Per-upstream HTTPS request timeout in milliseconds
+        #[arg(long, default_value_t = 2500)]
+        timeout_ms: u64,
+
+        /// Maximum cached DNS answers in RAM (0 disables cache)
+        #[arg(long, default_value_t = 2048)]
+        cache_max: usize,
+
+        /// Custom DoH upstream(s) as `ip:host[:/path]` (repeatable; defaults to 1.1.1.1/8.8.8.8/9.9.9.9/1.0.0.1)
+        #[arg(long = "upstream")]
+        upstreams: Vec<String>,
+    },
+
     /// Find universal strategies that work across multiple blocked domains
     Universal {
         /// Path to file with blocked domains (one per line)
@@ -468,6 +487,38 @@ async fn main() {
             cmd::completions::install_completions(shell, &mut Cli::command());
         } else {
             cmd::completions::generate_completions(shell, &mut Cli::command());
+        }
+        return;
+    }
+
+    // Local UDP -> DoH proxy: no root, no instance lock, no nfqws2/nft prereqs.
+    // Must exit before acquire_instance_lock() so scanning works concurrently!
+    if let Some(Command::DnsProxy {
+        listen,
+        timeout_ms,
+        cache_max,
+        upstreams,
+    }) = &cli.command
+    {
+        let mut parsed = Vec::with_capacity(upstreams.len());
+        for spec in upstreams {
+            match blockcheckw::network::dns_proxy::DohUpstream::parse(spec) {
+                Ok(u) => parsed.push(u),
+                Err(e) => {
+                    eprintln!("ERROR: --upstream: {e}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        let cfg = blockcheckw::network::dns_proxy::DnsProxyConfig {
+            listen: listen.clone(),
+            timeout_ms: *timeout_ms,
+            cache_max: *cache_max,
+            upstreams: parsed,
+        };
+        if let Err(e) = blockcheckw::network::dns_proxy::run_dns_proxy(cfg).await {
+            eprintln!("ERROR: dns-proxy failed: {e}");
+            std::process::exit(1);
         }
         return;
     }
@@ -978,6 +1029,7 @@ async fn main() {
                 .await;
             }
             Some(Command::Completions { .. }) => unreachable!("handled above"),
+            Some(Command::DnsProxy { .. }) => unreachable!("handled above"),
             None => unreachable!("справка без команды печатается до elevation"),
         }
     }
