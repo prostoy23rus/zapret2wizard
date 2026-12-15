@@ -645,6 +645,71 @@ printf '%s\\n%s\\n%s\\n%s\\n%s\\n' "$$" "$lpid" "$busy_out" "$after_kill_out" "$
         js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
         self.assertIn("Применение не запускалось — текущая конфигурация не изменена.", js)
 
+    def test_v0515_builtin_multidomain_cross_seed_and_cf_probes(self):
+        hl_file = self.work / "user_hosts.txt"
+        hl_file.write_text("nnmclub.to\nrutracker.org\nlinkedin.com\nmedium.com\n", encoding="utf-8")
+        probe_http = self.work / "probe_http.txt"
+        probe_tls = self.work / "probe_tls.txt"
+        r = self.run_helper_sh(f"""
+_hostlist_path() {{ echo "{hl_file}"; }}
+_domain_resolvable_ipv4() {{
+    case "$1" in
+        nnmclub.to) echo "188.114.97.3"; return 0 ;;
+        rutracker.org) echo "172.67.182.196"; return 0 ;;
+        linkedin.com) echo "13.107.42.14"; return 0 ;;
+        medium.com) echo "162.159.153.4"; return 0 ;;
+        *) return 1 ;;
+    esac
+}}
+diagnose_block_type() {{
+    case "$1" in
+        nnmclub.to) echo "open_or_soft|200|12000|0" ;;
+        rutracker.org) echo "sni_blocked|000|0|35" ;;
+        linkedin.com) echo "sni_blocked|000|0|35" ;;
+        medium.com) echo "sni_blocked|000|0|35" ;;
+        *) echo "unknown|000|0|0" ;;
+    esac
+}}
+picked_non_cf=$(_bcw_pick_blocked_domain_from_list builtin " nnmclub.to ")
+picked_cf_fb=$(_bcw_pick_blocked_domain_from_list builtin " nnmclub.to linkedin.com ")
+
+uci set zapret2wizard.BlockcheckW_X=strategy
+uci set zapret2wizard.BlockcheckW_X.enabled=1
+uci set zapret2wizard.BlockcheckW_X.script='--payload=tls_client_hello --lua-desync=hostfakesplit:host=vk.com:tcp_ts=-600000'
+uci set zapret2wizard.BlockcheckW_YouTube=strategy
+uci set zapret2wizard.BlockcheckW_YouTube.enabled=1
+uci set zapret2wizard.BlockcheckW_YouTube.script='--lua-desync=circular:fails=3 --payload=tls_client_hello --lua-desync=multisplit:pos=1:strategy=1'
+uci set zapret2wizard.BlockcheckW_Discord=strategy
+uci set zapret2wizard.BlockcheckW_Discord.enabled=1
+uci set zapret2wizard.BlockcheckW_Discord.script='--payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld'
+seeds=$(_bcw_collect_cross_preset_seeds builtin | tr '\\n' ';')
+
+cmd_ttl_probe() {{ echo '{{}}'; }}
+generate_smart_probe_corpus builtin rutracker.org "{probe_http}" "http,tls12,tls13" "sni_blocked"
+generate_smart_probe_corpus preset_youtube www.youtube.com "{probe_tls}" "tls12,tls13" "sni_blocked"
+
+printf '%s\\n%s\\n%s\\n' "$picked_non_cf" "$picked_cf_fb" "$seeds"
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        lines = r.stdout.strip().splitlines()
+        self.assertEqual(lines[0], "linkedin.com", f"must prefer non-Cloudflare blocked domain over rutracker.org: {lines}")
+        self.assertEqual(lines[1], "rutracker.org", f"must fall back to Cloudflare blocked domain when only CF left: {lines}")
+        self.assertIn("hostfakesplit:host=vk.com:tcp_ts=-600000", lines[2])
+        self.assertIn("multidisorder:pos=1,midsld", lines[2])
+        self.assertNotIn("circular", lines[2])
+
+        p_http = probe_http.read_text(encoding="utf-8")
+        p_tls = probe_tls.read_text(encoding="utf-8")
+        self.assertIn("curl_test_http ipv4 rutracker.org : nfqws2 --payload=http_req --lua-desync=multisplit:pos=method+2", p_http)
+        self.assertIn("--lua-desync=multisplit:pos=1,midsld", p_http)
+        self.assertIn("ip_ttl=5:repeats=4", p_http)
+        self.assertIn("seqovl=652", p_http)
+        self.assertNotIn("curl_test_http ", p_tls)
+
+        js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
+        self.assertIn("repeat(auto-fit,minmax(178px,1fr))", js)
+        self.assertIn("✓ Домен открывается без обхода", js)
+
 
 if __name__ == "__main__":
     unittest.main()

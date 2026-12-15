@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.51.5] (2026-12-15)
+- **feat(scan,builtin):** реализован умный мульти-доменный подбор для **«Общих сайтов» (`builtin`) и пользовательских пресетов (`custom_*`)** (issue #25):
+  - добавлены `_bcw_is_cf_ip`, `_bcw_pick_blocked_domain_from_list`, `_bcw_persist_probe_domain` — если выбранный домен открывается без обхода (`open_or_soft`, как `nnmclub.to`), helper автоматически переключается на первый реально SNI-заблокированный домен из этого же списка (предпочитая не-Cloudflare IP); если весь список открывается без обхода — честно завершается со статусом `not_blocked`;
+  - если Фаза 1 на первом домене (например `rutracker.org` за Cloudflare) дала `0` стратегий, helper до запуска 10-минутной Фазы 2 автоматически проверяет до **2 резервных заблокированных доменов** из списка (с приоритетом не-Cloudflare IP) и при успехе закрепляет рабочий домен пробы в UCI (`builtin_probe_domain` / `probe_domain`).
+- **feat(dpi,scan):** усилен корпус проб Фазы 1 ([blockcheckw-helper](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper)):
+  - добавлен **Cross-Preset Seed** (`_bcw_collect_cross_preset_seeds`): рабочие одиночные стратегии других включённых пресетов этого же роутера (`X`, `Discord`, `YouTube`, `Instagram`, `Twitch`) подсеваются в начало Фазы 1;
+  - добавлена **Family 14** — Cloudflare-safe чистые `multisplit`/`multidisorder` без fooling (`pos=1,midsld`, `pos=2,midsld`, `pos=midsld`, `seqovl=652`), классические `zapret1`-связки `badseq` + `multidisorder:pos=1,midsld` и фиксированный low-TTL sweep (`ip_ttl=4..7`);
+  - добавлены реальные HTTP-пробы (`curl_test_http`) для пресетов с активным протоколом `http`.
+- **fix(ui):** в `main.js` исправлен наезд кнопки «🌐 Проверить доступность» на «⚡ Запустить поиск» при ширине окна ~1080px (`repeat(auto-fit, minmax(178px, 1fr))` + `overflow: hidden`); в модалке «Результат поиска» добавлена честная обработка `block_type = not_blocked` («✓ Домен открывается без обхода»).
+- **test(ci):** добавлен тест `test_v0515_builtin_multidomain_cross_seed_and_cf_probes` в `tools/test_v050_redesign.py`.
+
 ## [0.51.4] (2026-12-15)
 - **fix(apply,lock):** устранён вечный deadlock замка `/var/run/bcw_apply_runtime.lock` (issue #20 — «Применение стратегии уже выполняется» навсегда до перезагрузки роутера):
   - добавлен zero-fork хелпер `_bcw_cur_pid_into` (чтение реального PID подоболочки из `/proc/self/stat`) — ранее `cmd_apply()` писал в `$lock/pid` переменную `$$`, которая в BusyBox `ash` внутри подоболочек/пайпов равна PID родителя (включая вечный фоновый демон сторожа `cmd_canary_run` и цикл `cmd_apply_all`);

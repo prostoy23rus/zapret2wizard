@@ -942,6 +942,104 @@ EOF
     printf 'unknown|%s|%s|%s\n' "$http_code" "$sz_int" "$rc"
 }
 
+_bcw_is_cf_ip() {
+    case "${1:-}" in
+        104.1[6-9].*|104.2[0-9].*|104.3[0-1].*|172.6[4-9].*|172.7[0-1].*|188.114.*|162.158.*|162.159.*|108.162.*|190.93.*|197.234.*|198.41.*)
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
+# Подбирает из списка пресета реально SNI-заблокированный домен, предпочитая
+# не-Cloudflare IP (чтобы «Общие сайты» не застревали на открытом nnmclub.to
+# или зарезанном по Cloudflare rutracker.org).
+_bcw_pick_blocked_domain_from_list() {
+    local tgt="$1" skip_list="${2:- }" custom_valid="${3:-}"
+    local hlf="" cand_list="" c="" cip="" d_raw="" d_type=""
+    local inspected=0 probed=0 cf_fb=""
+    hlf=$(_hostlist_path "$tgt")
+    if [ -n "$custom_valid" ]; then
+        cand_list="$custom_valid"
+    elif [ -n "$hlf" ] && [ -f "$hlf" ]; then
+        cand_list=$(grep -Ev '^[[:space:]]*(#|$|[0-9.]+$|!)' "$hlf" 2>/dev/null | tr '\n' ' ')
+    fi
+    [ -n "$cand_list" ] || return 1
+    for c in $cand_list; do
+        c=$(_custom_domain_norm "$c")
+        _hl_valid "$c" || continue
+        case " $skip_list " in
+            *" $c "*) continue ;;
+        esac
+        inspected=$((inspected + 1))
+        [ "$inspected" -le 35 ] || break
+        cip=$(_domain_resolvable_ipv4 "$c" 2>/dev/null) || continue
+        case "$cip" in 198.18.*|198.19.*) continue ;; esac
+        probed=$((probed + 1))
+        [ "$probed" -le 10 ] || break
+        d_raw=$(diagnose_block_type "$c" 2>/dev/null || echo "unknown|000|0|0")
+        d_type="${d_raw%%|*}"
+        case "$d_type" in
+            sni_blocked|data_throttle)
+                if ! _bcw_is_cf_ip "$cip"; then
+                    printf '%s\n' "$c"
+                    return 0
+                fi
+                [ -n "$cf_fb" ] || cf_fb="$c"
+                ;;
+        esac
+    done
+    if [ -n "$cf_fb" ]; then
+        printf '%s\n' "$cf_fb"
+        return 0
+    fi
+    return 1
+}
+
+# Подсев уже рабочих стратегий с других включённых пресетов ЭТОГО ЖЕ роутера
+# (X, Discord, YouTube, Instagram, Twitch) — даёт «Общим сайтам» мгновенный старт.
+_bcw_collect_cross_preset_seeds() {
+    local cur_tgt="$1"
+    local pkg cur_sec sec en sc seen="|" cnt=0
+    pkg=$(_strategy_pkg)
+    cur_sec=$(_strategy_section "$cur_tgt")
+    for sec in BlockcheckW_X BlockcheckW_Discord BlockcheckW_YouTube BlockcheckW_Instagram BlockcheckW_Twitch BlockcheckW_General; do
+        [ "$sec" = "$cur_sec" ] && continue
+        en=$(uci -q get "$pkg.$sec.enabled" 2>/dev/null || echo 0)
+        [ "$en" = "1" ] || continue
+        sc=$(uci -q get "$pkg.$sec.script" 2>/dev/null || true)
+        sc=$(printf '%s' "$sc" | tr '\n\r\t' '   ' | tr -s ' ' | sed 's/^ //; s/ $//')
+        [ -n "$sc" ] || continue
+        case "$sc" in
+            *--lua-desync=circular*) continue ;;
+            *--lua-desync=*) ;;
+            *) continue ;;
+        esac
+        case "$seen" in
+            *"|$sc|"*) continue ;;
+        esac
+        seen="${seen}${sc}|"
+        printf '%s\n' "$sc"
+        cnt=$((cnt + 1))
+        [ "$cnt" -ge 4 ] && break
+    done
+}
+
+_bcw_persist_probe_domain() {
+    local tgt="$1" dom="$2"
+    [ -n "$dom" ] && _hl_valid "$dom" || return 0
+    case "$tgt" in
+        builtin|general)
+            uci -q set "zapret2wizard.main.builtin_probe_domain=$dom" 2>/dev/null || true
+            uci -q commit zapret2wizard 2>/dev/null || true
+            ;;
+        custom_*)
+            uci -q set "zapret2wizard.$tgt.probe_domain=$dom" 2>/dev/null || true
+            uci -q commit zapret2wizard 2>/dev/null || true
+            ;;
+    esac
+}
+
 generate_smart_probe_corpus() {
     local preset="$1"
     local domain="$2"
@@ -1059,7 +1157,35 @@ curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multispli
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multidisorder:blob=fake_default_tls:badsum:pos=2:nodrop:repeats=2 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=multisplit:pos=2 --lua-desync=multisplit:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1
+
+# --- Family 14: Cloudflare-safe чистые нарезки + классический zapret1 badseq / low-TTL ---
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=2,midsld
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multidisorder:pos=midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=multisplit:pos=2:seqovl=652:seqovl_pattern=blob_tls_clienthello_www_google_com
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_seq=-10000:tcp_ack=-66000:repeats=4 --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=4:repeats=4 --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=5:repeats=4 --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=6:repeats=4 --lua-desync=multidisorder:pos=1,midsld
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_ttl=7:repeats=4 --lua-desync=multidisorder:pos=1,midsld
 EOF
+
+    case ",$protocols," in
+        *,http,*)
+            cat <<EOF >> "$probe_file"
+# --- HTTP probes (для пресетов с HTTP/80) ---
+curl_test_http ipv4 $domain : nfqws2 --payload=http_req --lua-desync=multisplit:pos=method+2
+curl_test_http ipv4 $domain : nfqws2 --payload=http_req --lua-desync=multidisorder:pos=host+1
+curl_test_http ipv4 $domain : nfqws2 --payload=http_req --lua-desync=hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000
+curl_test_http ipv4 $domain : nfqws2 --payload=http_req --lua-desync=http_domcase
+EOF
+            ;;
+    esac
 
 # --- Family 13: Wizard Custom Lua DPI Engine (Stages 1 & 2) ---
     if _bcw_has_wizard_dpi; then
@@ -1154,6 +1280,7 @@ EOF
         local pfile = arg[1]
         local protos = tostring(arg[2] or ""):lower()
         local bdiag = tostring(arg[3] or "")
+        local want_http = protos:find("http", 1, true) ~= nil
         local want12 = protos:find("tls12", 1, true) ~= nil
         local want13 = protos:find("tls13", 1, true) ~= nil
         if not want12 and not want13 then
@@ -1179,7 +1306,9 @@ EOF
                 comments[#comments + 1] = line
             else
                 local emitted = line
-                if line:find("^curl_test_https_tls13 ") and not want13 then
+                if line:find("^curl_test_http ") and not want_http then
+                    emitted = nil
+                elseif line:find("^curl_test_https_tls13 ") and not want13 then
                     if want12 then
                         emitted = line:gsub("^curl_test_https_tls13 ", "curl_test_https_tls12 ", 1)
                     else
@@ -2332,9 +2461,83 @@ EOF
                 echo "[blockcheckw-helper] Pre-flight: обрыв/дросселирование потока ($domain: TLS OK, получено ${diag_bytes} Б, rc=$diag_rc) — приоритет data-фазе" >> "$LOG_FILE"
                 ;;
             open_or_soft)
-                echo "[blockcheckw-helper] Pre-flight: домен отвечает ($domain: HTTP $diag_code, ${diag_bytes} Б)" >> "$LOG_FILE"
+                echo "[blockcheckw-helper] Pre-flight: домен отвечает без обхода ($domain: HTTP $diag_code, ${diag_bytes} Б)" >> "$LOG_FILE"
+                case "$target" in
+                    domains|custom|custom_*|builtin|general)
+                        local _alt_open=""
+                        _alt_open=$(_bcw_pick_blocked_domain_from_list "$target" " $domain " "$custom_domains_valid" 2>/dev/null || true)
+                        if [ -n "$_alt_open" ] && [ "$_alt_open" != "$domain" ]; then
+                            echo "[blockcheckw-helper] Домен $domain открывается без обхода — автопереключение пробы на заблокированный домен из списка: $_alt_open" >> "$LOG_FILE"
+                            domain="$_alt_open"
+                            echo "$domain" > "$SCAN_LOCK/domain" 2>/dev/null || true
+                            diag_raw=$(diagnose_block_type "$domain" 2>/dev/null || echo "unknown|000|0|0")
+                            IFS='|' read -r block_diag diag_code diag_bytes diag_rc <<EOF
+$diag_raw
+EOF
+                            [ -n "$block_diag" ] || block_diag="unknown"
+                        else
+                            save_results "$target" "[]"
+                            write_status "done" 100 "Все проверенные домены пресета открываются без обхода — подбор не требуется." ",\"strategies\":[],\"current_ok\":true,\"block_type\":\"not_blocked\""
+                            echo "[blockcheckw-helper] Все проверенные домены списка открываются без обхода (not_blocked)." >> "$LOG_FILE"
+                            exit 0
+                        fi
+                        ;;
+                esac
                 ;;
         esac
+
+        local _tried_domains=" $domain "
+        local _is_multidom=0
+        case "$target" in domains|custom|custom_*|builtin|general) _is_multidom=1 ;; esac
+
+        _prepare_probe_corpus_for_domain() {
+            rm -f "$probe_corpus" "$probe_output" "$probe_ttl_file"
+            generate_smart_probe_corpus "$target" "$domain" "$probe_corpus" "$protocols" "$block_diag" "$probe_ttl_file"
+            [ -s "$probe_ttl_file" ] && probe_ttl=$(cat "$probe_ttl_file" 2>/dev/null | tr -dc '0-9')
+            rm -f "$probe_ttl_file"
+
+            # Cross-preset seed: рабочие стратегии других пресетов на этом же роутере
+            local _cp_seeds="" _cp_cnt=0 _cp_tmp="$probe_corpus.xseed" _cp_line
+            _cp_seeds=$(_bcw_collect_cross_preset_seeds "$target" 2>/dev/null || true)
+            if [ -n "$_cp_seeds" ]; then
+                {
+                    echo "# --- cross-preset working seeds ---"
+                    while IFS= read -r _cp_line; do
+                        [ -n "$_cp_line" ] || continue
+                        echo "curl_test_https_tls12 ipv4 $domain : nfqws2 $_cp_line"
+                        echo "curl_test_https_tls13 ipv4 $domain : nfqws2 $_cp_line"
+                        _cp_cnt=$((_cp_cnt + 1))
+                    done <<CPSEEDS
+$_cp_seeds
+CPSEEDS
+                    cat "$probe_corpus"
+                } > "$_cp_tmp" && mv -f "$_cp_tmp" "$probe_corpus"
+                echo "[blockcheckw-helper] Cross-preset seed: подсеяно $_cp_cnt рабочих стратегий с других пресетов роутера" >> "$LOG_FILE"
+            fi
+
+            # L1/L2: если для домена или его /24 уже есть проверенная стратегия —
+            # ставим её первой; забаненные для домена рецепты из корпуса убираем.
+            local dom_ip=$(domain_ip "$domain")
+            local seed_json=$(mem get "$domain" "$dom_ip")
+            local seed_recipe=$(printf '%s' "$seed_json" | sed -n 's/.*"recipe":"\([^"]*\)".*/\1/p')
+            if [ -n "$seed_recipe" ]; then
+                local seed_src=$(printf '%s' "$seed_json" | sed -n 's/.*"source":"\([^"]*\)".*/\1/p')
+                local seed_tmp="$probe_corpus.seed"
+                { echo "# --- $seed_src memory seed ---"; \
+                  echo "curl_test_https_tls12 ipv4 $domain : nfqws2 $seed_recipe"; \
+                  echo "curl_test_https_tls13 ipv4 $domain : nfqws2 $seed_recipe"; \
+                  cat "$probe_corpus"; } > "$seed_tmp" && mv -f "$seed_tmp" "$probe_corpus"
+                echo "[blockcheckw-helper] Memory seed ($seed_src): $seed_recipe" >> "$LOG_FILE"
+            fi
+            local mem_removed=$(mem filter "$probe_corpus" "$domain" | sed -n 's/.*"removed":\([0-9]*\).*/\1/p')
+            [ -n "$mem_removed" ] && [ "$mem_removed" -gt 0 ] && echo "[blockcheckw-helper] Memory ban: убрано $mem_removed кандидатов" >> "$LOG_FILE"
+            # L3: кандидаты с лучшим success-rate из памяти идут раньше.
+            local mem_ranked=$(mem rank "$probe_corpus" | sed -n 's/.*"ranked":\([0-9]*\).*/\1/p')
+            [ -n "$mem_ranked" ] && echo "[blockcheckw-helper] Memory L3: ранжировано $mem_ranked кандидатов" >> "$LOG_FILE"
+            local mem_slow=$(mem ewma_filter "$probe_corpus" 3000 | sed -n 's/.*"removed":\([0-9]*\).*/\1/p')
+            [ -n "$mem_slow" ] && [ "$mem_slow" -gt 0 ] && echo "[blockcheckw-helper] Memory EWMA: отсечено $mem_slow медленных кандидатов" >> "$LOG_FILE"
+            true
+        }
 
         write_status "running" 15 "Фаза 1: Экспресс-тест векторов DPI ($domain)..."
 
@@ -2342,34 +2545,7 @@ EOF
         local probe_output="/tmp/blockcheckw_probe_output.txt"
         local probe_ttl_file="/tmp/blockcheckw_probe_ttl.$$"
         local probe_ttl=""
-        rm -f "$probe_corpus" "$probe_output" "$probe_ttl_file"
-
-        generate_smart_probe_corpus "$target" "$domain" "$probe_corpus" "$protocols" "$block_diag" "$probe_ttl_file"
-        [ -s "$probe_ttl_file" ] && probe_ttl=$(cat "$probe_ttl_file" 2>/dev/null | tr -dc '0-9')
-        rm -f "$probe_ttl_file"
-
-        # L1/L2: если для домена или его /24 уже есть проверенная стратегия —
-        # ставим её первой; забаненные для домена рецепты из корпуса убираем.
-        local dom_ip=$(domain_ip "$domain")
-        local seed_json=$(mem get "$domain" "$dom_ip")
-        local seed_recipe=$(printf '%s' "$seed_json" | sed -n 's/.*"recipe":"\([^"]*\)".*/\1/p')
-        if [ -n "$seed_recipe" ]; then
-            local seed_src=$(printf '%s' "$seed_json" | sed -n 's/.*"source":"\([^"]*\)".*/\1/p')
-            local seed_tmp="$probe_corpus.seed"
-            { echo "# --- $seed_src memory seed ---"; \
-              echo "curl_test_https_tls12 ipv4 $domain : nfqws2 $seed_recipe"; \
-              echo "curl_test_https_tls13 ipv4 $domain : nfqws2 $seed_recipe"; \
-              cat "$probe_corpus"; } > "$seed_tmp" && mv -f "$seed_tmp" "$probe_corpus"
-            echo "[blockcheckw-helper] Memory seed ($seed_src): $seed_recipe" >> "$LOG_FILE"
-        fi
-        local mem_removed=$(mem filter "$probe_corpus" "$domain" | sed -n 's/.*"removed":\([0-9]*\).*/\1/p')
-        [ -n "$mem_removed" ] && [ "$mem_removed" -gt 0 ] && echo "[blockcheckw-helper] Memory ban: убрано $mem_removed кандидатов" >> "$LOG_FILE"
-        # L3: кандидаты с лучшим success-rate из памяти идут раньше.
-        local mem_ranked=$(mem rank "$probe_corpus" | sed -n 's/.*"ranked":\([0-9]*\).*/\1/p')
-        [ -n "$mem_ranked" ] && echo "[blockcheckw-helper] Memory L3: ранжировано $mem_ranked кандидатов" >> "$LOG_FILE"
-        local mem_slow=$(mem ewma_filter "$probe_corpus" 3000 | sed -n 's/.*"removed":\([0-9]*\).*/\1/p')
-        [ -n "$mem_slow" ] && [ "$mem_slow" -gt 0 ] && echo "[blockcheckw-helper] Memory EWMA: отсечено $mem_slow медленных кандидатов" >> "$LOG_FILE"
-        true
+        _prepare_probe_corpus_for_domain "$domain"
 
         # Сканер хранит «память прошлых запусков» в $HOME/.config/blockcheckw.
         # Унаследованные от ручных прогонов умолчания (domain_list, dns) молча
@@ -2562,11 +2738,76 @@ EOF
         local report_phase="$report_run/probe"
         bcw_report_copy "$report_phase" scan.json "$OUTPUT_SCAN" || true
 
+        # Мульти-доменный фоллбэк для «Общих сайтов» и пользовательских пресетов:
+        # если на первом домене (например Cloudflare rutracker.org или открытом nnmclub.to)
+        # Фаза 1 дала 0 совпадений, автоматически пробуем до 2 других заблокированных
+        # доменов из того же списка (предпочитая не-Cloudflare IP), прежде чем жечь 10 мин на Фазу 2.
+        if [ "$_is_multidom" = "1" ] && [ "$probe_count" -eq 0 ]; then
+            local _fb_round=0 _next_dom=""
+            while [ "$_fb_round" -lt 2 ] && [ "$probe_count" -eq 0 ]; do
+                _next_dom=$(_bcw_pick_blocked_domain_from_list "$target" "$_tried_domains" "$custom_domains_valid" 2>/dev/null || true)
+                [ -n "$_next_dom" ] || break
+                _fb_round=$((_fb_round + 1))
+                echo "[blockcheckw-helper] На $domain найдено 0 стратегий — пробую резервный заблокированный домен из списка ($_fb_round/2): $_next_dom" >> "$LOG_FILE"
+                domain="$_next_dom"
+                _tried_domains="${_tried_domains}${domain} "
+                echo "$domain" > "$SCAN_LOCK/domain" 2>/dev/null || true
+                scan_dns=$(scan_dns_mode "$domain")
+                diag_raw=$(diagnose_block_type "$domain" 2>/dev/null || echo "unknown|000|0|0")
+                IFS='|' read -r block_diag diag_code diag_bytes diag_rc <<EOF
+$diag_raw
+EOF
+                [ -n "$block_diag" ] || block_diag="unknown"
+                write_status "running" 25 "Фаза 1 (резервный домен $domain)..."
+                _prepare_probe_corpus_for_domain "$domain"
+                printf '[%s] == Фаза 1 (резервный домен %s) ==\n' "$(date '+%H:%M:%S' 2>/dev/null)" "$domain" >> "$LOG_FILE"
+                local _fb_rdir="$report_run/probe_fb_${_fb_round}"
+                mkdir -p "$_fb_rdir" 2>/dev/null || true
+                BCW_REPORT_DIR="$_fb_rdir" HOME="$scan_home" /usr/bin/blockcheckw --qnum "$scan_qnum" ${isolate_opt:-} ${progress_opt:-} -w "$workers" scan -d "$domain" -p "$protocols" --dns "$scan_dns" --from-file "$probe_corpus" -o "$probe_output" --auto --timeout 120 >> "$LOG_FILE" 2>&1 &
+                bcw_probe_child=$!
+                [ -n "${PID_FILE:-}" ] && echo "$bcw_probe_child" > "$PID_FILE" 2>/dev/null || true
+                while _bcw_proc_alive "$bcw_probe_child"; do
+                    sleep 1.5
+                    _bcw_proc_alive "$bcw_probe_child" || break
+                done
+                wait "$bcw_probe_child"
+                probe_exit=$?
+                if [ "$probe_exit" -eq 0 ]; then
+                    probe_count=$(grep -c '^--' "$probe_output" 2>/dev/null || true)
+                    case "$probe_count" in ''|*[!0-9]*) probe_count=0 ;; esac
+                    if [ "$probe_count" -eq 0 ] && [ -s "$probe_output" ]; then
+                        probe_count=$(lua - "$probe_output" << 'CNTEOF' 2>/dev/null
+local j = require("luci.jsonc")
+local f = io.open(arg[1], "r")
+if not f then print(0) return end
+local ok, d = pcall(j.parse, f:read("*a"))
+f:close()
+if ok and type(d) == "table" and type(d.strategies) == "table" then print(#d.strategies) else print(0) end
+CNTEOF
+)
+                        case "$probe_count" in ''|*[!0-9]*) probe_count=0 ;; esac
+                    fi
+                    if [ "$probe_count" -gt 0 ]; then
+                        probe_fams=3
+                        report_phase="$_fb_rdir"
+                        bcw_report_copy "$report_phase" scan.json "$OUTPUT_SCAN" || true
+                        _bcw_persist_probe_domain "$target" "$domain"
+                        echo "[blockcheckw-helper] На резервном домене $domain найдено стратегий: $probe_count — закрепляю его как домен пробы пресета." >> "$LOG_FILE"
+                    fi
+                fi
+            done
+        fi
+
+        local _baseline_open=0
+        if [ "$probe_count" -eq 0 ] && tail -n 25 "$LOG_FILE" 2>/dev/null | grep -qi "All protocols are available without bypass"; then
+            _baseline_open=1
+        fi
+
         local exit_code=0
         local adaptive_output=""
 
         # Phase 2: If probe yielded fewer than 4 strategies or fewer than 3 vector families, deepen adaptively
-        if [ "$probe_count" -lt 4 ] || [ "$probe_fams" -lt 3 ]; then
+        if [ "$_baseline_open" = "0" ] && { [ "$probe_count" -lt 4 ] || [ "$probe_fams" -lt 3 ]; }; then
             echo "[blockcheckw-helper] [Smart Scan] Deepening search into adaptive vector matrix (probe hits: $probe_count, families: $probe_fams)..." >> "$LOG_FILE"
             local adapt_phase="Фаза 2: Адаптивный подбор под DPI"
             [ -n "$probe_summary" ] && adapt_phase="Фаза 2: Адаптивный подбор ($probe_summary)"
@@ -3419,7 +3660,11 @@ EOF
                         printf '%s' "$_cur_test2" | grep -q '"all_ok":true' || _cur_ok=0
                     fi
                 fi
-                if [ "$_cur_ok" = "1" ] && [ "$_final_btype" != "ip_blocked" ]; then
+                if [ "$_baseline_open" = "1" ]; then
+                    save_results "$target" "[]"
+                    write_status "done" 100 "Домен $domain открывается без обхода — выберите заблокированный домен для пробы." ",\"strategies\":[],\"current_ok\":true,\"block_type\":\"not_blocked\""
+                    echo "[blockcheckw-helper] Scan completed: domain $domain is available without bypass (not_blocked)." >> "$LOG_FILE"
+                elif [ "$_cur_ok" = "1" ] && [ "$_final_btype" != "ip_blocked" ]; then
                     save_results "$target" "[]"
                     write_status "done" 100 "Новых стратегий не найдено — текущая конфигурация уже работает" ",\"strategies\":[],\"current_ok\":true,\"block_type\":\"$_final_btype\""
                     echo "[blockcheckw-helper] 0 новых, текущая стратегия рабочая" >> "$LOG_FILE"

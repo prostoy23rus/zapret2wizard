@@ -1604,10 +1604,9 @@ return view.extend({
 			'#bcw-target-section > .bcw-card{margin:0!important;}',
 			'.bcw-dash-row{display:block!important;}',
 			'.bcw-quick-actions{margin:0 0 12px!important;}',
-			'.bcw-quick-actions .bcw-actions-grid{display:grid!important;grid-template-columns:minmax(165px,1.25fr) repeat(3,minmax(0,1fr))!important;gap:8px!important;}',
-			'@media(max-width:1120px){.bcw-quick-actions .bcw-actions-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;}}',
+			'.bcw-quick-actions .bcw-actions-grid{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(178px,1fr))!important;gap:8px!important;}',
 			'@media(max-width:600px){.bcw-quick-actions .bcw-actions-grid{grid-template-columns:1fr!important;}}',
-			'.bcw-quick-actions .bcw-action-btn{width:100%!important;min-width:0!important;height:38px!important;min-height:38px!important;font-size:12.5px!important;padding:0 12px!important;}',
+			'.bcw-quick-actions .bcw-action-btn{width:100%!important;min-width:0!important;height:38px!important;min-height:38px!important;font-size:12.5px!important;padding:0 12px!important;overflow:hidden!important;text-overflow:ellipsis!important;}',
 			'.bcw-services-hub-card{padding:0!important;}',
 			'#bcw-active-strat-card .bcw-card-header{padding:10px 12px 4px!important;margin:0!important;}',
 			'#bcw-active-strat-card .bcw-card-header .bcw-header-sub{display:none!important;}',
@@ -7317,19 +7316,25 @@ var lastScanPercent = 0;
 								});
 							} else {
 								var isIpBlocked = (st.block_type === 'ip_blocked' || st.block_type === 'syn_blocked');
-								var modalTitleCls = isIpBlocked ? 'cbi-color-red' : (st.current_ok ? 'cbi-color-green' : 'cbi-color-yellow');
+								var isNotBlocked = (st.block_type === 'not_blocked');
+								var modalTitleCls = isIpBlocked ? 'cbi-color-red' : ((isNotBlocked || st.current_ok) ? 'cbi-color-green' : 'cbi-color-yellow');
 								var modalTitleTxt = isIpBlocked
 									? '⚠️ Обнаружена IP-блокировка (SYN/TLS drop)'
-									: (st.current_ok ? '✓ Текущая стратегия работает' : '⚠️ Новых рабочих стратегий нет');
+									: (isNotBlocked
+										? '✓ Домен открывается без обхода'
+										: (st.current_ok ? '✓ Текущая стратегия работает' : '⚠️ Новых рабочих стратегий нет'));
 								var modalDetails = [
 									E('div', {}, 'Проверено вариантов: ' + (st.tried || st.total || 0) + ' · найдено профилей: ' + (st.scan_found !== undefined ? st.scan_found : stratsCount)),
 									E('div', {}, 'Тип блокировки: ' + formatBlockType(st.block_type || 'не определён')),
 									E('div', {}, st.scan_limited ? 'Скан остановлен по лимиту времени — стратегий могло не хватить.' : 'Перебор завершён полностью.')
 								];
-								if ((st.target === 'builtin' || st.target === 'general') && !st.current_ok) {
-									modalDetails.push(E('div', { style: 'margin-top:6px; color:#e5c07b;' }, 'Общие хосты проверяются по одному домену-представителю. Выберите другой домен для пробы в настройках списка и повторите поиск.'));
+								if ((st.target === 'builtin' || st.target === 'general') && !st.current_ok && !isNotBlocked) {
+									modalDetails.push(E('div', { style: 'margin-top:6px; color:#e5c07b;' }, 'Общие сайты проверяются по домену-представителю (например rutracker.org за Cloudflare). Выберите в списке не-Cloudflare домен (linkedin.com, medium.com, proton.me) или скопируйте рабочую стратегию от X/Discord/YouTube через ✎ Редактировать.'));
 								}
-								if (isIpBlocked) {
+								if (isNotBlocked) {
+									modalDetails.push(E('div', { style: 'margin-top:6px; color:#3fb950;' },
+										'Проверенный домен уже отвечает напрямую без блокировки DPI — сканеру нечего обходить. Если другой сайт из списка заблокирован, выберите именно его в поле «Домен для пробы».'));
+								} else if (isIpBlocked) {
 									modalDetails.push(E('div', { style: 'margin-top:6px; color:#ff6b81;' },
 										'Провайдер блокирует сам IP-адрес сервера (TCP/TLS не устанавливается ещё до SNI). Стратегии DPI не обходят IP-блок. Попробуйте «🚑 Починить сейчас» для смены edge-IP через DoH; если заблокирована вся подсеть сервиса — потребуется VPN/туннель.'));
 								} else {
