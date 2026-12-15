@@ -2549,6 +2549,7 @@ return view.extend({
 			} else {
 				summaryOverlapBadgeEl.style.display = 'none';
 			}
+			updateDohBadge();
 		}
 
 		var wsStratPreviewEl = E('pre', {

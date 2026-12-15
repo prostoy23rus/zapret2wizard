@@ -854,6 +854,38 @@ cmd_doh_sync
         self.assertIn("doh_sync", js)
         self.assertIn("doh_status", js)
 
+    def test_v0522_scanner_ignores_dns_proxy_and_openwrt25_confdir(self):
+        tdir = self.work
+        proc_dir = tdir / "fake_proc"
+        (proc_dir / "2459").mkdir(parents=True, exist_ok=True)
+        (proc_dir / "2459" / "comm").write_text("blockcheckw\n", encoding="utf-8")
+        (proc_dir / "2459" / "cmdline").write_bytes(b"/usr/bin/blockcheckw\x00dns-proxy\x00--listen\x00127.0.0.1:5354\x00")
+
+        dns_root = tdir / "owrt25_root"
+        (dns_root / "tmp" / "etc").mkdir(parents=True, exist_ok=True)
+        (dns_root / "tmp" / "etc" / "dnsmasq.conf.cfg01411c").write_text(
+            "no-resolv\nconf-dir=/tmp/dnsmasq.cfg01411c.d\n",
+            encoding="utf-8",
+        )
+
+        r = self.run_helper_sh(f"""
+export BCW_PROC_ROOT="{proc_dir}"
+export BCW_DNSMASQ_CONF_ROOT="{dns_root}"
+unset BCW_DOH_CONF_DIR
+PID_FILE="{tdir}/no_pid"
+if is_scanner_running; then echo "ONLY_DOH=RUNNING"; else echo "ONLY_DOH=IDLE"; fi
+mkdir -p "{proc_dir}/9999"
+printf 'blockcheckw\\n' > "{proc_dir}/9999/comm"
+printf '/usr/bin/blockcheckw\\0scan\\0-d\\0rutracker.org\\0' > "{proc_dir}/9999/cmdline"
+if is_scanner_running; then echo "WITH_SCAN=RUNNING"; else echo "WITH_SCAN=IDLE"; fi
+printf 'CONFDIR=%s\\n' "$(_doh_conf_dir)"
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        lines = r.stdout.strip().splitlines()
+        self.assertIn("ONLY_DOH=IDLE", lines, lines)
+        self.assertIn("WITH_SCAN=RUNNING", lines, lines)
+        self.assertIn("CONFDIR=/tmp/dnsmasq.cfg01411c.d", lines, lines)
+
 
 if __name__ == "__main__":
     unittest.main()

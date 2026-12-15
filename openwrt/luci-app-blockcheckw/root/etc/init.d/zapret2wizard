@@ -475,9 +475,13 @@ start_service_locked() {
 			fi
 		else
 			[ -f /var/run/bcw_doh.port ] && rm -f /var/run/bcw_doh.port 2>/dev/null || true
-			if [ -f /tmp/dnsmasq.d/zapret2wizard-doh.conf ] && [ -x /usr/bin/blockcheckw-helper ]; then
-				/usr/bin/blockcheckw-helper doh_sync >/dev/null 2>&1 || true
-			fi
+			local _old_dc
+			for _old_dc in /tmp/dnsmasq.d/zapret2wizard-doh.conf /tmp/dnsmasq.cfg*.d/zapret2wizard-doh.conf; do
+				if [ -f "$_old_dc" ] && [ -x /usr/bin/blockcheckw-helper ]; then
+					/usr/bin/blockcheckw-helper doh_sync >/dev/null 2>&1 || true
+					break
+				fi
+			done
 		fi
 	fi
 

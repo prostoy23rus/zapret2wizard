@@ -35,9 +35,26 @@ fetch_file() {
     return 1
 }
 
+# Реальные PID процессов сканера blockcheckw (строго исключая постоянный
+# DoH-демон `blockcheckw dns-proxy`, иначе is_scanner_running/cmd_stop
+# принимают DoH-мост за запущенный подбор).
+_scanner_pids() {
+    local root="${BCW_PROC_ROOT:-/proc}" c p cmd
+    for c in "$root"/[0-9]*/comm; do
+        [ -r "$c" ] || continue
+        [ "$(cat "$c" 2>/dev/null)" = "blockcheckw" ] || continue
+        p=${c#"$root"/}; p=${p%/comm}
+        cmd=$(tr '\000' ' ' < "$root/$p/cmdline" 2>/dev/null)
+        case "$cmd" in
+            *dns-proxy*) continue ;;
+        esac
+        echo "$p"
+    done
+}
+
 is_scanner_running() {
-    # 1. Exact match for compiled scanner binary
-    if pidof blockcheckw >/dev/null 2>&1 || pgrep -x blockcheckw >/dev/null 2>&1; then
+    # 1. Exact match for scanner binary processes (excluding `blockcheckw dns-proxy`)
+    if [ -n "$(_scanner_pids)" ]; then
         return 0
     fi
 
@@ -46,16 +63,13 @@ is_scanner_running() {
         local pid=$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')
         if [ -n "$pid" ] && [ "$pid" != "$$" ] && [ -d "/proc/$pid" ]; then
             local cmd=$(cat "/proc/$pid/cmdline" 2>/dev/null | tr '\000' ' ')
-            if echo "$cmd" | grep -q 'blockcheckw ' && ! echo "$cmd" | grep -q 'blockcheckw-hel'; then
-                return 0
-            fi
+            case "$cmd" in
+                *dns-proxy*|*blockcheckw-hel*) ;;
+                *"blockcheckw "*) return 0 ;;
+            esac
         fi
     fi
 
-    # 3. Fallback: check process table excluding helper processes
-    if ps -w | grep -v grep | grep -v 'blockcheckw-hel' | grep -qE '/usr/bin/blockcheckw\b'; then
-        return 0
-    fi
     return 1
 }
 
@@ -2045,8 +2059,8 @@ cmd_start() {
         scan_preflight || return 1
     fi
 
-    # Clean up stale lock if no scanner is actually running
-    if ! pgrep -x blockcheckw >/dev/null 2>&1; then
+    # Clean up stale lock if no scanner is actually running (ignoring `dns-proxy`)
+    if [ -z "$(_scanner_pids)" ]; then
         rm -f /tmp/blockcheckw.lock 2>/dev/null || true
     fi
 
@@ -4015,7 +4029,10 @@ cmd_stop() {
     for _p in $(ps w 2>/dev/null | awk '/[b]lockcheckw-helper/ {print $1}'); do
         [ "$_p" = "$_self" ] || kill -9 "$_p" 2>/dev/null
     done
-    killall -9 blockcheckw 2>/dev/null
+    local _sp
+    for _sp in $(_scanner_pids); do
+        kill -9 "$_sp" 2>/dev/null || true
+    done
     # Keeper-лок мог пережить скан: гасим его явно.
     if [ -d /var/run/bcw_scan.lock ]; then
         local _kp=$(cat /var/run/bcw_scan.lock/pid 2>/dev/null)
@@ -7519,12 +7536,29 @@ _doh_conf_dir() {
         echo "$BCW_DOH_CONF_DIR"
         return 0
     fi
-    local d
+    local d="" cf=""
     d=$(uci -q get dhcp.@dnsmasq[0].confdir 2>/dev/null)
     case "$d" in
-        ""|*..*) echo "/tmp/dnsmasq.d" ;;
-        *) echo "$d" ;;
+        ""|*..*) d="" ;;
     esac
+    if [ -z "$d" ]; then
+        # OpenWrt 24.10 / 25.12 использует multi-instance conf-dir вида
+        # /tmp/dnsmasq.cfg01411c.d (и НЕ читает /tmp/dnsmasq.d!). Берём реальный
+        # путь conf-dir= из сгенерированного конфига запущенного dnsmasq.
+        local cfg_root="${BCW_DNSMASQ_CONF_ROOT:-}"
+        for cf in "${cfg_root}/tmp/etc/dnsmasq.conf"* "${cfg_root}/var/etc/dnsmasq.conf"*; do
+            [ -r "$cf" ] && [ -f "$cf" ] || continue
+            d=$(sed -n 's/^conf-dir=\([^,]*\).*/\1/p' "$cf" 2>/dev/null | head -n 1)
+            case "$d" in ""|*..*) d="" ;; *) break ;; esac
+        done
+    fi
+    if [ -z "$d" ]; then
+        for cf in /tmp/dnsmasq.cfg*.d; do
+            [ -d "$cf" ] && { d="$cf"; break; }
+        done
+    fi
+    [ -n "$d" ] || d="/tmp/dnsmasq.d"
+    echo "$d"
 }
 
 _doh_conf_file() {
@@ -7843,11 +7877,12 @@ DOHLUA
     case "$dom_cnt" in ''|*[!0-9]*) dom_cnt=0 ;; esac
     case "$skipped_f" in ''|*[!0-9]*) skipped_f=0 ;; esac
 
-    # Снимаем наши устаревшие alt-DNS записи (208.67.222.222#5353 / 77.88.8.8#1253)
-    # из /etc/config/dhcp, чтобы они не конфликтовали с новым DoH-мостом.
+    # Снимаем наши устаревшие per-domain записи (alt-DNS и старые локальные DoH)
+    # из /etc/config/dhcp (ТОЛЬКО из нашего журнала dns-owned), чтобы они не
+    # конфликтовали с новым DoH-мостом на 127.0.0.1#<port>.
     if [ "$dom_cnt" -gt 0 ] && [ -f /etc/zapret2wizard/dns-owned ]; then
         local _old_alt="" _alt_changed=0
-        _old_alt=$(grep -E '^server\|/.+/(208\.67\.222\.222#5353|77\.88\.8\.8#1253)$' /etc/zapret2wizard/dns-owned 2>/dev/null | cut -d'|' -f2 || true)
+        _old_alt=$(grep -E '^server\|/.+/(208\.67\.222\.222#5353|77\.88\.8\.8#1253|127\.0\.0\.1#5053|127\.0\.0\.1#5055)$' /etc/zapret2wizard/dns-owned 2>/dev/null | cut -d'|' -f2 || true)
         if [ -n "$_old_alt" ]; then
             local _ae
             for _ae in $_old_alt; do
@@ -7855,10 +7890,15 @@ DOHLUA
             done
             if [ "$_alt_changed" = "1" ]; then
                 uci -q commit dhcp 2>/dev/null || true
-                grep -Ev '^server\|/.+/(208\.67\.222\.222#5353|77\.88\.8\.8#1253)$' /etc/zapret2wizard/dns-owned > /etc/zapret2wizard/dns-owned.tmp 2>/dev/null && mv -f /etc/zapret2wizard/dns-owned.tmp /etc/zapret2wizard/dns-owned 2>/dev/null || true
+                grep -Ev '^server\|/.+/(208\.67\.222\.222#5353|77\.88\.8\.8#1253|127\.0\.0\.1#5053|127\.0\.0\.1#5055)$' /etc/zapret2wizard/dns-owned > /etc/zapret2wizard/dns-owned.tmp 2>/dev/null && mv -f /etc/zapret2wizard/dns-owned.tmp /etc/zapret2wizard/dns-owned 2>/dev/null || true
                 changed=1
             fi
         fi
+    fi
+
+    # Удаляем устаревший файл из старого /tmp/dnsmasq.d, если реальный conf-dir другой.
+    if [ "$cf" != "/tmp/dnsmasq.d/zapret2wizard-doh.conf" ] && [ -f "/tmp/dnsmasq.d/zapret2wizard-doh.conf" ]; then
+        rm -f "/tmp/dnsmasq.d/zapret2wizard-doh.conf" 2>/dev/null || true
     fi
 
     if [ "$dom_cnt" -gt 0 ] && [ -s "$tmp_conf" ]; then
@@ -7879,6 +7919,7 @@ DOHLUA
 
     if [ "$changed" = "1" ]; then
         safe_dns_restart >/dev/null 2>&1 || true
+        rm -f "${BCW_OVERLAP_CACHE:-/tmp/bcw_service_overlap.json}" 2>/dev/null || true
     fi
 
     printf '{"ok":true,"enabled":true,"running":%s,"mode":"%s","port":%s,"domains_count":%s,"skipped_foreign":%s,"changed":%s,"conf_path":"%s"}\n' \
@@ -13059,6 +13100,7 @@ if zapret_uci == "" then
     zapret_uci = run_cmd("uci show zapret2 2>/dev/null | grep -E '\\.name=|\\.strategy=|\\.script=|\\.enabled=|\\.hostlist=|\\.dual_circuit=|\\.ports=' | head -n 35")
 end
 local dns_servers = run_cmd("cat /etc/resolv.conf 2>/dev/null | grep -E '^nameserver' | tr '\\n' ', '")
+local doh_diag = run_cmd("/usr/bin/blockcheckw-helper doh_status 2>/dev/null | tail -n 1")
 local ggc_diag = run_cmd("curl -4 -s -k --connect-timeout 2 -m 3 'https://redirector.googlevideo.com/report_mapping?di=no'")
 local quic_target = run_cmd("uci -q get firewall.reject_quic.target")
 local flow_offload_sw = run_cmd("uci -q get firewall.@defaults[0].flow_offloading")
@@ -13133,6 +13175,7 @@ local report_lines = {
     "",
     "--- DNS & Resolvers ---",
     "Nameservers: " .. (dns_servers ~= "" and dns_servers or "N/A"),
+    "DoH Bypass:  " .. (doh_diag ~= "" and doh_diag or "N/A"),
     "",
     "--- Google Global Cache (GGC) & QUIC Telemetry ---",
     "GGC Cluster Mapping: " .. (ggc_diag ~= "" and ggc_diag or "Unavailable / Not detected"),

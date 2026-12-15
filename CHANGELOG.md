@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.52.2] (2026-12-16)
+- **fix(scan,doh):** исправлено зависание поиска стратегий на `5% · Подготовка сканирования` при включённом DoH-мосте ([blockcheckw-helper](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper)):
+  - ранее `is_scanner_running()` (`pidof blockcheckw` / `pgrep -x blockcheckw`), `cmd_start()` и `cmd_stop()` (`killall -9 blockcheckw`) принимали постоянно запущенный демон `/usr/bin/blockcheckw dns-proxy` за активный скан — из-за чего `cmd_start` сразу выходил без записи в лог, а `cmd_status` навечно держал статус `running 5%`;
+  - введён единый хелпер `_scanner_pids()`, строго исключающий `*dns-proxy*` из проверки, очистки лока и остановки сканера.
+- **fix(dns,openwrt25):** исправлено применение DoH-маршрутизации `dnsmasq` на **OpenWrt 24.10 / 25.12** (`_doh_conf_dir()` в `blockcheckw-helper`, `lifecycle.sh`, `init.d/zapret2wizard`):
+  - вместо жёсткого `/tmp/dnsmasq.d` (который `dnsmasq` на OpenWrt 25.12 игнорирует) теперь читается реальная директива `conf-dir=` из `/tmp/etc/dnsmasq.conf*` / `/var/etc/dnsmasq.conf*` (например `/tmp/dnsmasq.cfg01411c.d`);
+  - при синхронизации снимаются устаревшие собственные per-domain записи (`#5053`/`#5055`/`#5353`/`#1253`) из журнала `dns-owned` и сбрасывается 1-часовой кэш `bcw_service_overlap.json`, чтобы старое предупреждение `⚠ DNS-блокировка` не висело после починки.
+- **fix(ui,diag):** в `main.js` бейдж `🛡 DoH` обновляется независимо от статуса пересечений; в диагностический отчёт добавлена строка `DoH Bypass:`.
+- **test(ci):** добавлен регрессионный тест `test_v0522_scanner_ignores_dns_proxy_and_openwrt25_confdir` в `tools/test_v050_redesign.py`.
+
 ## [0.52.1] (2026-12-15)
 - **fix(ci,init):** исправлены замечания CI (`cargo fmt` в `src/network/dns_proxy.rs`, `clippy::too_many_arguments` на `post_https_bytes` в `src/network/http_client.rs`, и полная изоляция блока DoH-прокси от режима `BCW_ENGINE_ONLY=1` в `/etc/init.d/zapret2wizard` для `tools/test_engine_init.sh`).
 

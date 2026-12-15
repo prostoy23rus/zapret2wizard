@@ -215,3 +215,10 @@
 - **UI (`main.js`):** добавлена карточка «🛡 Встроенный обход DNS (DoH)» в «Диагностика и Система» и бейдж `🛡 DoH` в шапке активного пресета на Пульте.
 - **Тесты:** 5 unit-тестов в `src/network/dns_proxy.rs` + `test_v0520_builtin_doh_bypass_sync_foreign_preservation_and_ui` в `tools/test_v050_redesign.py`.
 - **Патч `v0.52.1`:** приведены в соответствие с CI форматирование (`cargo fmt`), `clippy` (`#[allow(clippy::too_many_arguments)]` на `post_https_bytes`) и полная изоляция DoH-блока в `init.d/zapret2wizard` под `BCW_ENGINE_ONLY=1` (`tools/test_engine_init.sh`).
+
+## 23. Исправление поиска при активном DoH-мосте и `conf-dir` на OpenWrt 25.12 (`v0.52.2`)
+
+- **Изоляция сканера от `blockcheckw dns-proxy` (`blockcheckw-helper`):** добавлен `_scanner_pids()` (просмотр `/proc/[0-9]*/comm` + исключение `*dns-proxy*` в `cmdline`), переписаны `is_scanner_running()`, очистка `/tmp/blockcheckw.lock` в `cmd_start()` и остановка процессов в `cmd_stop()` — убран ложный отказ «Сканер уже запущен» и зависание UI на `5%`.
+- **Поддержка multi-instance `dnsmasq` на OpenWrt 24.10 / 25.12 (`blockcheckw-helper`, `lifecycle.sh`, `init.d/zapret2wizard`):** `_doh_conf_dir()` определяет реальный `conf-dir=` из `/tmp/etc/dnsmasq.conf*` / `/var/etc/dnsmasq.conf*` (например `/tmp/dnsmasq.cfg01411c.d`), удаляет старый файл из `/tmp/dnsmasq.d`, снимает устаревшие собственные записи `#5053`/`#5055`/`#5353`/`#1253` из `dns-owned` и сбрасывает кэш `bcw_service_overlap.json`.
+- **UI и диагностика (`main.js`, `blockcheckw-helper`):** `updateDohBadge()` вызывается во всех ветках `updateOverlapBadge()`, в диагностический отчёт добавлена строка `DoH Bypass:`.
+- **Тесты (`tools/test_v050_redesign.py`):** добавлен `test_v0522_scanner_ignores_dns_proxy_and_openwrt25_confdir`.

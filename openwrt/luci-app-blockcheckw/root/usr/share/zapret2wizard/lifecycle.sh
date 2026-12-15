@@ -293,12 +293,16 @@ bcw_lifecycle_dns_cleanup() {
     fi
     local doh_dir doh_conf
     doh_dir=$(uci -q get dhcp.@dnsmasq[0].confdir 2>/dev/null)
-    case "$doh_dir" in ""|*..*) doh_dir="/tmp/dnsmasq.d" ;; esac
-    doh_conf="${BCW_LIFECYCLE_ROOT:-}${doh_dir}/zapret2wizard-doh.conf"
-    if [ -f "$doh_conf" ]; then
-        rm -f "$doh_conf" || return 1
-        changed=1
-    fi
+    case "$doh_dir" in ""|*..*) doh_dir="" ;; esac
+    for doh_conf in \
+        "${BCW_LIFECYCLE_ROOT:-}/tmp/dnsmasq.d/zapret2wizard-doh.conf" \
+        "${BCW_LIFECYCLE_ROOT:-}"/tmp/dnsmasq.cfg*.d/zapret2wizard-doh.conf \
+        ${doh_dir:+"${BCW_LIFECYCLE_ROOT:-}${doh_dir}/zapret2wizard-doh.conf"}; do
+        if [ -f "$doh_conf" ]; then
+            rm -f "$doh_conf" || return 1
+            changed=1
+        fi
+    done
     rm -f "${BCW_LIFECYCLE_ROOT:-}/var/run/bcw_doh.port" "${BCW_LIFECYCLE_ROOT:-}/tmp/bcw_doh_state.json" 2>/dev/null || true
     if [ "$changed" = 1 ]; then
         uci -q commit dhcp && bcw_lifecycle_init dnsmasq restart || return 1
