@@ -7717,6 +7717,19 @@ _doh_mode() {
     esac
 }
 
+_doh_cf_clean() {
+    local v
+    v=$(uci -q get zapret2wizard.main.doh_cf_clean 2>/dev/null)
+    case "$v" in
+        0|false|off|no) echo 0 ;;
+        *) echo 1 ;;
+    esac
+}
+
+_doh_cf_edges_file() {
+    printf '%s\n' "${BCW_DOH_CF_EDGES_FILE:-/tmp/bcw_doh_cf_edges.txt}"
+}
+
 _doh_running_pid() {
     local c p cmd
     for c in /proc/[0-9]*/comm; do
@@ -8056,10 +8069,12 @@ DOHLUA
 cmd_doh_status() {
     local enabled=$(_doh_enabled)
     local mode=$(_doh_mode)
+    local cf_clean=$(_doh_cf_clean)
     local port=$(_doh_effective_port)
     local cf=$(_doh_conf_file)
     local stf=$(_doh_state_file)
-    local pid="" bin_ok=false dom_cnt=0 skipped_f=0
+    local ef=$(_doh_cf_edges_file)
+    local pid="" bin_ok=false dom_cnt=0 skipped_f=0 cf_edges=""
     pid=$(_doh_running_pid 2>/dev/null || true)
     if [ -x /usr/bin/blockcheckw ] && /usr/bin/blockcheckw dns-proxy --help >/dev/null 2>&1; then
         bin_ok=true
@@ -8070,11 +8085,16 @@ cmd_doh_status() {
     if [ -r "$stf" ]; then
         skipped_f=$(sed -n 's/.*"skipped_foreign":\([0-9]*\).*/\1/p' "$stf" | head -n 1)
     fi
+    if [ "$cf_clean" = "1" ] && [ -r "$ef" ]; then
+        cf_edges=$(head -n 1 "$ef" 2>/dev/null | tr -cd '0-9.,')
+    fi
     case "$dom_cnt" in ''|*[!0-9]*) dom_cnt=0 ;; esac
     case "$skipped_f" in ''|*[!0-9]*) skipped_f=0 ;; esac
-    printf '{"ok":true,"enabled":%s,"mode":"%s","running":%s,"pid":%s,"port":%s,"domains_count":%s,"skipped_foreign":%s,"conf_path":"%s","binary_supported":%s}\n' \
+    printf '{"ok":true,"enabled":%s,"mode":"%s","cf_clean":%s,"cf_edges":"%s","running":%s,"pid":%s,"port":%s,"domains_count":%s,"skipped_foreign":%s,"conf_path":"%s","binary_supported":%s}\n' \
         "$([ "$enabled" = "1" ] && echo true || echo false)" \
         "$mode" \
+        "$([ "$cf_clean" = "1" ] && echo true || echo false)" \
+        "$cf_edges" \
         "$([ -n "$pid" ] && echo true || echo false)" \
         "${pid:-0}" \
         "$port" \
@@ -8085,11 +8105,12 @@ cmd_doh_status() {
 }
 
 cmd_doh_config_set() {
-    local en="" mode=""
+    local en="" mode="" cf_clean=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --enabled) en="$2"; shift 2 ;;
             --mode) mode="$2"; shift 2 ;;
+            --cf-clean) cf_clean="$2"; shift 2 ;;
             *) shift ;;
         esac
     done
@@ -8105,6 +8126,13 @@ cmd_doh_config_set() {
         case "$mode" in
             all|blocked) uci -q set "zapret2wizard.main.doh_mode=$mode" ;;
             *) echo '{"ok":false,"error":"invalid --mode (expected all|blocked)"}'; return 1 ;;
+        esac
+    fi
+    if [ -n "$cf_clean" ]; then
+        case "$cf_clean" in
+            1|true|on) uci -q set zapret2wizard.main.doh_cf_clean=1; need_restart=1 ;;
+            0|false|off) uci -q set zapret2wizard.main.doh_cf_clean=0; need_restart=1 ;;
+            *) echo '{"ok":false,"error":"invalid --cf-clean"}'; return 1 ;;
         esac
     fi
     uci -q commit zapret2wizard 2>/dev/null || true

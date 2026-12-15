@@ -5728,7 +5728,8 @@ return view.extend({
 
 		// -------- Встроенный обход DNS-блокировок (DoH-мост RFC 8484) --------
 		function buildDohBypassCard() {
-			var sw = makeToggleSwitch(true, function(v) { saveConfig(v ? '1' : '0', modeSel.value); }, 'Встроенный обход DNS (DoH)');
+			var sw = makeToggleSwitch(true, function(v) { saveConfig(v ? '1' : '0', modeSel.value, cfCleanSw.checked ? '1' : '0'); }, 'Встроенный обход DNS (DoH)');
+			var cfCleanSw = makeToggleSwitch(true, function(v) { saveConfig(sw.checked ? '1' : '0', modeSel.value, v ? '1' : '0'); }, 'Cloudflare Clean-Edge');
 			var modeSel = E('select', { class: 'bcw-select', id: 'bcw-doh-mode-select' }, [
 				E('option', { value: 'all' }, 'Все домены активных пресетов (рекомендуется)'),
 				E('option', { value: 'blocked' }, 'Только DNS-заблокированные (авто)')
@@ -5747,6 +5748,7 @@ return view.extend({
 					return;
 				}
 				sw.setSilent(!!st.enabled);
+				cfCleanSw.setSilent(st.cf_clean !== false);
 				modeSel.value = (st.mode === 'blocked') ? 'blocked' : 'all';
 				if (!st.binary_supported) {
 					statusEl.style.color = '#e5c07b';
@@ -5764,10 +5766,16 @@ return view.extend({
 				var parts = [];
 				parts.push('режим: ' + (st.mode === 'blocked' ? 'только заблокированные' : 'все домены активных пресетов'));
 				parts.push('апстримы: 1.1.1.1 / 8.8.8.8 / 9.9.9.9');
+				if (st.cf_clean !== false) {
+					parts.push('Cloudflare Clean-Edge: ' + (st.cf_edges ? st.cf_edges.split(',').slice(0, 2).join(', ') : 'автоподбор'));
+				} else {
+					parts.push('Cloudflare Clean-Edge: выкл');
+				}
 				if (st.skipped_foreign > 0) parts.push('пропущено чужих правил: ' + st.skipped_foreign);
 				detailEl.textContent = parts.join(' · ');
 				syncBtn.disabled = busy || !st.enabled;
 				modeSel.disabled = busy || !st.enabled;
+				cfCleanSw.disabled = busy || !st.enabled;
 			}
 
 			function refresh() {
@@ -5777,13 +5785,18 @@ return view.extend({
 				}).catch(function() { render(null); });
 			}
 
-			function saveConfig(enVal, modeVal) {
+			function saveConfig(enVal, modeVal, cfCleanVal) {
 				if (busy) return;
 				busy = true;
 				sw.classList.add('bcw-switch-busy');
 				syncBtn.disabled = true;
 				modeSel.disabled = true;
-				fs.exec(HELPER_BIN, ['doh_config_set', '--enabled', enVal, '--mode', modeVal]).then(function(res) {
+				cfCleanSw.disabled = true;
+				var args = ['doh_config_set', '--enabled', enVal, '--mode', modeVal];
+				if (cfCleanVal !== undefined && cfCleanVal !== null) {
+					args.push('--cf-clean', cfCleanVal);
+				}
+				fs.exec(HELPER_BIN, args).then(function(res) {
 					busy = false;
 					sw.classList.remove('bcw-switch-busy');
 					var st = null; try { st = JSON.parse((res && res.stdout) || '{}'); } catch (e) {}
@@ -5804,7 +5817,7 @@ return view.extend({
 			}
 
 			modeSel.addEventListener('change', function() {
-				saveConfig(sw.checked ? '1' : '0', modeSel.value);
+				saveConfig(sw.checked ? '1' : '0', modeSel.value, cfCleanSw.checked ? '1' : '0');
 			});
 
 			syncBtn.addEventListener('click', function() {
@@ -5833,10 +5846,14 @@ return view.extend({
 					sw
 				]),
 				E('div', { class: 'bcw-diag-card-desc' },
-					'Обходит DNS-цензуру провайдера и НСДИ (ns1.cascadedns.local / ERR_NAME_NOT_RESOLVED) для доменов и всех поддоменов включённых пресетов через собственный локальный DoH-мост (RFC 8484). Чужие правила steer / Podkop / AdGuardHome и российские сайты не затрагиваются.'),
+					'Обходит DNS-цензуру провайдера и НСДИ (ns1.cascadedns.local / ERR_NAME_NOT_RESOLVED) для доменов и всех поддоменов включённых пресетов через собственный локальный DoH-мост (RFC 8484). Автоматически перенаправляет проблемные подсети Cloudflare (104.21/172.67, Error 522 / обрыв 16 КБ) на живые Anycast-узлы и фильтрует ECH/HTTPS-записи. Чужие правила steer / Podkop / AdGuardHome и российские сайты не затрагиваются.'),
 				E('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;' }, [
 					E('span', { style: 'font-size:12.5px;color:var(--bcw-text-main);font-weight:500;' }, 'Режим:'),
 					modeSel
+				]),
+				E('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px;' }, [
+					E('span', { style: 'font-size:12px;color:var(--bcw-text-muted);' }, 'Cloudflare Clean-Edge (обход 522 / 16 КБ для RuTracker и др.):'),
+					cfCleanSw
 				]),
 				statusEl,
 				detailEl,

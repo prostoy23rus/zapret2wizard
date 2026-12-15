@@ -324,6 +324,18 @@ enum Command {
         /// Custom DoH upstream(s) as `ip:host[:/path]` (repeatable; defaults to 1.1.1.1/8.8.8.8/9.9.9.9/1.0.0.1)
         #[arg(long = "upstream")]
         upstreams: Vec<String>,
+
+        /// Disable live Cloudflare Clean-Edge IPv4 remapping (104.21/172.67 -> verified clean Anycast)
+        #[arg(long)]
+        no_cf_clean_edge: bool,
+
+        /// Do not suppress HTTPS (type 65) / SVCB (type 64) DNS records (keeps ECH / h3 hints)
+        #[arg(long)]
+        no_strip_https_rr: bool,
+
+        /// Optional file path to publish the active verified Cloudflare Clean-Edge IP list
+        #[arg(long)]
+        cf_state_file: Option<String>,
     },
 
     /// Find universal strategies that work across multiple blocked domains
@@ -498,6 +510,9 @@ async fn main() {
         timeout_ms,
         cache_max,
         upstreams,
+        no_cf_clean_edge,
+        no_strip_https_rr,
+        cf_state_file,
     }) = &cli.command
     {
         let mut parsed = Vec::with_capacity(upstreams.len());
@@ -515,6 +530,9 @@ async fn main() {
             timeout_ms: *timeout_ms,
             cache_max: *cache_max,
             upstreams: parsed,
+            cf_clean_edge: !*no_cf_clean_edge,
+            strip_https_rr: !*no_strip_https_rr,
+            cf_state_file: cf_state_file.as_ref().map(std::path::PathBuf::from),
         };
         if let Err(e) = blockcheckw::network::dns_proxy::run_dns_proxy(cfg).await {
             eprintln!("ERROR: dns-proxy failed: {e}");

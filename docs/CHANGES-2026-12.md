@@ -233,3 +233,12 @@
   - В `cmd_hostlists_merge()` добавлена однократная мягкая миграция `_hostlists_compact_migrate()` (маркер `/etc/zapret2wizard/.hostlists_compact_v0523`), очищающая устаревший мусор с сохранением кастомных записей пользователя.
 - **Сброс к эталонному списку (`blockcheckw-helper`, `main.js`):** добавлена команда `cmd_reset_hostlist` (`reset_hostlist <target>`) и кнопка «↺ Оптимальный список» во вкладке «Списки доменов» с пересинхронизацией DoH и перезапуском `nfqws2`.
 - **Тесты (`tools/test_v050_redesign.py`):** добавлен `test_v0523_compact_hostlists_migration_and_reset`.
+
+## 25. Cloudflare Clean-Edge и фильтрация ECH/HTTPS (type 65) в `blockcheckw dns-proxy` (`v0.52.4`)
+
+- **Автономный Cloudflare Clean-Edge (`src/network/dns_proxy.rs`, `src/main.rs`):**
+  - В фоновом цикле (при старте, повтор через 20 с при пустом пуле, затем раз в 15 минут) параллельно проверяются 8 Anycast-узлов (`188.114.96-99.3`, `162.159.135-138.42`) 32-КБ HTTPS-пробой (`speed.cloudflare.com/__down?bytes=32768`, выше 16-КБ порога ТСПУ) с приоритетом двух независимых `/16` подсетей (`select_diverse_cf_edges`).
+  - `rewrite_cf_degraded_a_records()` in-place (без изменения длины DNS-пакета и смещений сжатия) заменяет A-записи из деградированных Free-tier подсетей Cloudflare `104.21.0.0/16` и `172.67.0.0/16` на проверенные чистые узлы (решает Error 522 / таймауты на `rutracker.org`, `static.rutracker.cc`, `bt*.t-ru.org`: с `0/8` до `8/8 HTTP 200` за `0.48 с`).
+- **Подавление `HTTPS`/`SVCB` (type 65/64) и Free-tier `AAAA` (`2606:4700:3030::/44`):** `build_nodata_response()` возвращает чистый `NOERROR NODATA`, убирая блокируемый ТСПУ Cloudflare ECH (`cloudflare-ech.com`), QUIC-подсказку `alpn=h3` и `ipv4hint`/`ipv6hint` на проблемные адреса.
+- **OpenWrt и LuCI (`etc/config/zapret2wizard`, `init.d/zapret2wizard`, `blockcheckw-helper`, `main.js`):** добавлены `doh_cf_clean='1'`, `--cf-state-file /tmp/bcw_doh_cf_edges.txt`, поля `cf_clean`/`cf_edges` в `doh_status` и диагностическом отчёте, тумблер в карточке DoH.
+- **Тесты:** +3 Rust unit-теста в `src/network/dns_proxy.rs` (366 lib + 2 CLI) и `test_v0524_doh_cf_clean_edge_wiring_and_ui` в `tools/test_v050_redesign.py`.

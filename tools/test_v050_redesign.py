@@ -964,6 +964,38 @@ cmd_reset_hostlist instagram
         self.assertIn("reset_hostlist", js)
         self.assertIn("↺ Оптимальный список", js)
 
+    def test_v0524_doh_cf_clean_edge_wiring_and_ui(self):
+        tdir = Path(tempfile.mkdtemp(prefix="bcw-cf-clean-"))
+        self.addCleanup(shutil.rmtree, tdir, True)
+        edges_file = tdir / "cf_edges.txt"
+        edges_file.write_text("188.114.96.3,162.159.135.42\n", encoding="utf-8")
+        r = self.run_helper_sh(f"""
+export BCW_DOH_CF_EDGES_FILE="{edges_file}"
+uci() {{
+    case "$*" in
+        *"doh_cf_clean"*) echo "1" ;;
+        *"doh_bypass"*) echo "1" ;;
+        *"doh_mode"*) echo "all" ;;
+        *"doh_port"*) echo "5354" ;;
+    esac
+}}
+_doh_running_pid() {{ echo "4242"; }}
+cmd_doh_status
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        data = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertTrue(data["cf_clean"])
+        self.assertEqual(data["cf_edges"], "188.114.96.3,162.159.135.42")
+
+        init_sh = (ROOT / "openwrt/luci-app-blockcheckw/root/etc/init.d/zapret2wizard").read_text(encoding="utf-8")
+        self.assertIn("doh_cf_clean", init_sh)
+        self.assertIn("--cf-state-file /tmp/bcw_doh_cf_edges.txt", init_sh)
+        self.assertIn("--no-cf-clean-edge", init_sh)
+
+        js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
+        self.assertIn("Cloudflare Clean-Edge", js)
+        self.assertIn("--cf-clean", js)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -448,12 +448,14 @@ start_service_locked() {
 	# Обход DNS-цензуры НСДИ (ns1.cascadedns.local / NODATA / NXDOMAIN) для
 	# доменов активных пресетов без установки внешних пакетов.
 	if [ "${BCW_ENGINE_ONLY:-0}" != "1" ]; then
-		local doh_on="1" doh_port="5354"
+		local doh_on="1" doh_port="5354" doh_cf_clean="1"
 		if command -v uci >/dev/null 2>&1; then
 			doh_on=$(uci -q get zapret2wizard.main.doh_bypass 2>/dev/null)
 			[ -n "$doh_on" ] || doh_on="1"
 			doh_port=$(uci -q get zapret2wizard.main.doh_port 2>/dev/null)
 			case "$doh_port" in ''|*[!0-9]*) doh_port="5354" ;; esac
+			doh_cf_clean=$(uci -q get zapret2wizard.main.doh_cf_clean 2>/dev/null)
+			case "$doh_cf_clean" in 0|false|off|no) doh_cf_clean="0" ;; *) doh_cf_clean="1" ;; esac
 		fi
 		if [ "$doh_on" = "1" ] && [ -x /usr/bin/blockcheckw ] && /usr/bin/blockcheckw dns-proxy --help >/dev/null 2>&1; then
 			local _dp="$doh_port" _dp_end=$((doh_port + 10))
@@ -468,6 +470,10 @@ start_service_locked() {
 			printf '%s\n' "$_dp" > /var/run/bcw_doh.port 2>/dev/null || true
 			procd_open_instance "doh"
 			procd_set_param command /usr/bin/blockcheckw dns-proxy --listen "127.0.0.1:${_dp}"
+			if /usr/bin/blockcheckw dns-proxy --help 2>&1 | grep -q 'cf-state-file'; then
+				procd_append_param command --cf-state-file /tmp/bcw_doh_cf_edges.txt
+				[ "$doh_cf_clean" = "0" ] && procd_append_param command --no-cf-clean-edge
+			fi
 			procd_set_param respawn 3600 5 0
 			procd_close_instance
 			if [ -x /usr/bin/blockcheckw-helper ]; then
