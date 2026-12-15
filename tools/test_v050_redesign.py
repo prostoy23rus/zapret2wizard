@@ -597,6 +597,54 @@ printf '%s\\n%s\\n%s\\n' "$skip_out" "$get_out" "$get_daily"
         self.assertEqual(daily_obj["mode"], "daily")
         self.assertTrue(last_json.exists())
 
+    def test_cmd_apply_lock_subshell_pid_and_stale_ttl(self):
+        lock_dir = self.work / "apply_runtime.lock"
+        # 1) Subshell PID isolation: SIGKILL inside subshell must NOT leave parent $$ wedged in lock
+        # 2) Stale TTL: lock older than BCW_APPLY_LOCK_TTL with live PID is automatically reclaimed
+        # 3) Fresh live lock properly rejects concurrent apply
+        r = self.run_helper_sh(f"""
+export BCW_APPLY_LOCK="{lock_dir}"
+export BCW_APPLY_LOCK_TTL=10
+cmd_apply_impl() {{
+    if [ "$1" = "hang" ]; then
+        sleep 30
+    else
+        echo '{{"success":true,"all_ok":true}}'
+    fi
+}}
+# Case 1: launch cmd_apply in subshell, verify live lock rejects concurrent call, then kill -9 subshell & its child
+( cmd_apply hang ) >/dev/null 2>&1 &
+holder=$!
+i=0
+while [ ! -s "{lock_dir}/pid" ] && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
+lpid=$(cat "{lock_dir}/pid" 2>/dev/null || true)
+busy_out=$(cmd_apply ok)
+kill -9 "$lpid" "$holder" 2>/dev/null || true
+wait "$holder" 2>/dev/null || true
+# Immediately after SIGKILL, lock dir still exists on disk, but lpid != $$ and is dead -> next cmd_apply MUST succeed!
+after_kill_out=$(cmd_apply ok)
+
+# Case 2: stale lock older than TTL with live PID (ourselves!) -> MUST be reclaimed!
+mkdir -p "{lock_dir}"
+echo "$$" > "{lock_dir}/pid"
+echo $(( $(date +%s) - 600 )) > "{lock_dir}/ts"
+stale_out=$(cmd_apply ok)
+
+printf '%s\\n%s\\n%s\\n%s\\n%s\\n' "$$" "$lpid" "$busy_out" "$after_kill_out" "$stale_out"
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        lines = r.stdout.strip().splitlines()
+        parent_pid, lock_pid = lines[0], lines[1]
+        self.assertNotEqual(parent_pid, lock_pid, "cmd_apply must record real subshell PID, not parent $$")
+        busy_obj = json.loads(lines[2])
+        self.assertFalse(busy_obj["success"])
+        self.assertIn("Применение стратегии уже выполняется", busy_obj["error"])
+        self.assertTrue(json.loads(lines[3])["success"], f"lock must recover after SIGKILL: {lines[3]}")
+        self.assertTrue(json.loads(lines[4])["success"], f"stale lock (>TTL) must be reclaimed: {lines[4]}")
+
+        js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
+        self.assertIn("Применение не запускалось — текущая конфигурация не изменена.", js)
+
 
 if __name__ == "__main__":
     unittest.main()

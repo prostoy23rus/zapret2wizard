@@ -7612,7 +7612,7 @@ var lastScanPercent = 0;
 			if (out.run_id) lines.unshift({ label: 'Run ID', value: String(out.run_id) });
 			if (!lines.length && out.message) lines.push({ label: 'Причина', value: String(out.message) });
 			if (!lines.length) lines.push({ label: 'Результат', value: 'Подробности: /tmp/blockcheckw_apply_result.json и раздел «Диагностика».' });
-			return { title: title, rolledBack: rolled, lines: lines };
+			return { title: title, rolledBack: rolled, isHelperErr: isHelperErr, lines: lines };
 		}
 
 		function showApplyFailureModal(opts) {
@@ -7624,7 +7624,11 @@ var lastScanPercent = 0;
 				E('div', { style: 'background: rgba(229,96,92,0.12); border: 1.5px solid #e5605c; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;' }, [
 					E('div', { style: 'font-weight: bold; color: #e5605c; font-size: 14px;' }, '✗ ' + sum.title),
 					E('p', { style: 'margin: 6px 0 0 0; font-size: 12.5px; color: #e5e9f0; line-height: 1.5;' },
-						'Направление: ' + label + '. ' + (sum.rolledBack ? 'Чтобы не оставить вас без обхода, служба вернулась к предыдущей рабочей стратегии.' : 'Стратегия сохранена в конфигурации, но подтвердить трафик не удалось.'))
+						'Направление: ' + label + '. ' + (sum.rolledBack
+							? 'Чтобы не оставить вас без обхода, служба вернулась к предыдущей рабочей стратегии.'
+							: (sum.isHelperErr
+								? 'Применение не запускалось — текущая конфигурация не изменена.'
+								: 'Стратегия сохранена в конфигурации, но подтвердить трафик не удалось.')))
 				]),
 				E('div', { style: 'background: #1c2027; border: 1px solid #282c34; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; font-size: 12.5px; display: flex; flex-direction: column; gap: 6px;' },
 					sum.lines.map(function(row) {

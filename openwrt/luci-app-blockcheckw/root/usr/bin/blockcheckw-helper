@@ -3145,6 +3145,13 @@ EOF
             local cfg_backup="/tmp/bcw_cfg_before_apply.$$"
             cp -f "/etc/config/$cfg_pkg" "$cfg_backup" 2>/dev/null || true
 
+            # Если параллельно завершается фоновое применение (автопилот/эволюция) — подождём до 15с.
+            local _aw=0
+            while [ -d "${BCW_APPLY_LOCK:-/var/run/bcw_apply_runtime.lock}" ] && [ "$_aw" -lt 5 ]; do
+                sleep 3
+                _aw=$((_aw + 1))
+            done
+
             while [ "$tried" -lt 3 ] && IFS= read -r cand; do
                 [ -n "$cand" ] || continue
                 tried=$((tried + 1))
@@ -3156,8 +3163,18 @@ EOF
                     apply_ok="1"
                     break
                 fi
+                local _aerr=""
+                _aerr=$(printf '%s' "$apply_res" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p' | head -n 1)
+                if [ -n "$_aerr" ]; then
+                    echo "[blockcheckw-helper] Авто-применение: кандидат $tried не применён ($_aerr)" >> "$LOG_FILE"
+                else
+                    echo "[blockcheckw-helper] Авто-применение: кандидат $tried не подтвердил трафик — откат" >> "$LOG_FILE"
+                fi
                 case "$apply_res" in
-                    *"veth unsupported"*|*"netns unsupported"*|*"probe busy"*|*"Применение стратегии уже выполняется"*|*"Найден сторонний DPI"*|*"Дождитесь завершения проверки движка"*) ;;
+                    *"Применение стратегии уже выполняется"*|*"Найден сторонний DPI"*|*"Дождитесь завершения проверки движка"*)
+                        break
+                        ;;
+                    *"veth unsupported"*|*"netns unsupported"*|*"probe busy"*) ;;
                     *) mem ban "$domain" "$cand" "применение не подтвердилось" >/dev/null 2>&1 || true ;;
                 esac
             done < "$candidates"
@@ -4298,9 +4315,22 @@ _apply_all_run_apply() {
             done
             if kill -0 "$apid" 2>/dev/null; then
                 echo 124 > "$rc_f"
+                local _alock="${BCW_APPLY_LOCK:-/var/run/bcw_apply_runtime.lock}"
+                local _lpid=""
+                _lpid=$(cat "$_alock/pid" 2>/dev/null || true)
                 kill -TERM "$apid" 2>/dev/null || true
+                if [ -n "$_lpid" ] && [ "$_lpid" != "$$" ] && [ -r "/proc/$_lpid/stat" ]; then
+                    local _lppid=""
+                    _lppid=$(sed 's/.*) [^ ]* \([0-9]*\).*/\1/' "/proc/$_lpid/stat" 2>/dev/null || true)
+                    [ "$_lppid" = "$apid" ] && kill -TERM "$_lpid" 2>/dev/null || true
+                fi
                 sleep 1
                 kill -KILL "$apid" 2>/dev/null || true
+                if [ -n "$_lpid" ] && [ "$_lpid" != "$$" ] && [ -r "/proc/$_lpid/stat" ]; then
+                    local _lppid2=""
+                    _lppid2=$(sed 's/.*) [^ ]* \([0-9]*\).*/\1/' "/proc/$_lpid/stat" 2>/dev/null || true)
+                    [ "$_lppid2" = "$apid" ] && kill -KILL "$_lpid" 2>/dev/null || true
+                fi
             fi
         ) &
         local wpid=$!
@@ -5189,34 +5219,90 @@ LUA
 }
 
 
+# Текущий PID реальной подоболочки без форка (в BusyBox ash $$ внутри
+# подоболочки/пайпа равен PID родителя — например, вечного демона сторожа).
+_bcw_cur_pid_into() {
+    local _p="" _rest=""
+    if [ -r /proc/self/stat ]; then
+        read _p _rest < /proc/self/stat 2>/dev/null || true
+    fi
+    case "$_p" in ''|*[!0-9]*) _p="$$" ;; esac
+    eval "$1=\$_p"
+}
+
 cmd_apply() {
-    local lock=/var/run/bcw_apply_runtime.lock
-    local pid
+    local lock="${BCW_APPLY_LOCK:-/var/run/bcw_apply_runtime.lock}"
+    local max_age="${BCW_APPLY_LOCK_TTL:-360}"
+    local pid lts now age=0 stale=0 cmdl=""
     if ! mkdir "$lock" 2>/dev/null; then
         pid=$(cat "$lock/pid" 2>/dev/null || true)
-        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-            engine_reply 0 "Применение стратегии уже выполняется"; return 1
+        lts=$(cat "$lock/ts" 2>/dev/null || true)
+        now=$(date +%s 2>/dev/null || echo 0)
+        case "$lts" in
+            ''|*[!0-9]*)
+                lts=$(_file_mtime "$lock" 2>/dev/null || echo 0)
+                ;;
+        esac
+        case "$lts" in ''|*[!0-9]*) lts=0 ;; esac
+        if [ "$now" -gt 0 ] && [ "$lts" -gt 0 ] && [ "$now" -ge "$lts" ]; then
+            age=$((now - lts))
         fi
-        # Пустой каталог без живого pid — остаток прошлого apply/kill.
-        # Он блокировал применение навсегда (issue #17).
+
         if [ -d "$lock" ] && [ ! -L "$lock" ]; then
-            pid=$(cat "$lock/pid" 2>/dev/null || true)
-            if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-                rm -rf "$lock" 2>/dev/null || true
+            if [ -z "$pid" ]; then
+                # Свежий каталог (<5с) может быть в процессе записи pid; старше — осиротевший.
+                [ "$age" -ge 5 ] && stale=1
+            elif ! kill -0 "$pid" 2>/dev/null; then
+                stale=1
             else
-                engine_reply 0 "Применение стратегии уже выполняется"; return 1
+                if [ -r "/proc/$pid/cmdline" ]; then
+                    cmdl=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+                    case "$cmdl" in
+                        *blockcheckw-helper*|*busybox*|*/sh*|*ash*|*bash*|*dash*) ;;
+                        "") ;;
+                        *) stale=1 ;;
+                    esac
+                fi
+                if [ "$stale" = "0" ] && [ "$lts" -gt 0 ] && [ "$age" -ge "$max_age" ]; then
+                    stale=1
+                    local _my_pid=""
+                    _bcw_cur_pid_into _my_pid
+                    if [ "$pid" != "$$" ] && [ "$pid" != "$_my_pid" ]; then
+                        kill -TERM "$pid" 2>/dev/null || true
+                    fi
+                fi
             fi
         fi
-        if ! mkdir "$lock" 2>/dev/null; then
+
+        if [ "$stale" = "1" ]; then
+            rm -rf "$lock" 2>/dev/null || true
+            if ! mkdir "$lock" 2>/dev/null; then
+                engine_reply 0 "Применение стратегии уже выполняется"; return 1
+            fi
+        else
+            if [ "$age" -gt 0 ]; then
+                engine_reply 0 "Применение стратегии уже выполняется (${age}с)"; return 1
+            fi
             engine_reply 0 "Применение стратегии уже выполняется"; return 1
         fi
     fi
-    printf '%s\n' "$$" > "$lock/pid" 2>/dev/null || true
+
+    local _init_pid=""
+    _bcw_cur_pid_into _init_pid
+    printf '%s\n' "$(date +%s 2>/dev/null || echo 0)" > "$lock/ts" 2>/dev/null || true
+    printf '%s\n' "$_init_pid" > "$lock/pid" 2>/dev/null || true
+    local _apply_rc=0
     (
+        local _sub_pid=""
+        _bcw_cur_pid_into _sub_pid
+        printf '%s\n' "$_sub_pid" > "$lock/pid" 2>/dev/null || true
         trap 'rm -rf "$lock" 2>/dev/null || true' EXIT
         trap 'exit 1' INT TERM HUP
         cmd_apply_impl "$@"
     )
+    _apply_rc=$?
+    rm -rf "$lock" 2>/dev/null || true
+    return "$_apply_rc"
 }
 
 cmd_apply_impl() {
