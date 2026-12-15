@@ -8,20 +8,29 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::client::conn::http1;
+use hyper::Request;
+use hyper_util::rt::TokioIo;
 use rustls::ClientConfig;
 use tokio::net::UdpSocket;
 use tokio::sync::Semaphore;
+use tokio_rustls::TlsConnector;
 
 use crate::config::Protocol;
-use crate::network::http_client::{self, make_tls_config};
+use crate::network::http_client::{make_tls_config, marked_tcp_connect};
 
 const MAX_UDP_DNS_PACKET: usize = 4096;
 const MAX_DOH_RESPONSE_BYTES: usize = 16 * 1024;
 const MAX_INFLIGHT_UPSTREAM: usize = 64;
+const MAX_IDLE_CONNS_PER_UPSTREAM: usize = 4;
+const IDLE_CONN_MAX_AGE: Duration = Duration::from_secs(45);
 const MIN_CACHE_TTL_SECS: u32 = 30;
 const MAX_CACHE_TTL_SECS: u32 = 1800;
 const NEGATIVE_CACHE_TTL_SECS: u32 = 30;
@@ -115,8 +124,14 @@ struct CacheEntry {
     expires_at: Instant,
 }
 
+struct PooledConn {
+    sender: http1::SendRequest<Full<Bytes>>,
+    last_used: Instant,
+}
+
 struct ProxyState {
     upstreams: Vec<DohUpstream>,
+    pools: Vec<Mutex<Vec<PooledConn>>>,
     preferred: AtomicUsize,
     tls_config: Arc<ClientConfig>,
     timeout: Duration,
@@ -363,6 +378,116 @@ impl ProxyState {
         }
     }
 
+    fn pop_idle_conn(&self, idx: usize) -> Option<http1::SendRequest<Full<Bytes>>> {
+        let mut pool = self.pools.get(idx)?.lock().ok()?;
+        let now = Instant::now();
+        while let Some(conn) = pool.pop() {
+            if now.duration_since(conn.last_used) <= IDLE_CONN_MAX_AGE && conn.sender.is_ready() {
+                return Some(conn.sender);
+            }
+        }
+        None
+    }
+
+    fn push_idle_conn(&self, idx: usize, sender: http1::SendRequest<Full<Bytes>>) {
+        if !sender.is_ready() {
+            return;
+        }
+        if let Some(m) = self.pools.get(idx) {
+            if let Ok(mut pool) = m.lock() {
+                let now = Instant::now();
+                pool.retain(|c| {
+                    now.duration_since(c.last_used) <= IDLE_CONN_MAX_AGE && c.sender.is_ready()
+                });
+                if pool.len() < MAX_IDLE_CONNS_PER_UPSTREAM {
+                    pool.push(PooledConn {
+                        sender,
+                        last_used: now,
+                    });
+                }
+            }
+        }
+    }
+
+    async fn open_doh_conn(&self, up: &DohUpstream) -> Option<http1::SendRequest<Full<Bytes>>> {
+        let addr: SocketAddr = format!("{}:443", up.ip).parse().ok()?;
+        let tcp = marked_tcp_connect(addr, 0).await.ok()?;
+        let _ = tcp.set_nodelay(true);
+        let connector = TlsConnector::from(Arc::clone(&self.tls_config));
+        let server_name = rustls::pki_types::ServerName::try_from(up.host.clone()).ok()?;
+        let tls = connector.connect(server_name, tcp).await.ok()?;
+        let (sender, conn) = http1::handshake(TokioIo::new(tls)).await.ok()?;
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+        Some(sender)
+    }
+
+    async fn send_on_conn(
+        &self,
+        sender: &mut http1::SendRequest<Full<Bytes>>,
+        up: &DohUpstream,
+        doh_query: &[u8],
+    ) -> Option<Vec<u8>> {
+        let request = Request::builder()
+            .method(hyper::Method::POST)
+            .uri(&up.path)
+            .header("Host", &up.host)
+            .header("Content-Type", "application/dns-message")
+            .header("Accept", "application/dns-message")
+            .header("Content-Length", doh_query.len().to_string())
+            .header("Connection", "keep-alive")
+            .header("User-Agent", "blockcheckw")
+            .body(Full::new(Bytes::copy_from_slice(doh_query)))
+            .ok()?;
+
+        let response = sender.send_request(request).await.ok()?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return None;
+        }
+        let mut body = response.into_body();
+        let mut collected = Vec::with_capacity(512);
+        while let Some(frame) = body.frame().await {
+            let frame = frame.ok()?;
+            if let Some(chunk) = frame.data_ref() {
+                collected.extend_from_slice(chunk);
+                if collected.len() >= MAX_DOH_RESPONSE_BYTES {
+                    collected.truncate(MAX_DOH_RESPONSE_BYTES);
+                    break;
+                }
+            }
+        }
+        Some(collected)
+    }
+
+    async fn query_upstream_keepalive(&self, idx: usize, doh_query: &[u8]) -> Option<Vec<u8>> {
+        let up = self.upstreams.get(idx)?;
+        // 1. Fast path: reuse an already-open keep-alive TLS connection (no handshake!).
+        if let Some(mut sender) = self.pop_idle_conn(idx) {
+            if let Ok(Some(resp)) =
+                tokio::time::timeout(self.timeout, self.send_on_conn(&mut sender, up, doh_query))
+                    .await
+            {
+                self.push_idle_conn(idx, sender);
+                return Some(resp);
+            }
+            // Connection may have been closed by peer while idle — fall through to fresh connect.
+        }
+
+        // 2. Fresh TCP + TLS + HTTP/1.1 connection, then park it in the keep-alive pool.
+        let work = async {
+            let mut sender = self.open_doh_conn(up).await?;
+            let resp = self.send_on_conn(&mut sender, up, doh_query).await?;
+            self.push_idle_conn(idx, sender);
+            Some(resp)
+        };
+        tokio::time::timeout(self.timeout, work)
+            .await
+            .ok()
+            .flatten()
+    }
+
     async fn resolve_upstream(&self, req: &[u8]) -> Option<Vec<u8>> {
         let _permit = self.inflight.acquire().await.ok()?;
         if self.upstreams.is_empty() {
@@ -380,28 +505,13 @@ impl ProxyState {
 
         for offset in 0..count {
             let idx = (start + offset) % count;
-            let up = &self.upstreams[idx];
-            match http_client::post_https_bytes(
-                Arc::clone(&self.tls_config),
-                &up.ip,
-                &up.host,
-                &up.path,
-                "application/dns-message",
-                "application/dns-message",
-                doh_query.clone(),
-                0,
-                self.timeout,
-                MAX_DOH_RESPONSE_BYTES,
-            )
-            .await
-            {
-                Ok(resp) if !is_unusable_response(&resp) => {
+            if let Some(resp) = self.query_upstream_keepalive(idx, &doh_query).await {
+                if !is_unusable_response(&resp) {
                     if offset != 0 {
                         self.preferred.store(idx, Ordering::Relaxed);
                     }
                     return Some(resp);
                 }
-                _ => continue,
             }
         }
         None
@@ -455,8 +565,12 @@ pub async fn run_dns_proxy(cfg: DnsProxyConfig) -> io::Result<()> {
         cfg.cache_max
     );
 
+    let pools = (0..upstreams.len())
+        .map(|_| Mutex::new(Vec::with_capacity(MAX_IDLE_CONNS_PER_UPSTREAM)))
+        .collect();
     let state = Arc::new(ProxyState {
         upstreams,
+        pools,
         preferred: AtomicUsize::new(0),
         tls_config: make_tls_config(Protocol::HttpsTls12),
         timeout: Duration::from_millis(cfg.timeout_ms.clamp(500, 15_000)),

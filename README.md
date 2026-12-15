@@ -3,7 +3,7 @@
 **Простой обход блокировок YouTube, Discord, Twitch, X и Instagram на роутере OpenWrt.**
 Приложение работает на самом роутере, поэтому VPN и программы на телефонах, ноутбуках и телевизорах не нужны.
 
-[![Version](https://img.shields.io/badge/version-0.52.2-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
+[![Version](https://img.shields.io/badge/version-0.52.3-00d1b2?style=flat-square)](https://github.com/prostoy23rus/zapret2wizard/releases)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20|%2024.10%20|%2025.x-blue?style=flat-square)](https://openwrt.org)
 [![Пакеты](https://img.shields.io/badge/packages-aarch64%20|%20armv7%20|%20x86__64%20|%20mipsel%20|%20mips-success?style=flat-square)](#поддерживаемые-архитектуры)
 [![License](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](<./LICENSE>)

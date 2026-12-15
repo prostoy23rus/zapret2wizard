@@ -886,6 +886,84 @@ printf 'CONFDIR=%s\\n' "$(_doh_conf_dir)"
         self.assertIn("WITH_SCAN=RUNNING", lines, lines)
         self.assertIn("CONFDIR=/tmp/dnsmasq.cfg01411c.d", lines, lines)
 
+    def test_v0523_compact_hostlists_migration_and_reset(self):
+        share_dir = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/ipset"
+        yt_lines = [l.strip() for l in (share_dir / "zapret_hosts_youtube.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+        dc_lines = [l.strip() for l in (share_dir / "zapret_hosts_discord.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+        ig_lines = [l.strip() for l in (share_dir / "zapret_hosts_instagram.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+        user_lines = [l.strip() for l in (share_dir / "zapret_hosts_user.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+
+        self.assertLessEqual(len(yt_lines), 30)
+        self.assertNotIn("google.com", yt_lines)
+        self.assertNotIn("googleapis.com", yt_lines)
+        self.assertNotIn("youtube.zw", yt_lines)
+        self.assertIn("youtube.com", yt_lines)
+        self.assertIn("googlevideo.com", yt_lines)
+        self.assertIn("youtubei.googleapis.com", yt_lines)
+
+        self.assertLessEqual(len(dc_lines), 30)
+        self.assertNotIn("top.gg", dc_lines)
+        self.assertIn("discord.com", dc_lines)
+        self.assertIn("discordapp.net", dc_lines)
+
+        self.assertLessEqual(len(ig_lines), 20)
+        self.assertNotIn("achat-followers-instagram.com", ig_lines)
+        self.assertIn("instagram.com", ig_lines)
+
+        self.assertIn("t-ru.org", user_lines)
+        self.assertIn("rutracker.wiki", user_lines)
+        self.assertIn("kinozal.guru", user_lines)
+
+        # Runtime check: one-time migration strips legacy bloat while preserving custom user domains,
+        # and cmd_reset_hostlist resets a preset cleanly.
+        tdir = self.work
+        etc_ipset = tdir / "etc_ipset"
+        etc_ipset.mkdir(parents=True, exist_ok=True)
+        (etc_ipset / "zapret_hosts_youtube.txt").write_text(
+            "youtube.com\ngoogle.com\nyoutube.zw\nyoutube.com.ar\nwww.youtube.com\nmy-custom-yt.example\n",
+            encoding="utf-8",
+        )
+        (etc_ipset / "zapret_hosts_instagram.txt").write_text(
+            "instagram.com\nachat-followers-instagram.com\ninstagramhilesi.org\nmy-ig-custom.example\n",
+            encoding="utf-8",
+        )
+        (etc_ipset / "zapret_hosts_user.txt").write_text("rutracker.org\nmy-site.example\n", encoding="utf-8")
+        marker = tdir / ".compact_marker"
+
+        r = self.run_helper_sh(f"""
+export BCW_SHARE_IPSET="{share_dir}"
+export BCW_ETC_IPSET="{etc_ipset}"
+export BCW_COMPACT_MARKER="{marker}"
+cmd_hostlists_merge
+_hostlist_path() {{ echo "{etc_ipset}/zapret_hosts_$1.txt"; }}
+restart_dpi_service() {{ :; }}
+_doh_running_pid() {{ return 1; }}
+cmd_reset_hostlist instagram
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        yt_after = (etc_ipset / "zapret_hosts_youtube.txt").read_text(encoding="utf-8")
+        yt_lines = set(yt_after.splitlines())
+        self.assertIn("youtube.com", yt_lines)
+        self.assertIn("my-custom-yt.example", yt_lines)
+        self.assertNotIn("google.com", yt_lines)
+        self.assertNotIn("youtube.zw", yt_lines)
+        self.assertNotIn("youtube.com.ar", yt_lines)
+
+        user_after = (etc_ipset / "zapret_hosts_user.txt").read_text(encoding="utf-8")
+        self.assertIn("t-ru.org", user_after)
+        self.assertIn("rutracker.wiki", user_after)
+        self.assertIn("kinozal.guru", user_after)
+        self.assertIn("my-site.example", user_after)
+
+        ig_reset = (etc_ipset / "zapret_hosts_instagram.txt").read_text(encoding="utf-8")
+        self.assertIn("instagram.com", ig_reset)
+        self.assertNotIn("achat-followers-instagram.com", ig_reset)
+        self.assertNotIn("my-ig-custom.example", ig_reset)
+
+        js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
+        self.assertIn("reset_hostlist", js)
+        self.assertIn("↺ Оптимальный список", js)
+
 
 if __name__ == "__main__":
     unittest.main()

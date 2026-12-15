@@ -1,9 +1,6 @@
 twitch.tv
 ttvnw.net
 jtvnw.net
-usher.ttvnw.net
-static-cdn.jtvnw.net
-gql.twitch.tv
 d13j2sbsb4ncgj.cloudfront.net
 d186rixkn5ruba.cloudfront.net
 d1g1f25tn8m2e6.cloudfront.net

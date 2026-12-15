@@ -222,3 +222,14 @@
 - **Поддержка multi-instance `dnsmasq` на OpenWrt 24.10 / 25.12 (`blockcheckw-helper`, `lifecycle.sh`, `init.d/zapret2wizard`):** `_doh_conf_dir()` определяет реальный `conf-dir=` из `/tmp/etc/dnsmasq.conf*` / `/var/etc/dnsmasq.conf*` (например `/tmp/dnsmasq.cfg01411c.d`), удаляет старый файл из `/tmp/dnsmasq.d`, снимает устаревшие собственные записи `#5053`/`#5055`/`#5353`/`#1253` из `dns-owned` и сбрасывает кэш `bcw_service_overlap.json`.
 - **UI и диагностика (`main.js`, `blockcheckw-helper`):** `updateDohBadge()` вызывается во всех ветках `updateOverlapBadge()`, в диагностический отчёт добавлена строка `DoH Bypass:`.
 - **Тесты (`tools/test_v050_redesign.py`):** добавлен `test_v0522_scanner_ignores_dns_proxy_and_openwrt25_confdir`.
+
+## 24. Keep-Alive пул DoH-моста, оптимизация списков доменов (issue #26) и экосистема RuTracker (`v0.52.3`)
+
+- **HTTP/1.1 Keep-Alive пул в `blockcheckw dns-proxy` (`src/network/dns_proxy.rs`):**
+  - Добавлен per-upstream пул `PooledConn` (`MAX_IDLE_CONNS_PER_UPSTREAM = 4`, `IDLE_CONN_MAX_AGE = 45s`, `tcp.set_nodelay(true)`, авто-переподключение при peer-close).
+  - Снижена задержка повторных некэшированных DoH-запросов с `~235–450 мс` до `~47 мс` (кэш `~0.2 мс`), при полном сохранении 32-bit/MIPS-совместимости (`AtomicUsize`).
+- **Оптимизация списков доменов (`openwrt/.../ipset/*.txt`, `blockcheckw-helper`, issue #26):**
+  - Сокращены встроенные списки без потери покрытия: `youtube` `214 → 25`, `discord` `70 → 25`, `instagram` `55 → 14`, `x` `30 → 11`, `twitch` `46 → 43`; в `user` («Общие сайты») добавлены `t-ru.org`, `rutracker.wiki`, `kinozal.guru` (`33 → 36`).
+  - В `cmd_hostlists_merge()` добавлена однократная мягкая миграция `_hostlists_compact_migrate()` (маркер `/etc/zapret2wizard/.hostlists_compact_v0523`), очищающая устаревший мусор с сохранением кастомных записей пользователя.
+- **Сброс к эталонному списку (`blockcheckw-helper`, `main.js`):** добавлена команда `cmd_reset_hostlist` (`reset_hostlist <target>`) и кнопка «↺ Оптимальный список» во вкладке «Списки доменов» с пересинхронизацией DoH и перезапуском `nfqws2`.
+- **Тесты (`tools/test_v050_redesign.py`):** добавлен `test_v0523_compact_hostlists_migration_and_reset`.

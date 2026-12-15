@@ -6301,6 +6301,35 @@ return view.extend({
 					}
 				}, '🔍 Подобрать стратегию для этого списка') : null;
 
+				var isResettable = (['youtube', 'discord', 'instagram', 'x', 'twitch', 'user', 'exclude'].indexOf(hl.key) !== -1);
+				var btnResetDefault = isResettable ? E('button', {
+					type: 'button',
+					class: 'bcw-diag-btn',
+					title: 'Заменить текущий список компактным оптимальным списком из поставки (без лишних доменов)',
+					click: function() {
+						if (!window.confirm('Заменить список «' + hl.name + '» оптимальным набором доменов по умолчанию? Пользовательские правки в этом списке будут заменены.')) return;
+						btnResetDefault.disabled = true;
+						stLine.textContent = '⏳ Восстанавливаю оптимальный список…';
+						fs.exec(HELPER_BIN, ['reset_hostlist', hl.key]).then(function(res) {
+							var out = parseHelperJson(res);
+							if (!out || out.ok !== true) throw new Error((out && out.error) || 'ошибка сброса');
+							return getZapretInfo().then(function(info) {
+								zapretInfo = info || {};
+								zapretServicesData = zapretInfo.services || {};
+								refreshHlCountsMap();
+								syncCustomPresetsIntoDefs();
+								renderTargetTiles();
+								refreshStatsCounts();
+								refreshHostlistsTab();
+								ui.addNotification(null, E('p', {}, '✓ Список «' + hl.name + '» обновлён до оптимального (' + out.count + ' дом.)'), 'info');
+							});
+						}).catch(function(err) {
+							stLine.textContent = '✗ ' + (err && err.message ? err.message : 'ошибка');
+							ui.addNotification(null, E('p', {}, '✗ ' + stLine.textContent), 'danger');
+						}).then(function() { btnResetDefault.disabled = false; });
+					}
+				}, '↺ Оптимальный список') : null;
+
 				var btnDelete = (hl.key.indexOf('custom_') === 0) ? E('button', {
 					type: 'button',
 					class: 'bcw-diag-btn bcw-diag-btn-danger',
@@ -6317,7 +6346,7 @@ return view.extend({
 				hlEditorEl.appendChild(ta);
 				hlEditorEl.appendChild(E('div', { style: 'font-size:11.5px;color:var(--bcw-text-muted);line-height:1.4;' },
 					'Поддерживаются префиксы zapret2: !sub.domain.com — исключить поддомен из этого списка · ^domain.com — только точный домен без поддоменов'));
-				hlEditorEl.appendChild(E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, [btnSave, btnScanThis, btnDelete, stLine].filter(Boolean)));
+				hlEditorEl.appendChild(E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;' }, [btnSave, btnScanThis, btnResetDefault, btnDelete, stLine].filter(Boolean)));
 
 				fs.exec(HELPER_BIN, ['read_hostlist', hl.key]).then(function(res) {
 					var out = parseHelperJson(res);

@@ -369,13 +369,134 @@ _uci_set_list_if_missing() {
     fi
 }
 
+# Одноразовая бережная чистка устаревшего балласта (issue #26: ~150 мёртвых
+# региональных youtube.*, широкие google.com/googleapis.com/gstatic.com,
+# турецкие спам-домены из старой базы Instagram, избыточные поддомены уже
+# присутствующих корней). Любые пользовательские домены сохраняются.
+_hostlists_compact_migrate() {
+    local etc="${1:-/etc/zapret2wizard/ipset}"
+    local marker="${BCW_COMPACT_MARKER:-/etc/zapret2wizard/.hostlists_compact_v0523}"
+    [ -f "$marker" ] && return 0
+    local m_changed=0 tmp f
+
+    f="$etc/zapret_hosts_youtube.txt"
+    if [ -f "$f" ]; then
+        tmp="/tmp/bcw_cmp_yt_$$"
+        awk '
+        {
+            raw=$0; gsub(/\r/, "", raw); d=tolower(raw); gsub(/^[ \t]+|[ \t]+$/, "", d)
+            if (d == "") next
+            if (d ~ /^youtube\.(co\.[a-z]+|com\.[a-z]+|[a-z][a-z]|cat|soy)$/) next
+            if (d ~ /^youtubego\./) next
+            if (d ~ /^(google\.com|googleapis\.com|googleusercontent\.com|gstatic\.com|play\.google\.com|google-analytics\.com|app-measurement\.com|gserviceaccount\.com|withgoogle\.com|nel\.goog|o\.pki\.goog|gvt2\.com|gvt3\.com|dl\.google\.com|ggpht\.cn|nhacmp3youtube\.com|withyoutube\.com|youtubeeducation\.com|youtubefanfest\.com|youtubemobilesupport\.com)$/) next
+            if (d ~ /^(yt1|yt2)\.googleusercontent\.com$/) next
+            if (d ~ /^(www|m|music|signaler-pa)\.youtube\.com$/) next
+            if (d ~ /^(i|i9)\.ytimg\.com$/) next
+            if (d ~ /^(manifest|redirector|test)\.googlevideo\.com$/) next
+            if (d ~ /^(yt3|yt4)\.ggpht\.com$/) next
+            print raw
+        }' "$f" > "$tmp" 2>/dev/null || true
+        if [ -s "$tmp" ] && ! cmp -s "$tmp" "$f" 2>/dev/null; then
+            cp -f "$tmp" "$f" && m_changed=1
+        fi
+        rm -f "$tmp"
+    fi
+
+    f="$etc/zapret_hosts_discord.txt"
+    if [ -f "$f" ]; then
+        tmp="/tmp/bcw_cmp_dc_$$"
+        awk '
+        {
+            raw=$0; gsub(/\r/, "", raw); d=tolower(raw); gsub(/^[ \t]+|[ \t]+$/, "", d)
+            if (d == "") next
+            if (d ~ /^(top\.gg|dyno\.gg|mee6\.xyz|disboard\.org|discords\.com|disforge\.com|discord\.st|discord\.status|discordapp\.io|discord\.center|discordbee\.com|discordhub\.com|discordlist\.me|discordtop\.com|discordhome\.com|findadiscord\.com|discordexpert\.com|discordlist\.space|discordinvites\.net|discordbotlist\.com|discordservers\.com|airhorn\.solutions|airhornbot\.com|bigbeans\.solutions|hammerandchisel\.ssl\.zendesk\.com|watchanimeattheoffice\.com)$/) next
+            if (d ~ /^(dl|dl2|ptb\.dl2|canary\.dl2|stable\.dl2|development\.dl2|media|images|images-ext-[1-5])\.discordapp\.net$/) next
+            if (d ~ /^(cdn|status)\.discordapp\.com$/) next
+            if (d ~ /^(status|updates)\.discord\.com$/) next
+            if (d == "gateway.discord.gg" || d == "1187013846746005515.discordsays.com") next
+            print raw
+        }' "$f" > "$tmp" 2>/dev/null || true
+        if [ -s "$tmp" ] && ! cmp -s "$tmp" "$f" 2>/dev/null; then
+            cp -f "$tmp" "$f" && m_changed=1
+        fi
+        rm -f "$tmp"
+    fi
+
+    f="$etc/zapret_hosts_instagram.txt"
+    if [ -f "$f" ]; then
+        tmp="/tmp/bcw_cmp_ig_$$"
+        awk '
+        {
+            raw=$0; gsub(/\r/, "", raw); d=tolower(raw); gsub(/^[ \t]+|[ \t]+$/, "", d)
+            if (d == "") next
+            if (d ~ /^(achat-followers-instagram|acheter-?followers-?instagram|acheterdesfollowersinstagram|instagram-(brand|engineering|help|press)|instagram(ci|cn|di|hashtags|hilecim|hilesi|ium|izlenme|kusu|login|m|n|partners|photo|q|sepeti|takipcisatinal|takiphilesi|tips|tr)|oninstagram|online-?instagram|theinstagramhack|web-instagram|wwwinstagram)\./) next
+            if (d ~ /^(www|i|graph|gateway)\.instagram\.com$/) next
+            if (d ~ /^(static|scontent|video)\.cdninstagram\.com$/) next
+            print raw
+        }' "$f" > "$tmp" 2>/dev/null || true
+        if [ -s "$tmp" ] && ! cmp -s "$tmp" "$f" 2>/dev/null; then
+            cp -f "$tmp" "$f" && m_changed=1
+        fi
+        rm -f "$tmp"
+    fi
+
+    f="$etc/zapret_hosts_x.txt"
+    if [ -f "$f" ]; then
+        tmp="/tmp/bcw_cmp_x_$$"
+        awk '
+        {
+            raw=$0; gsub(/\r/, "", raw); d=tolower(raw); gsub(/^[ \t]+|[ \t]+$/, "", d)
+            if (d == "") next
+            if (d ~ /^(pbs|abs|video)\.twimg\.com$/) next
+            if (d ~ /^(api\.x\.com|api\.twitter\.com|ton\.twitter\.com)$/) next
+            if (d ~ /^(ads-twitter\.com|tellapart\.com|twitpic\.com|twitter\.biz|twitter\.jp|twittercommunity\.com|twitterflightschool\.com|twitterinc\.com|twitteroauth\.com|twitterstat\.us|twtrdns\.net|twvid\.com|vine\.co)$/) next
+            print raw
+        }' "$f" > "$tmp" 2>/dev/null || true
+        if [ -s "$tmp" ] && ! cmp -s "$tmp" "$f" 2>/dev/null; then
+            cp -f "$tmp" "$f" && m_changed=1
+        fi
+        rm -f "$tmp"
+    fi
+
+    f="$etc/zapret_hosts_twitch.txt"
+    if [ -f "$f" ]; then
+        tmp="/tmp/bcw_cmp_tw_$$"
+        awk '
+        {
+            raw=$0; gsub(/\r/, "", raw); d=tolower(raw); gsub(/^[ \t]+|[ \t]+$/, "", d)
+            if (d == "") next
+            if (d == "usher.ttvnw.net" || d == "static-cdn.jtvnw.net" || d == "gql.twitch.tv") next
+            print raw
+        }' "$f" > "$tmp" 2>/dev/null || true
+        if [ -s "$tmp" ] && ! cmp -s "$tmp" "$f" 2>/dev/null; then
+            cp -f "$tmp" "$f" && m_changed=1
+        fi
+        rm -f "$tmp"
+    fi
+
+    f="$etc/zapret_hosts_user.txt"
+    if [ -f "$f" ]; then
+        local _ud
+        for _ud in t-ru.org rutracker.wiki kinozal.guru; do
+            if ! grep -qi "^${_ud}$" "$f" 2>/dev/null; then
+                printf '%s\n' "$_ud" >> "$f" 2>/dev/null && m_changed=1 || true
+            fi
+        done
+    fi
+
+    mkdir -p "$(dirname "$marker")" 2>/dev/null || true
+    printf 'v0.52.3\n' > "$marker" 2>/dev/null || true
+    return "$m_changed"
+}
+
 # Обновление пресет-листов: объединяем поставку с /etc, сохраняя правки пользователя.
 # Пользовательские user/user_exclude не трогаем: это его собственные списки.
 cmd_hostlists_merge() {
-    local share="/usr/share/zapret2wizard/ipset" etc="/etc/zapret2wizard/ipset"
+    local share="${BCW_SHARE_IPSET:-/usr/share/zapret2wizard/ipset}" etc="${BCW_ETC_IPSET:-/etc/zapret2wizard/ipset}"
     local b src dst tmp
     mkdir -p "$etc" 2>/dev/null || true
     local changed=0
+    _hostlists_compact_migrate "$etc" || changed=1
     for b in zapret_hosts_youtube.txt zapret_hosts_discord.txt zapret_hosts_x.txt zapret_hosts_instagram.txt zapret_hosts_twitch.txt; do
         src="$share/$b"; dst="$etc/$b"
         [ -f "$src" ] || continue
@@ -436,23 +557,23 @@ ensure_preset_hostlist() {
         preset_x|x)
             local x_file="$ipset_dir/zapret_hosts_x.txt"
             _add_domains_if_missing "$x_file" \
-                "x.com" "twitter.com" "t.co" "twimg.com" "pbs.twimg.com" \
-                "abs.twimg.com" "api.x.com" "api.twitter.com" "video.twimg.com" "ton.twitter.com"
+                "x.com" "twitter.com" "t.co" "twimg.com" "twttr.com" "twttr.net" \
+                "tweetdeck.com" "pscp.tv" "periscope.tv" "twitter.map.fastly.net" "cms-twdigitalassets.com"
             _uci_set_list_if_missing list_hosts_x "$x_file"
             ;;
         preset_instagram|instagram)
             local ig_file="$ipset_dir/zapret_hosts_instagram.txt"
             _add_domains_if_missing "$ig_file" \
                 "instagram.com" "cdninstagram.com" "fbcdn.net" "facebook.com" \
-                "threads.net" "gateway.instagram.com" "static.cdninstagram.com" \
-                "graph.instagram.com" "i.instagram.com"
+                "fb.com" "fb.me" "threads.net" "threads.com" "meta.com" \
+                "messenger.com" "m.me" "ig.me" "whatsapp.com" "whatsapp.net"
             _uci_set_list_if_missing list_hosts_instagram "$ig_file"
             ;;
         preset_twitch|twitch)
             local tw_file="$ipset_dir/zapret_hosts_twitch.txt"
             _add_domains_if_missing "$tw_file" \
-                "twitch.tv" "ttvnw.net" "jtvnw.net" "usher.ttvnw.net" \
-                "static-cdn.jtvnw.net" "gql.twitch.tv"
+                "twitch.tv" "ttvnw.net" "jtvnw.net" "ext-twitch.tv" \
+                "live-video.net" "twitchcdn.net" "twitchsvc.net"
             _uci_set_list_if_missing list_hosts_twitch "$tw_file"
             ;;
         preset_youtube|youtube)
@@ -462,10 +583,15 @@ ensure_preset_hostlist() {
             fi
             sed -i -E '/googleadservices|googletagmanager|googlesyndication|googletagservices/d' "$yt_file" 2>/dev/null || true
             _add_domains_if_missing "$yt_file" \
-                "googlevideo.com" "youtube.com" "youtu.be" "ytimg.com" \
-                "ggpht.com" "gvt1.com" "youtubei.googleapis.com" "dl.google.com" \
-                "yt3.ggpht.com" "yt4.ggpht.com" "i.ytimg.com" "i9.ytimg.com" \
-                "signaler-pa.youtube.com" "manifest.googlevideo.com" "yt3.googleusercontent.com"
+                "youtube.com" "googlevideo.com" "ytimg.com" "ggpht.com" \
+                "youtu.be" "yt.be" "yting.com" "youtube-nocookie.com" \
+                "youtubekids.com" "youtubegaming.com" "wide-youtube.l.google.com" \
+                "youtube-ui.l.google.com" "ytimg.l.google.com" "ytstatic.l.google.com" \
+                "yt-video-upload.l.google.com" "youtubei.googleapis.com" \
+                "youtube.googleapis.com" "youtubeembeddedplayer.googleapis.com" \
+                "jnn-pa.googleapis.com" "clients4.google.com" "gvt1.com" \
+                "yt3.googleusercontent.com" "yt4.googleusercontent.com" \
+                "lh3.googleusercontent.com" "returnyoutubedislikeapi.com"
             _uci_set_list_if_missing list_hosts_youtube "$yt_file"
             ;;
         preset_discord|discord)
@@ -475,13 +601,12 @@ ensure_preset_hostlist() {
             fi
             _add_domains_if_missing "$dc_file" \
                 "discord.com" "discord.gg" "discord.media" "discordapp.com" \
-                "discordapp.net" "discordstatus.com" "gateway.discord.gg" \
-                "cdn.discordapp.com" "status.discord.com" "updates.discord.com" \
-                "media.discordapp.net" "images-ext-1.discordapp.net" "images-ext-2.discordapp.net" \
-                "dis.gd" "discord.co" "discord.app" "discord.dev" "discord.new" \
+                "discordapp.net" "discordcdn.com" "discordstatus.com" \
+                "discord.co" "discord.app" "discord.dev" "discord.new" \
                 "discord.gift" "discord.gifts" "discord.store" "discord.design" \
-                "discordcdn.com" "discordsez.com" "discordsays.com" "discordmerch.com" \
-                "discordpartygames.com" "discordactivities.com" "stable.dl2.discordapp.net" \
+                "discord.tools" "discord.me" "dis.gd" "discordsez.com" \
+                "discordsays.com" "discordmerch.com" "discordpartygames.com" \
+                "discordactivities.com" "discord-activities.com" \
                 "discord-attachments-uploads-prd.storage.googleapis.com"
             _uci_set_list_if_missing list_hosts_discord "$dc_file"
             ;;
@@ -493,7 +618,8 @@ ensure_preset_hostlist() {
         builtin|general|preset_builtin|preset_user)
             local u_file="$ipset_dir/zapret_hosts_user.txt"
             _add_domains_if_missing "$u_file" \
-                "rutracker.org" "rutracker.cc" "nnmclub.to" "kinozal.tv" "rutor.info" \
+                "rutracker.org" "rutracker.cc" "rutracker.wiki" "t-ru.org" \
+                "nnmclub.to" "kinozal.guru" "kinozal.tv" "rutor.info" \
                 "lostfilm.tv" "hdrezka.ag" "flibusta.is" "pornhub.com" "xvideos.com" \
                 "redtube.com" "torproject.org" "bbc.com" "bbc.co.uk" "meduza.io" \
                 "dw.com" "svoboda.org" "currenttime.tv" "theins.ru" "novayagazeta.eu" \
@@ -13461,6 +13587,29 @@ _hl_collect() {
     done
     [ "$_had_f" = 1 ] || set +f
 }
+cmd_reset_hostlist() {
+    local target="${1:-}" share="${BCW_SHARE_IPSET:-/usr/share/zapret2wizard/ipset}" src="" dst="" cnt=0
+    case "$target" in
+        youtube|preset_youtube) src="$share/zapret_hosts_youtube.txt" ;;
+        discord|preset_discord) src="$share/zapret_hosts_discord.txt" ;;
+        x|preset_x) src="$share/zapret_hosts_x.txt" ;;
+        instagram|preset_instagram) src="$share/zapret_hosts_instagram.txt" ;;
+        twitch|preset_twitch) src="$share/zapret_hosts_twitch.txt" ;;
+        user|builtin|general) src="$share/zapret_hosts_user.txt" ;;
+        exclude) src="$share/zapret_hosts_user_exclude.txt" ;;
+        *) echo '{"ok":false,"error":"Сброс поддерживается только для встроенных списков"}'; return 1 ;;
+    esac
+    dst=$(_hostlist_path "$target")
+    [ -n "$dst" ] && [ -r "$src" ] || { echo '{"ok":false,"error":"Эталонный список не найден"}'; return 1; }
+    mkdir -p "$(dirname "$dst")" 2>/dev/null || true
+    cp -f "$src" "$dst" || { echo '{"ok":false,"error":"Не удалось записать список"}'; return 1; }
+    chmod 644 "$dst" 2>/dev/null || true
+    cnt=$(grep -Ec '^[[:space:]]*[^#[:space:]]' "$dst" 2>/dev/null || echo 0)
+    restart_dpi_service >/dev/null 2>&1 || true
+    [ -n "$(_doh_running_pid 2>/dev/null)" ] && cmd_doh_sync >/dev/null 2>&1 || true
+    printf '{"ok":true,"target":"%s","count":%s}\n' "$target" "$cnt"
+}
+
 cmd_write_hostlist() (
     local target="${1:-user}" file lock count revision expected="" no_restart=0 src_file="" domains="" empty=0
     local tmp written=0 skipped=0 restart restart_started restart_verified
@@ -14807,6 +14956,7 @@ case "$1" in
     add_hostlist_domain) shift; cmd_add_hostlist_domain "$@" ;;
     remove_hostlist_domain) shift; cmd_remove_hostlist_domain "$@" ;;
     write_hostlist) shift; cmd_write_hostlist "$@" ;;
+    reset_hostlist) shift; cmd_reset_hostlist "$@" ;;
     metrics) cmd_metrics ;;
     toggle) shift; cmd_toggle_service "$@" ;;
     conflicts) cmd_conflicts ;;

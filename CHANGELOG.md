@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.52.3] (2026-12-16)
+- **perf(dns,rust):** в встроенный DoH-мост `blockcheckw dns-proxy` ([src/network/dns_proxy.rs](file:///e:/AI/zapret2wizard/src/network/dns_proxy.rs)) добавлен per-upstream **HTTP/1.1 Keep-Alive пул TLS-соединений**:
+  - до 4 повторно используемых соединений на апстрим (`IDLE_CONN_MAX_AGE = 45s`), `TCP_NODELAY`, автоматическое переподключение при закрытии сокета сервером и 32-bit/MIPS-совместимость (`AtomicUsize`);
+  - живой замер: холодный DNS-запрос ускорен в **5 раз** (`~235 мс → ~47 мс`, кэш `~0.2 мс`).
+- **feat(hostlists):** оптимизированы встроенные списки доменов пресетов (issue #26, идея `Katrovsky`) и расширена экосистема RuTracker / Kinozal:
+  - `zapret_hosts_youtube.txt`: `214 → 25` доменов (ядро YouTube + Android/Smart TV/Shorts/аватары; убраны ~150 неиспользуемых региональных `youtube.zw`/`youtube.ug` и чрезмерно широкие `google.com`/`googleapis.com`/`googleusercontent.com`/`gstatic.com`/`play.google.com`);
+  - `zapret_hosts_discord.txt`: `70 → 25` чистых официальных корневых доменов (ядро + `discordcdn.com`, `discordstatus.com`, `discord.app`, `discordsez.com`, `discord.me`);
+  - `zapret_hosts_instagram.txt`: `55 → 14` доменов (убраны сторонние спам-домены накруток и избыточные поддомены);
+  - `zapret_hosts_x.txt`: `30 → 11`, `zapret_hosts_twitch.txt`: `46 → 43`;
+  - `zapret_hosts_user.txt` («Общие сайты»): `33 → 36` — добавлены `t-ru.org` (торрент-трекеры `bt.t-ru.org`–`bt4.t-ru.org` и `static.t-ru.org`), `rutracker.wiki` и `kinozal.guru`.
+- **feat(hostlists,ui):**
+  - добавлена однократная мягкая миграция `_hostlists_compact_migrate()` в `cmd_hostlists_merge()` ([blockcheckw-helper](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper)) — убирает старый мусор и дописывает `t-ru.org`/`rutracker.wiki`/`kinozal.guru`, сохраняя вручную добавленные домены пользователя;
+  - добавлена команда `reset_hostlist <target>` и кнопка **«↺ Оптимальный список»** во вкладке «Списки доменов» ([main.js](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js)) для сброса любого встроенного списка к эталонному составу.
+- **test(ci):** добавлен регрессионный тест `test_v0523_compact_hostlists_migration_and_reset` в `tools/test_v050_redesign.py`.
+
 ## [0.52.2] (2026-12-16)
 - **fix(scan,doh):** исправлено зависание поиска стратегий на `5% · Подготовка сканирования` при включённом DoH-мосте ([blockcheckw-helper](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper)):
   - ранее `is_scanner_running()` (`pidof blockcheckw` / `pgrep -x blockcheckw`), `cmd_start()` и `cmd_stop()` (`killall -9 blockcheckw`) принимали постоянно запущенный демон `/usr/bin/blockcheckw dns-proxy` за активный скан — из-за чего `cmd_start` сразу выходил без записи в лог, а `cmd_status` навечно держал статус `running 5%`;

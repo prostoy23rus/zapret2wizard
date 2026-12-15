@@ -1,11 +1,11 @@
 {
-  "version": "0.52.2",
+  "version": "0.52.3",
   "release_date": "2026-12-16",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(scan,doh): исправлено зависание подбора на 5% («Подготовка сканирования») при включённом DoH-мосте — добавлен _scanner_pids(), исключающий постоянный демон `blockcheckw dns-proxy` из is_scanner_running(), cmd_start() и cmd_stop() (больше не путает DoH-прокси со сканером и не убивает его при «Остановить»)",
-    "fix(dns,openwrt25): исправлено определение каталога drop-in `dnsmasq` для OpenWrt 24.10 / 25.12 — _doh_conf_dir() читает реальную директиву `conf-dir=` из `/tmp/etc/dnsmasq.conf*` (например `/tmp/dnsmasq.cfg01411c.d` вместо игнорируемого `/tmp/dnsmasq.d`), чистит устаревшие собственные записи `#5053`/`#5055`/`#5353` из `dns-owned` и сбрасывает кэш `service_overlap` при синхронизации",
-    "fix(ui,diag): бейдж «🛡 DoH» в шапке активного пресета обновляется независимо от статуса пересечений, а в диагностический отчёт добавлена строка `DoH Bypass:` с реальным портом, путём конфига и числом доменов"
+    "perf(dns,rust): в встроенный DoH-мост `blockcheckw dns-proxy` добавлен HTTP/1.1 Keep-Alive пул TLS-соединений (до 4 idle на апстрим, `TCP_NODELAY`, автопереподключение) — задержка холодного DNS-запроса снижена в 5 раз (~235 мс → ~47 мс, кэш ~0.2 мс)",
+    "feat(hostlists): оптимизированы дефолтные списки доменов пресетов (issue #26) — YouTube 214 → 25, Discord 70 → 25, Instagram 55 → 14, X 30 → 11, Twitch 46 → 43 (убран региональный и спам-мусор, широкие `google.com`/`googleapis.com`/`gstatic.com`); в «Общие сайты» добавлены `t-ru.org`, `rutracker.wiki`, `kinozal.guru`",
+    "feat(hostlists,ui): добавлена однократная мягкая миграция `_hostlists_compact_migrate()` (чистит старый мусор, сохраняя пользовательские домены) и кнопка «↺ Оптимальный список» (`reset_hostlist`) во вкладке «Списки доменов»"
   ]
 }
