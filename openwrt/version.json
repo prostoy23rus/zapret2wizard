@@ -1,11 +1,11 @@
 {
-  "version": "0.51.5",
+  "version": "0.51.6",
   "release_date": "2026-12-15",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(scan,builtin): умный мульти-доменный подбор для «Общих сайтов» и пользовательских пресетов (issue #25) — автопереключение с открытого без обхода домена (nnmclub.to) и до 2 резервных SNI-заблокированных доменов из списка с приоритетом не-Cloudflare IP, если первый домен (например Cloudflare rutracker.org) дал 0 стратегий, с закреплением рабочего домена пробы",
-    "feat(dpi,scan): добавлен Cross-Preset Seed (подсев уже рабочих стратегий с других пресетов этого же роутера в начало Фазы 1), Family 14 (Cloudflare-safe чистые multisplit/multidisorder без fooling, классический zapret1 badseq + seqovl=652 + фиксированный low-TTL 4..7) и реальные HTTP-пробы (curl_test_http) при активном протоколе http",
-    "fix(ui): исправлен наезд кнопки «🌐 Проверить доступность» на «⚡ Запустить поиск» при ширине окна ~1080px (адаптивная сетка repeat(auto-fit, minmax(178px, 1fr))); добавлен честный статус «✓ Домен открывается без обхода» вместо ложного «Ничего не подошло»"
+    "fix(builtin,apply): исправлено применение стратегий для пресета «Общие сайты» (builtin) и пользовательских пресетов — автовыбранный заблокированный домен пробы теперь сразу сохраняется в UCI (builtin_probe_domain / probe_domain) и используется во всех точках проверки (cmd_apply, cmd_test, client_probe_output, client_probe_netns, DNS-ремонт), добавлен ensure_preset_hostlist \"builtin\" (защита от --skip в uci2config) и allow_4xx для сайтов за WAF/Cloudflare",
+    "fix(scan,merge): стратегии с --payload=http_req (только HTTP/80) больше не помечаются ложным тегом «HTTP + TLS1.3», переносятся ниже TLS-стратегий и исключены из HTTPS авто-применения, Фазы 3 (check) и перебора найденных",
+    "fix(ui): исправлен вылет кнопок футера за левый край модальных окон (bcwShowModal / .bcw-modal-actions с flex-wrap: wrap и компактные кнопки .bcw-diag-btn в showApplyFailureModal), устранена обрезка кнопки «＋ Создать» в сайдбаре «Мои пресеты доменов» и убрано упоминание видео при применении не-YouTube пресетов"
   ]
 }

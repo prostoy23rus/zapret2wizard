@@ -2,6 +2,7 @@
 """Offline unit tests for v0.50.0 redesign: custom presets, start_bg, notifications, live_health, schedule, evolve by_target."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -709,6 +710,67 @@ printf '%s\\n%s\\n%s\\n' "$picked_non_cf" "$picked_cf_fb" "$seeds"
         js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
         self.assertIn("repeat(auto-fit,minmax(178px,1fr))", js)
         self.assertIn("✓ Домен открывается без обхода", js)
+
+    def test_v0516_builtin_apply_probe_domain_http_req_and_modal_wrap(self):
+        helper = (ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper").read_text(encoding="utf-8")
+        self.assertIn('ensure_preset_hostlist "builtin"', helper)
+        self.assertIn('local _bdom=$(target_domain "builtin")', helper)
+        self.assertIn('builtin|general|domains|custom|custom_*)', helper)
+        self.assertIn('local is_generic_preset = (preset_key == "builtin"', helper)
+
+        # Runtime check: cmd_test builtin must repair DNS for persisted builtin_probe_domain, not hardcoded rutracker.org.
+        tdir = self.work
+        dns_log = tdir / "dns_calls.log"
+        r = self.run_helper_sh(f"""
+dns_doh_repair_dead_pins() {{ printf '%s\\n' "$1" >> "{dns_log}"; }}
+ensure_dpi_service() {{ :; }}
+cmd_test_impl() {{ printf 'TARGET=%s URL=%s\\n' "$1" "${{2:-}}"; echo '{{"all_ok":true}}'; }}
+uci set zapret2wizard.main=zapret2wizard
+uci set zapret2wizard.main.builtin_probe_domain=linkedin.com
+cmd_test builtin
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(dns_log.read_text(encoding="utf-8").strip(), "linkedin.com")
+
+        # Runtime check: Lua merge logic tags --payload=http_req strictly as HTTP (never HTTP + TLS1.3) and sorts TLS first.
+        scan_json = tdir / "scan.json"
+        probe_out = tdir / "probe_out.txt"
+        scan_json.write_text(json.dumps({
+            "strategies": [
+                {"args": "--payload=http_req --lua-desync=hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000", "protocol": "HTTP"},
+                {"args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host=alfabank.ru:tcp_ts=-600000", "protocol": "HTTPS/TLS1.2"},
+            ]
+        }), encoding="utf-8")
+        probe_out.write_text(
+            "--payload=http_req --lua-desync=hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000\n"
+            "--payload=tls_client_hello --lua-desync=hostfakesplit:host=alfabank.ru:tcp_ts=-600000\n",
+            encoding="utf-8",
+        )
+        m = re.search(
+            r'lua - "\$OUTPUT_SCAN" "\$probe_output" "\$adaptive_output" "\$scan_warn" << \'EOF\' 2>/dev/null\n(.*?)\nEOF',
+            helper,
+            re.S,
+        )
+        self.assertIsNotNone(m, "merge lua block not found")
+        lua_code = m.group(1).replace('require("luci.jsonc")', 'require("dkjson")').replace("json.stringify(base_data, true)", "json.encode(base_data)").replace("json.parse(", "json.decode(")
+        lua_script = tdir / "merge_test.lua"
+        lua_script.write_text(lua_code, encoding="utf-8")
+        lr = subprocess.run([LUA, str(lua_script), str(scan_json), str(probe_out), "", ""], capture_output=True, text=True)
+        self.assertEqual(lr.returncode, 0, lr.stderr + lr.stdout)
+        merged = json.loads(scan_json.read_text(encoding="utf-8"))
+        strats = merged.get("strategies", [])
+        self.assertEqual(len(strats), 2)
+        self.assertIn("--payload=tls_client_hello", strats[0]["args"])
+        self.assertEqual(strats[0]["protocol"], "TLS1.2 + TLS1.3")
+        self.assertIn("--payload=http_req", strats[1]["args"])
+        self.assertEqual(strats[1]["protocol"], "HTTP")
+
+        # UI check: bcwShowModal footer wraps buttons, failure modal uses .bcw-diag-btn, sidebar create button won't clip.
+        js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
+        self.assertIn("class: 'right bcw-modal-actions'", js)
+        self.assertIn("flex-wrap: wrap", js)
+        self.assertIn(".bcw-modal-actions {", js)
+        self.assertNotIn("'＋ Создать пресет'", js)
 
 
 if __name__ == "__main__":

@@ -2391,6 +2391,7 @@ cmd_start() {
                                     echo "[blockcheckw-helper] Автовыбор домена для пробы: $_c (IP: $_cand_ip, curl rc=$_prc)" >> "$LOG_FILE"
                                     domain="$_c"
                                     echo "$domain" > "$SCAN_LOCK/domain" 2>/dev/null || true
+                                    _bcw_persist_probe_domain "$target" "$domain"
                                 fi
                                 break
                             fi
@@ -2470,6 +2471,7 @@ EOF
                             echo "[blockcheckw-helper] Домен $domain открывается без обхода — автопереключение пробы на заблокированный домен из списка: $_alt_open" >> "$LOG_FILE"
                             domain="$_alt_open"
                             echo "$domain" > "$SCAN_LOCK/domain" 2>/dev/null || true
+                            _bcw_persist_probe_domain "$target" "$domain"
                             diag_raw=$(diagnose_block_type "$domain" 2>/dev/null || echo "unknown|000|0|0")
                             IFS='|' read -r block_diag diag_code diag_bytes diag_rc <<EOF
 $diag_raw
@@ -2906,6 +2908,16 @@ if not base_data.strategies then base_data.strategies = {} end
 -- заодно собираем протоколы одного и того же args в одну строку.
 local seen = {}
 local order = {}
+local function is_http_only(a)
+    local al = tostring(a or ""):lower()
+    if al:find("--payload=http_req", 1, true)
+        and not al:find("tls_client_hello", 1, true)
+        and not al:find("--payload=all", 1, true)
+        and not al:find("--new", 1, true) then
+        return true
+    end
+    return false
+end
 local function norm_proto(p)
     if not p then return nil end
     p = p:gsub("^HTTPS/", "")
@@ -2917,9 +2929,13 @@ local function add(s)
     local a = (type(s) == "table" and s.args) or s
     if not a or a == "" then return end
     local key = a:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    local http_only = is_http_only(key)
     local p = (type(s) == "table") and norm_proto(s.protocol) or nil
+    if http_only then
+        p = "HTTP"
+    end
     if not seen[key] then
-        seen[key] = { entry = s, protos = {} }
+        seen[key] = { entry = s, protos = {}, http_only = http_only }
         if p then seen[key].protos[p] = true end
         table.insert(order, key)
     elseif p then
@@ -2942,7 +2958,8 @@ local function add_from_file(path)
         for line in content:gmatch("[^\r\n]+") do
             local clean = line:match("^%s*(%-%-[^\r\n]+)")
             if clean and not clean:match("^%-%-%s*#") then
-                add({ args = clean, protocol = "HTTPS/TLS1.3", coverage = 1 })
+                local proto = is_http_only(clean) and "HTTP" or "HTTPS/TLS1.3"
+                add({ args = clean, protocol = proto, coverage = 1 })
             end
         end
     end
@@ -2951,18 +2968,27 @@ end
 add_from_file(p_file)
 add_from_file(a_file)
 
-local merged = {}
+local merged, merged_http = {}, {}
 for _, key in ipairs(order) do
     local rec = seen[key]
     local entry = rec.entry
     if type(entry) == "table" then
         local protos = {}
-        for p in pairs(rec.protos) do table.insert(protos, p) end
-        table.sort(protos)
+        if rec.http_only then
+            protos = { "HTTP" }
+        else
+            for p in pairs(rec.protos) do table.insert(protos, p) end
+            table.sort(protos)
+        end
         if #protos > 0 then entry.protocol = table.concat(protos, " + ") end
     end
-    table.insert(merged, entry)
+    if rec.http_only then
+        table.insert(merged_http, entry)
+    else
+        table.insert(merged, entry)
+    end
 end
+for _, entry in ipairs(merged_http) do table.insert(merged, entry) end
 
 base_data.strategies = merged
 base_data.working = #merged
@@ -3013,7 +3039,12 @@ local seen, n = {}, 0
 for _, s in ipairs(d.strategies or {}) do
     if n >= 8 then break end
     local a = (type(s) == "table" and s.args) or s
-    if a and a ~= "" and not seen[a] then
+    local al = tostring(a or ""):lower()
+    local is_http_only = al:find("--payload=http_req", 1, true)
+        and not al:find("tls_client_hello", 1, true)
+        and not al:find("--payload=all", 1, true)
+        and not al:find("--new", 1, true)
+    if a and a ~= "" and not is_http_only and not seen[a] then
         seen[a] = true
         if want12 then print("curl_test_https_tls12 ipv4 " .. dom .. " : nfqws2 " .. a) end
         if want13 then print("curl_test_https_tls13 ipv4 " .. dom .. " : nfqws2 " .. a) end
@@ -3204,10 +3235,17 @@ local function classify_fam(strat)
     end
 end
 
+local function is_http_only(a)
+    local al = tostring(a or ""):lower()
+    return al:find("--payload=http_req", 1, true) ~= nil
+        and not al:find("tls_client_hello", 1, true)
+        and not al:find("--payload=all", 1, true)
+        and not al:find("--new", 1, true)
+end
 local function add(a)
     if type(a) ~= "string" or a == "" then return false end
     a = norm(a)
-    if a:sub(1, 2) ~= "--" or seen[a] then return false end
+    if a:sub(1, 2) ~= "--" or seen[a] or is_http_only(a) then return false end
     local fam = classify_fam(a)
     if fams[fam] then return false end
     fams[fam] = true
@@ -3385,6 +3423,12 @@ EOF
             local cfg_pkg=$(_strategy_pkg)
             local cfg_backup="/tmp/bcw_cfg_before_apply.$$"
             cp -f "/etc/config/$cfg_pkg" "$cfg_backup" 2>/dev/null || true
+
+            # Если для «Общих сайтов» или своего пресета стратегии найдены на этом домене,
+            # закрепляем его как домен пробы, чтобы cmd_apply/cmd_test проверяли именно его.
+            if [ "$_is_multidom" = "1" ] && [ -n "$domain" ]; then
+                _bcw_persist_probe_domain "$target" "$domain"
+            fi
 
             # Если параллельно завершается фоновое применение (автопилот/эволюция) — подождём до 15с.
             local _aw=0
@@ -4220,12 +4264,12 @@ client_probe_output() {
         preset_instagram|instagram) host="www.instagram.com"; url="https://www.instagram.com/"; min=50000 ;;
         preset_twitch|twitch) host="www.twitch.tv"; url="https://www.twitch.tv/"; min=30000 ;;
         preset_x|x) host="x.com"; url="https://x.com/"; min=10000 ;;
-        builtin|general) host="rutracker.org"; url="https://rutracker.org/"; min=0 ;;
-        domains|custom|custom_*)
+        builtin|general|domains|custom|custom_*)
             host=$(target_domain "$target")
             [ -n "$host" ] || host="rutracker.org"
             url="https://$host/"
             min=0
+            allow4=1
             ;;
         *) host="$target"; url="https://$target/"; min=1000 ;;
     esac
@@ -4345,12 +4389,12 @@ client_probe_netns() {
         preset_instagram|instagram) host="www.instagram.com"; url="https://www.instagram.com/"; min=50000 ;;
         preset_twitch|twitch) host="www.twitch.tv"; url="https://www.twitch.tv/"; min=30000 ;;
         preset_x|x) host="x.com"; url="https://x.com/"; min=10000 ;;
-        builtin|general) host="rutracker.org"; url="https://rutracker.org/"; min=0 ;;
-        domains|custom|custom_*)
+        builtin|general|domains|custom|custom_*)
             host=$(target_domain "$target")
             [ -n "$host" ] || host="rutracker.org"
             url="https://$host/"
             min=0
+            allow4=1
             ;;
         *) host="$target"; url="https://$target/"; min=1000 ;;
     esac
@@ -4784,7 +4828,12 @@ for _, x in ipairs(d.strategies or {}) do
     local a = (type(x) == "table" and x.args) or x
     if type(a) == "string" then
         a = norm(a)
-        if a:sub(1, 2) == "--" and not seen[a] then
+        local al = a:lower()
+        local http_only = al:find("--payload=http_req", 1, true)
+            and not al:find("tls_client_hello", 1, true)
+            and not al:find("--payload=all", 1, true)
+            and not al:find("--new", 1, true)
+        if a:sub(1, 2) == "--" and not http_only and not seen[a] then
             seen[a] = true
             if banned[mem_hash(a)] then
                 skipped_banned = skipped_banned + 1
@@ -5673,6 +5722,7 @@ cmd_apply_impl() {
             test_url="https://discord.com"
             ;;
         builtin|general)
+            ensure_preset_hostlist "builtin"
             base_sec="BlockcheckW_General"
             port="80,443"
             l7="tls http"
@@ -6054,7 +6104,7 @@ cmd_test_impl() {
     local custom_url="$2"
     if [ -z "$custom_url" ]; then
         case "$target_or_url" in
-            custom_*|domains|custom)
+            builtin|general|custom_*|domains|custom)
                 local _td=$(target_domain "$target_or_url")
                 [ -n "$_td" ] && custom_url="https://$_td"
                 ;;
@@ -6106,7 +6156,8 @@ else
         test_url = "https://" .. test_url
     end
     local host_label = test_url:gsub("^https?://", ""):gsub("/.*$", "")
-    table.insert(endpoints, { name = "Основной узел (" .. host_label .. ")", url = test_url, range = "0-32767", type = "http" })
+    local is_generic_preset = (preset_key == "builtin" or arg1 == "domains" or arg1 == "custom" or arg1:match("^custom_") ~= nil)
+    table.insert(endpoints, { name = "Основной узел (" .. host_label .. ")", url = test_url, range = "0-32767", type = "http", allow_4xx = is_generic_preset })
 end
 
 local results = {}
@@ -6414,7 +6465,10 @@ cmd_test() {
     case "${1:-}" in
         preset_instagram|instagram) dns_fix_instagram force >/dev/null 2>&1 || true ;;
         preset_discord|discord) dns_fix_discord >/dev/null 2>&1 || true ;;
-        builtin|general) dns_doh_repair_dead_pins "rutracker.org" >/dev/null 2>&1 || true ;;
+        builtin|general)
+            local _bdom=$(target_domain "builtin")
+            dns_doh_repair_dead_pins "${_bdom:-rutracker.org}" >/dev/null 2>&1 || true
+            ;;
     esac
     ensure_dpi_service
     local out vres merged

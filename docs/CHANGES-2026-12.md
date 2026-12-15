@@ -189,3 +189,16 @@
 - **Cross-Preset Seed + Family 14 + HTTP-пробы (`blockcheckw-helper`):** рабочие одиночные стратегии с других активных пресетов роутера (`X`, `Discord`, `YouTube`, `Instagram`, `Twitch`) подсеваются в начало Фазы 1 (`_bcw_collect_cross_preset_seeds`); добавлены Cloudflare-safe чистые нарезки (`multisplit`/`multidisorder` без fooling, `seqovl=652`), классические `zapret1`-связки `badseq` и low-TTL sweep (`ip_ttl=4..7`), а также `curl_test_http` при включённом `http`.
 - **UI (`main.js`):** исправлен наезд кнопок на Пульте при ~1080px (`repeat(auto-fit, minmax(178px, 1fr))` + `overflow: hidden`) и добавлено отображение `block_type=not_blocked` в модалке «Результат поиска».
 - **Тесты (`tools/test_v050_redesign.py`):** добавлен `test_v0515_builtin_multidomain_cross_seed_and_cf_probes`.
+
+## 21. Исправление применения стратегий «Общих сайтов», тегирования `http_req` и переполнения модалок (`v0.51.6`)
+
+- **Применение и проверка «Общих сайтов» (`blockcheckw-helper`):**
+  - `_bcw_persist_probe_domain` теперь вызывается сразу при автовыборе домена в `cmd_start` (до Фазы 1, при `open_or_soft` и перед авто-применением), чтобы `cmd_apply`, `cmd_test`, `client_probe_output`, `client_probe_netns` и `dns_doh_repair_dead_pins` всегда проверяли именно тот домен, на котором нашлись стратегии, а не захардкоженный `rutracker.org`.
+  - В `cmd_apply_impl` для `builtin|general` добавлен `ensure_preset_hostlist "builtin"` (защита от `--skip` в `uci2config` при отсутствии секции `list_hosts_user`).
+  - Для общих и пользовательских сайтов (`builtin|general|domains|custom|custom_*`) в `cmd_test_impl` и клиентском probe включён `allow_4xx`, чтобы `HTTP 403/404` от WAF/Cloudflare при живом TLS-рукопожатии не приводили к ложному откату (а `HTTP 000`/timeout от ТСПУ по-прежнему отклоняются).
+- **Чистое тегирование `http_req` (`blockcheckw-helper`):** стратегии `--payload=http_req` без `tls_client_hello`/`--payload=all`/`--new` при слиянии `OUTPUT_SCAN` больше не получают ложный тег `HTTP + TLS1.3`, сортируются после TLS-стратегий и пропускаются в Фазе 3 (`check`), HTTPS авто-применении и переборе (`cmd_apply_all`).
+- **Исправления интерфейса (`main.js`):**
+  - `bcwShowModal()` и CSS `.bcw-modal-actions` получили `flex-wrap: wrap` и ограничение ширины модалки `min(680px, calc(100vw - 24px))` — кнопки в `showApplyFailureModal` больше не выезжают за левый край окна и оформлены единым компактным `.bcw-diag-btn`.
+  - В сайдбаре «Мои пресеты доменов» кнопка переименована в `＋ Создать` с `flex-shrink: 0` и `text-overflow: ellipsis` на заголовке — устранена обрезка `+ Создать пресе`.
+  - В `applyStrategyFromCard()` текст «проверяю видео» оставлен только для YouTube.
+- **Тесты (`tools/test_v050_redesign.py`):** добавлен `test_v0516_builtin_apply_probe_domain_http_req_and_modal_wrap`.

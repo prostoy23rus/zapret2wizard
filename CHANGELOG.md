@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.51.6] (2026-12-15)
+- **fix(builtin,apply):** исправлен провал применения найденных стратегий для **«Общих сайтов» (`builtin`) и пользовательских пресетов (`custom_*`)** (`Проверка доменов: degraded (HTTP 000)`):
+  - при автовыборе заблокированного домена пробы в `cmd_start` (до Фазы 1, при `open_or_soft` и перед авто-применением) выбранный домен сразу сохраняется в UCI (`builtin_probe_domain` / `probe_domain`) через `_bcw_persist_probe_domain`;
+  - убран хардкод `rutracker.org` из `cmd_test` (`dns_doh_repair_dead_pins`), `cmd_test_impl`, `client_probe_output` и `client_probe_netns` — теперь все проверки и ремонт DNS используют реально просканированный `target_domain "builtin"`;
+  - в `cmd_apply_impl` для `builtin|general` добавлен `ensure_preset_hostlist "builtin"`, чтобы секция `list_hosts_user` всегда присутствовала в UCI и `uci2config` не пропускал `BlockcheckW_General` через `--skip`;
+  - для общих и пользовательских сайтов (`builtin`, `domains`, `custom_*`) в `cmd_test_impl` и клиентском probe включён `allow_4xx` (`< 500` при завершённом TLS+HTTP ответе), чтобы WAF/Cloudflare `HTTP 403/404` не вызывали ложный откат рабочей стратегии (реальный блок ТСПУ `HTTP 000`/timeout по-прежнему строго отклоняется).
+- **fix(scan,merge):** в слиянии результатов (`OUTPUT_SCAN`) стратегии с `--payload=http_req` (без `tls_client_hello`/`--payload=all`/`--new`) теперь честно помечаются `HTTP` (а не ложным `HTTP + TLS1.3`), выносятся в конец списка ниже TLS-стратегий и исключаются из Фазы 3 (`check`), HTTPS авто-применения и перебора (`cmd_apply_all`).
+- **fix(ui):** в `main.js` исправлен вылет кнопок футера за левый край модальных окон (`bcwShowModal` / `.bcw-modal-actions` с `flex-wrap: wrap; max-width: 100%`), переведены кнопки в `showApplyFailureModal` на компактный единый `.bcw-diag-btn`, устранена обрезка кнопки `＋ Создать` в сайдбаре «Мои пресеты доменов» (`.bcw-group-hdr > span` + `flex-shrink: 0`), а также убрано упоминание видео при применении не-YouTube пресетов.
+- **test(ci):** добавлен тест `test_v0516_builtin_apply_probe_domain_http_req_and_modal_wrap` в `tools/test_v050_redesign.py`.
+
 ## [0.51.5] (2026-12-15)
 - **feat(scan,builtin):** реализован умный мульти-доменный подбор для **«Общих сайтов» (`builtin`) и пользовательских пресетов (`custom_*`)** (issue #25):
   - добавлены `_bcw_is_cf_ip`, `_bcw_pick_blocked_domain_from_list`, `_bcw_persist_probe_domain` — если выбранный домен открывается без обхода (`open_or_soft`, как `nnmclub.to`), helper автоматически переключается на первый реально SNI-заблокированный домен из этого же списка (предпочитая не-Cloudflare IP); если весь список открывается без обхода — честно завершается со статусом `not_blocked`;

@@ -617,7 +617,10 @@ function bcwShowModal(titleText, bodyNodes, actions) {
 
 	var allChildren = Array.isArray(bodyNodes) ? bodyNodes.slice() : [bodyNodes];
 	if (actions && actions.length > 0) {
-		allChildren.push(E('div', { class: 'right', style: 'margin-top: 16px; display: flex; gap: 8px; justify-content: flex-end;' }, actions));
+		allChildren.push(E('div', {
+			class: 'right bcw-modal-actions',
+			style: 'margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; max-width: 100%; box-sizing: border-box;'
+		}, actions));
 	}
 
 	var dlg = ui.showModal(titleEl, allChildren);
@@ -741,7 +744,9 @@ return view.extend({
 		var styleSheet = E('style', {}, [
 			'/* BlockcheckW Unified Dashboard Styles & Theme System */\n' +
 			'#modal_overlay { cursor: pointer !important; }\n' +
-			'#modal_overlay .modal { cursor: default !important; position: relative !important; }\n' +
+			'#modal_overlay .modal { cursor: default !important; position: relative !important; max-width: min(680px, calc(100vw - 24px)) !important; box-sizing: border-box !important; overflow-x: hidden !important; }\n' +
+			'.bcw-modal-actions { display: flex !important; flex-wrap: wrap !important; gap: 8px !important; justify-content: flex-end !important; align-items: center !important; width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }\n' +
+			'.bcw-modal-actions > button { max-width: 100%; box-sizing: border-box; }\n' +
 			'#modal_overlay .modal > h4 { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 12px !important; width: 100% !important; box-sizing: border-box !important; }\n' +
 			'.bcw-modal-close-btn { background: transparent !important; border: none !important; color: var(--bcw-text-muted) !important; font-size: 20px !important; font-weight: bold !important; line-height: 1 !important; cursor: pointer !important; padding: 4px 10px !important; border-radius: 6px !important; margin-left: auto !important; transition: all 0.15s ease !important; outline: none !important; min-width: 36px !important; min-height: 36px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; }\n' +
 			'.bcw-modal-close-btn:hover { color: var(--bcw-text-title) !important; background: var(--bcw-bg-card-sub) !important; }\n' +
@@ -1049,7 +1054,7 @@ return view.extend({
 			'.bcw-autopilot-pill.ok{background:var(--bcw-good-soft);color:var(--bcw-good);border-color:color-mix(in srgb,var(--bcw-good) 35%,transparent);}',
 			'.bcw-autopilot-pill.warn{background:var(--bcw-warn-soft);color:var(--bcw-warn);border-color:color-mix(in srgb,var(--bcw-warn) 40%,transparent);}',
 			'.bcw-autopilot-pill.err{background:var(--bcw-danger-soft);color:var(--bcw-danger);border-color:color-mix(in srgb,var(--bcw-danger) 40%,transparent);}',
-			'.bcw-mini-action-btn{height:24px;min-height:24px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:600;font-family:inherit;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;white-space:nowrap;border:1px solid var(--bcw-accent);background:var(--bcw-accent);color:var(--bcw-on-accent);transition:all .15s ease;}',
+			'.bcw-mini-action-btn{flex-shrink:0;height:24px;min-height:24px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:600;font-family:inherit;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;white-space:nowrap;border:1px solid var(--bcw-accent);background:var(--bcw-accent);color:var(--bcw-on-accent);transition:all .15s ease;}',
 			'.bcw-mini-action-btn:hover{filter:brightness(1.08);}',
 			'.bcw-wrapper[data-theme="light"] .bcw-mini-action-btn{background:#0969da;border-color:#0969da;color:#ffffff;}',
 			'.bcw-svc-edit-btn{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid var(--bcw-border-sub);border-radius:6px;font-size:12px;color:var(--bcw-text-muted);background:transparent;transition:all .15s ease;}',
@@ -1063,7 +1068,8 @@ return view.extend({
 			'.bcw-notif-item{display:flex;gap:10px;padding:9px 10px;border-radius:8px;border-bottom:1px solid var(--bcw-border-divider);font-size:12px;line-height:1.4;}',
 			'.bcw-notif-item:last-child{border-bottom:0;}',
 			'.bcw-notif-item.unread{background:var(--bcw-accent-soft);}',
-			'.bcw-group-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:6px 14px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--bcw-text-muted);background:var(--bcw-bg-card-sub);border-bottom:1px solid var(--bcw-border-divider);}',
+			'.bcw-group-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:6px 12px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--bcw-text-muted);background:var(--bcw-bg-card-sub);border-bottom:1px solid var(--bcw-border-divider);overflow:hidden;}',
+			'.bcw-group-hdr > span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
 			'.bcw-live-chip{font-size:11px;padding:3px 9px;border-radius:999px;font-weight:600;white-space:nowrap;border:1px solid var(--bcw-border-divider);color:var(--bcw-text-muted);line-height:1.15;text-box:trim-both cap alphabetic;}',
 			'.bcw-live-chip.ok{background:rgba(53,192,122,.12);color:#35c07a;border-color:rgba(53,192,122,.35);}',
 			'.bcw-live-chip.warn{background:rgba(240,177,63,.12);color:#f0b13f;border-color:rgba(240,177,63,.35);}',
@@ -1099,7 +1105,7 @@ return view.extend({
 			'.bcw-diag-btn-danger:hover:not(:disabled){background:var(--bcw-danger);border-color:var(--bcw-danger);color:var(--bcw-on-danger);}',
 			'.bcw-diag-btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;width:100%;}',
 			'.bcw-diag-btn-grid .bcw-diag-btn{width:100%;}',
-			'.bcw-wrapper[data-theme="light"] .bcw-diag-btn:not(.bcw-diag-btn-primary):not(.bcw-diag-btn-danger){background:#f6f8fa;color:#1f2328;border-color:#d0d7de;}',
+			'.bcw-wrapper[data-theme="light"] .bcw-diag-btn:not(.bcw-diag-btn-primary):not(.bcw-diag-btn-danger), body[data-bcw-theme="light"] .bcw-diag-btn:not(.bcw-diag-btn-primary):not(.bcw-diag-btn-danger){background:#f6f8fa;color:#1f2328;border-color:#d0d7de;}',
 			'.bcw-wrapper[data-theme="light"] .bcw-diag-btn:not(.bcw-diag-btn-primary):not(.bcw-diag-btn-danger):hover:not(:disabled){background:#eaeef2;color:#0969da;border-color:#0969da;}',
 			'.bcw-wrapper[data-theme="light"] .bcw-diag-btn-primary{background:#0969da;border-color:#0969da;color:#ffffff;}',
 			'.bcw-wrapper[data-theme="light"] .bcw-diag-btn-primary:hover:not(:disabled){background:#0550ae;border-color:#0550ae;color:#ffffff;}',
@@ -2298,8 +2304,9 @@ return view.extend({
 				E('button', {
 					type: 'button',
 					class: 'bcw-mini-action-btn',
+					title: 'Создать новый пресет доменов',
 					click: function(e) { e.stopPropagation(); showCreatePresetModal(); }
-				}, '＋ Создать пресет')
+				}, '＋ Создать')
 			]));
 			quickChipsList.filter(function(c) { return c.group === 'user'; }).forEach(appendChipRow);
 
@@ -7644,12 +7651,13 @@ var lastScanPercent = 0;
 					})),
 				E('div', { style: 'font-size: 12.5px; line-height: 1.5; color: #abb2bf;' }, 'Что попробовать: выбрать другую стратегию из списка найденных (другое семейство приёмов), проверить доступность или открыть «Диагностику». Если ничего не помогает — «Откат» вернёт конфигурацию перед последним применением (или выберите проверенный снимок через «Откат» в шапке).')
 			];
+			var modalBtnStyle = 'height: 34px; min-height: 34px; padding: 0 12px; font-size: 12px;';
 			var actions = [
-				(opts.retry ? E('button', { class: 'cbi-button cbi-button-action', style: 'background:#3273dc;color:#fff;font-weight:bold;', click: function() { ui.hideModal(); try { opts.retry(); } catch (e) {} } }, '🔁 Повторить попытку') : null),
-				E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); testActiveConnection(); } }, '🌐 Проверить доступность'),
-				E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); showDiagnosticsModal(); } }, '📋 Диагностика'),
-				E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); rollbackConfig(); } }, '↩ Откат'),
-				E('button', { class: 'cbi-button cbi-button-neutral', click: function() { ui.hideModal(); } }, 'Закрыть')
+				(opts.retry ? E('button', { type: 'button', class: 'bcw-diag-btn bcw-diag-btn-primary', style: modalBtnStyle, click: function() { ui.hideModal(); try { opts.retry(); } catch (e) {} } }, '🔁 Повторить') : null),
+				E('button', { type: 'button', class: 'bcw-diag-btn', style: modalBtnStyle, click: function() { ui.hideModal(); testActiveConnection(); } }, '🌐 Проверить'),
+				E('button', { type: 'button', class: 'bcw-diag-btn', style: modalBtnStyle, click: function() { ui.hideModal(); showDiagnosticsModal(); } }, '📋 Диагностика'),
+				E('button', { type: 'button', class: 'bcw-diag-btn', style: modalBtnStyle, click: function() { ui.hideModal(); rollbackConfig(); } }, '↩ Откат'),
+				E('button', { type: 'button', class: 'bcw-diag-btn', style: modalBtnStyle, click: function() { ui.hideModal(); } }, 'Закрыть')
 			].filter(Boolean);
 			bcwShowModal('✗ Стратегия не применена — ' + label, body, actions);
 		}
@@ -7657,16 +7665,17 @@ var lastScanPercent = 0;
 		function applyStrategyFromCard(args, btn, targetOverride) {
 			var tgt = targetOverride || currentTarget;
 			var label = (PRESET_DEFS[tgt] && PRESET_DEFS[tgt].name) || tgt;
+			var isYtTarget = (tgt === 'preset_youtube' || tgt === 'youtube');
 			var oldText = btn.textContent;
 			btn.disabled = true;
-			btn.textContent = '⏳ Применяю и проверяю видео...';
+			btn.textContent = isYtTarget ? '⏳ Применяю и проверяю видео...' : '⏳ Применяю и проверяю...';
 			startApplyCore(tgt, args).then(function(out) {
 				if (!out) {
 					ui.addNotification(null, E('p', {}, '✗ Не удалось запустить применение'), 'danger');
 					return null;
 				}
 				if (out.success && out.all_ok) {
-					ui.addNotification(null, E('p', {}, '✓ Стратегия применена и проверена, видео-хост доступен: ' + label), 'info');
+					ui.addNotification(null, E('p', {}, (isYtTarget ? '✓ Стратегия применена и проверена, видео-хост доступен: ' : '✓ Стратегия применена и проверена: ') + label), 'info');
 				} else {
 					var shortMsg = out.rolled_back
 						? '⚠ Стратегия не прошла проверку — прежняя конфигурация восстановлена. Открыл подробности.'
