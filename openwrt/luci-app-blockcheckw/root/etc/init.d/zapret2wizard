@@ -447,35 +447,37 @@ start_service_locked() {
 	# 4. Built-in DoH forwarding proxy (RFC 8484 over direct IPv4 upstreams)
 	# Обход DNS-цензуры НСДИ (ns1.cascadedns.local / NODATA / NXDOMAIN) для
 	# доменов активных пресетов без установки внешних пакетов.
-	local doh_on="1" doh_port="5354"
-	if command -v uci >/dev/null 2>&1; then
-		doh_on=$(uci -q get zapret2wizard.main.doh_bypass 2>/dev/null)
-		[ -n "$doh_on" ] || doh_on="1"
-		doh_port=$(uci -q get zapret2wizard.main.doh_port 2>/dev/null)
-		case "$doh_port" in ''|*[!0-9]*) doh_port="5354" ;; esac
-	fi
-	if [ "${BCW_ENGINE_ONLY:-0}" != "1" ] && [ "$doh_on" = "1" ] && [ -x /usr/bin/blockcheckw ] && /usr/bin/blockcheckw dns-proxy --help >/dev/null 2>&1; then
-		local _dp="$doh_port" _dp_end=$((doh_port + 10))
-		while [ "$_dp" -le "$_dp_end" ]; do
-			if command -v netstat >/dev/null 2>&1 && netstat -lun 2>/dev/null | grep -q "127\\.0\\.0\\.1:${_dp}\\b"; then
-				_dp=$((_dp + 1))
-			else
-				break
-			fi
-		done
-		mkdir -p /var/run 2>/dev/null || true
-		printf '%s\n' "$_dp" > /var/run/bcw_doh.port 2>/dev/null || true
-		procd_open_instance "doh"
-		procd_set_param command /usr/bin/blockcheckw dns-proxy --listen "127.0.0.1:${_dp}"
-		procd_set_param respawn 3600 5 0
-		procd_close_instance
-		if [ -x /usr/bin/blockcheckw-helper ]; then
-			( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 1000>&-; unset BCW_POLICY_LOCK_HELD; sleep 2; [ ! -e /var/run/bcw_service.stopped ] && /usr/bin/blockcheckw-helper doh_sync >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
+	if [ "${BCW_ENGINE_ONLY:-0}" != "1" ]; then
+		local doh_on="1" doh_port="5354"
+		if command -v uci >/dev/null 2>&1; then
+			doh_on=$(uci -q get zapret2wizard.main.doh_bypass 2>/dev/null)
+			[ -n "$doh_on" ] || doh_on="1"
+			doh_port=$(uci -q get zapret2wizard.main.doh_port 2>/dev/null)
+			case "$doh_port" in ''|*[!0-9]*) doh_port="5354" ;; esac
 		fi
-	else
-		rm -f /var/run/bcw_doh.port 2>/dev/null || true
-		if [ "${BCW_ENGINE_ONLY:-0}" != "1" ] && [ -f /tmp/dnsmasq.d/zapret2wizard-doh.conf ] && [ -x /usr/bin/blockcheckw-helper ]; then
-			/usr/bin/blockcheckw-helper doh_sync >/dev/null 2>&1 || true
+		if [ "$doh_on" = "1" ] && [ -x /usr/bin/blockcheckw ] && /usr/bin/blockcheckw dns-proxy --help >/dev/null 2>&1; then
+			local _dp="$doh_port" _dp_end=$((doh_port + 10))
+			while [ "$_dp" -le "$_dp_end" ]; do
+				if command -v netstat >/dev/null 2>&1 && netstat -lun 2>/dev/null | grep -q "127\\.0\\.0\\.1:${_dp}\\b"; then
+					_dp=$((_dp + 1))
+				else
+					break
+				fi
+			done
+			mkdir -p /var/run 2>/dev/null || true
+			printf '%s\n' "$_dp" > /var/run/bcw_doh.port 2>/dev/null || true
+			procd_open_instance "doh"
+			procd_set_param command /usr/bin/blockcheckw dns-proxy --listen "127.0.0.1:${_dp}"
+			procd_set_param respawn 3600 5 0
+			procd_close_instance
+			if [ -x /usr/bin/blockcheckw-helper ]; then
+				( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- 1000>&-; unset BCW_POLICY_LOCK_HELD; sleep 2; [ ! -e /var/run/bcw_service.stopped ] && /usr/bin/blockcheckw-helper doh_sync >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
+			fi
+		else
+			[ -f /var/run/bcw_doh.port ] && rm -f /var/run/bcw_doh.port 2>/dev/null || true
+			if [ -f /tmp/dnsmasq.d/zapret2wizard-doh.conf ] && [ -x /usr/bin/blockcheckw-helper ]; then
+				/usr/bin/blockcheckw-helper doh_sync >/dev/null 2>&1 || true
+			fi
 		fi
 	fi
 

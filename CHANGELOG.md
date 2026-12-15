@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.52.1] (2026-12-15)
+- **fix(ci,init):** исправлены замечания CI (`cargo fmt` в `src/network/dns_proxy.rs`, `clippy::too_many_arguments` на `post_https_bytes` в `src/network/http_client.rs`, и полная изоляция блока DoH-прокси от режима `BCW_ENGINE_ONLY=1` в `/etc/init.d/zapret2wizard` для `tools/test_engine_init.sh`).
+
 ## [0.52.0] (2026-12-15)
 - **feat(dns,rust):** в бинарник `/usr/bin/blockcheckw` встроен собственный лёгкий локальный **UDP → DoH (RFC 8484) мост** (`blockcheckw dns-proxy`, `src/network/dns_proxy.rs`, `post_https_bytes` в `src/network/http_client.rs`):
   - работает на уже вкомпиленных `tokio` + `rustls` + `hyper` без новых зависимостей и переносим на все 5 архитектур OpenWrt (32-bit/MIPS-safe, без `AtomicU64`);

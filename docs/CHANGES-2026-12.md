@@ -214,3 +214,4 @@
   - Автоматический пропуск чужих per-domain правил (`nftset`/`ipset`/`server`/`address` от `steer`/`Podkop`/`AdGuardHome`) и глобальных исключений; игнорирование собственного `zapret2wizard-doh.conf` в `cmd_service_overlap_audit`; очистка при стопе/удалении (`bcw_lifecycle_dns_cleanup`) и пропуск `dns-proxy` при проверке активного сканера в `bcw_lifecycle_prepare_remove_locked`.
 - **UI (`main.js`):** добавлена карточка «🛡 Встроенный обход DNS (DoH)» в «Диагностика и Система» и бейдж `🛡 DoH` в шапке активного пресета на Пульте.
 - **Тесты:** 5 unit-тестов в `src/network/dns_proxy.rs` + `test_v0520_builtin_doh_bypass_sync_foreign_preservation_and_ui` в `tools/test_v050_redesign.py`.
+- **Патч `v0.52.1`:** приведены в соответствие с CI форматирование (`cargo fmt`), `clippy` (`#[allow(clippy::too_many_arguments)]` на `post_https_bytes`) и полная изоляция DoH-блока в `init.d/zapret2wizard` под `BCW_ENGINE_ONLY=1` (`tools/test_engine_init.sh`).

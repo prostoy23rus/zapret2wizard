@@ -1575,6 +1575,7 @@ pub async fn fetch_https_body(
 ///
 /// Принимает заранее собранный `tls_config`, чтобы долгоживущий DoH-прокси не
 /// пересоздавал `RootCertStore` на каждый DNS-пакет.
+#[allow(clippy::too_many_arguments)]
 pub async fn post_https_bytes(
     tls_config: Arc<ClientConfig>,
     ip: &str,

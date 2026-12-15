@@ -408,7 +408,12 @@ impl ProxyState {
     }
 }
 
-async fn handle_packet(socket: Arc<UdpSocket>, state: Arc<ProxyState>, req: Vec<u8>, peer: std::net::SocketAddr) {
+async fn handle_packet(
+    socket: Arc<UdpSocket>,
+    state: Arc<ProxyState>,
+    req: Vec<u8>,
+    peer: std::net::SocketAddr,
+) {
     if req.len() < 12 {
         return;
     }
@@ -460,8 +465,7 @@ pub async fn run_dns_proxy(cfg: DnsProxyConfig) -> io::Result<()> {
         inflight: Semaphore::new(MAX_INFLIGHT_UPSTREAM),
     });
 
-    let mut sigterm =
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut buf = vec![0u8; MAX_UDP_DNS_PACKET];
 
     loop {
@@ -549,7 +553,7 @@ mod tests {
         pkt[3] = 0x80;
         pkt[6] = 0x00;
         pkt[7] = 0x02; // 2 answers
-        // Answer 1: compressed pointer 0xC0 0x0C, type A, class IN, TTL 300, IP 172.67.182.196
+                       // Answer 1: compressed pointer 0xC0 0x0C, type A, class IN, TTL 300, IP 172.67.182.196
         pkt.extend_from_slice(&[0xC0, 0x0C, 0x00, 0x01, 0x00, 0x01]);
         pkt.extend_from_slice(&300u32.to_be_bytes());
         pkt.extend_from_slice(&[0x00, 0x04, 172, 67, 182, 196]);
