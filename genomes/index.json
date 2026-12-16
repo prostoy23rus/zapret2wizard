@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": 1797123784,
+  "updated_at": 1797381365,
   "providers": {
     "AS12389": {
       "file": "AS12389.json",
@@ -13,6 +13,12 @@
       "provider": "AS25490_OJSC_Southern_Telecommunications_Company_Krasnodar_Krasnod",
       "count": 7,
       "exported_at": 1796841961
+    },
+    "AS35807": {
+      "file": "AS35807.json",
+      "provider": "AS35807_SkyNet_Ltd.",
+      "count": 29,
+      "exported_at": 1797381365
     },
     "AS50427": {
       "file": "AS50427.json",

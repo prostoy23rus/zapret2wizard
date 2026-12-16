@@ -1,0 +1,213 @@
+{
+  "schema": 1,
+  "generator": "zapret2wizard",
+  "asn": "AS35807",
+  "provider": "AS35807_SkyNet_Ltd.",
+  "exported_at": 1797381365,
+  "count": 29,
+  "genomes": [
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=3 --lua-desync=fakeddisorder:pos=midsld:tcp_md5",
+      "ok": 3,
+      "fail": 0,
+      "best": 950592,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=3 --lua-desync=multisplit:pos=sld",
+      "ok": 5,
+      "fail": 2,
+      "best": 955910,
+      "stability": 85
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=0x00000000:ip_autottl=-2,3-20:repeats=5 --lua-desync=multidisorder:pos=1,sniext+1,endhost-1",
+      "ok": 3,
+      "fail": 1,
+      "best": 956304,
+      "stability": 88
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=multidisorder:pos=1,sniext+1,endhost-1:seqovl=1 --lua-desync=fake:blob=0x00000000:badsum:repeats=5",
+      "ok": 3,
+      "fail": 1,
+      "best": 951615,
+      "stability": 88
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=multidisorder:pos=1,midsld",
+      "ok": 4,
+      "fail": 2,
+      "best": 951184,
+      "stability": 84
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=3 --lua-desync=multidisorder:pos=1,midsld",
+      "ok": 4,
+      "fail": 2,
+      "best": 954697,
+      "stability": 83
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=3 --lua-desync=multisplit:pos=midsld,1220",
+      "ok": 1,
+      "fail": 0,
+      "best": 956285,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fakeddisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:tcp_md5",
+      "ok": 1,
+      "fail": 0,
+      "best": 954915,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=0x00000000:tcp_md5:repeats=2 --lua-desync=multidisorder:pos=1,midsld",
+      "ok": 1,
+      "fail": 0,
+      "best": 954856,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=multidisorder:pos=host+1,midsld",
+      "ok": 1,
+      "fail": 0,
+      "best": 954426,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=0x00000000:ip_autottl=-2,3-20:repeats=5 --lua-desync=multidisorder:pos=1,midsld",
+      "ok": 1,
+      "fail": 0,
+      "best": 954175,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=0x00000000:badsum:repeats=5 --lua-desync=multidisorder:pos=midsld,1220:seqovl=1",
+      "ok": 1,
+      "fail": 0,
+      "best": 951821,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=0x00000000:tcp_md5:repeats=4 --lua-desync=multidisorder:pos=sld:seqovl=1",
+      "ok": 1,
+      "fail": 0,
+      "best": 950410,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=0x00000000:badsum:repeats=5 --lua-desync=multidisorder:pos=1,midsld",
+      "ok": 1,
+      "fail": 0,
+      "best": 949723,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=1",
+      "ok": 1,
+      "fail": 0,
+      "best": 162329,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=hostfakesplit:host=ozon.ru:tcp_ts=-600000 --lua-desync=fakeddisorder:pos=midsld,1220:tcp_md5",
+      "ok": 1,
+      "fail": 0,
+      "best": 162317,
+      "stability": 100
+    },
+    {
+      "args": "--out-range=-s34228 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1 --lua-desync=fake:blob=blob_tls_clienthello_www_google_com:optional:tcp_seq=-10000:tcp_ack=-66000:badsum:tls_mod=rnd,dupsid,sni=rzd.ru:repeat=4",
+      "ok": 1,
+      "fail": 0,
+      "best": 1588,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000 --lua-desync=fakeddisorder:pos=host+1,midsld",
+      "ok": 1,
+      "fail": 0,
+      "best": 1588,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=3 --lua-desync=fakeddisorder:pos=host+1,midsld:tcp_md5",
+      "ok": 1,
+      "fail": 0,
+      "best": 1588,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=multidisorder:pos=midsld,1220 --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=6",
+      "ok": 9,
+      "fail": 24,
+      "best": 952879,
+      "stability": 31
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=multidisorder:pos=host+1,midsld:seqovl=1",
+      "ok": 8,
+      "fail": 24,
+      "best": 1035907,
+      "stability": 33
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:tcp_md5",
+      "ok": 5,
+      "fail": 14,
+      "best": 953102,
+      "stability": 36
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fakeddisorder:pos=midsld:tcp_md5",
+      "ok": 1,
+      "fail": 1,
+      "best": 952173,
+      "stability": 75
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=multisplit:pos=midsld,1220:seqovl=1",
+      "ok": 1,
+      "fail": 1,
+      "best": 954963,
+      "stability": 66
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=6 --lua-desync=multisplit:pos=midsld",
+      "ok": 6,
+      "fail": 28,
+      "best": 1034724,
+      "stability": 26
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=6 --lua-desync=multidisorder:pos=midsld,1220",
+      "ok": 1,
+      "fail": 3,
+      "best": 950154,
+      "stability": 50
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=wssize:wsize=1:scale=6 --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=6 --lua-desync=multidisorder:pos=host+1,midsld:seqovl=1",
+      "ok": 1,
+      "fail": 8,
+      "best": 947370,
+      "stability": 11
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=6 --lua-desync=fakeddisorder:pos=midsld,1220:tcp_md5",
+      "ok": 2,
+      "fail": 29,
+      "best": 939234,
+      "stability": 6
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host=gosuslugi.ru:tcp_ts=-600000",
+      "ok": 1,
+      "fail": 24,
+      "best": 162317,
+      "stability": 7
+    }
+  ]
+}
