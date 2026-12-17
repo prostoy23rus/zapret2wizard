@@ -871,6 +871,7 @@ return view.extend({
 			'.bcw-status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 3px 12px; font-size: 11.5px; font-weight: 600; border-radius: var(--bcw-radius-pill); border: 1px solid transparent; line-height: 1.2; letter-spacing: -0.01em; }\n' +
 			'.bcw-status-pill.online { background: var(--bcw-good-soft); color: var(--bcw-good); border-color: color-mix(in srgb, var(--bcw-good) 35%, transparent); }\n' +
 			'.bcw-status-pill.offline { background: var(--bcw-danger-soft); color: var(--bcw-danger); border-color: color-mix(in srgb, var(--bcw-danger) 35%, transparent); }\n' +
+			'.bcw-status-pill.paused { background: var(--bcw-warn-soft); color: var(--bcw-warn); border-color: color-mix(in srgb, var(--bcw-warn) 35%, transparent); }\n' +
 			'.bcw-status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; }\n' +
 			'.bcw-status-pill.online .bcw-status-dot { animation: bcwDotPulse 2s infinite ease-in-out; }\n' +
 			'@keyframes bcwDotPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }\n' +
@@ -1513,12 +1514,34 @@ return view.extend({
 		// Статус службы мог измениться после подбора (она останавливается на время скана).
 		// Обновляем бейдж и, если служба поднялась, перечитываем данные страницы.
 		function applyServiceBadgeState(running) {
-			if (!zapretBadgeEl) return;
-			zapretBadgeEl.className = 'bcw-header-item bcw-status-pill ' + (running ? 'online' : 'offline');
-			zapretBadgeEl.textContent = '';
-			zapretBadgeEl.appendChild(E('span', { class: 'bcw-status-dot' }));
-			zapretBadgeEl.appendChild(E('span', {}, running ? 'Служба активна' : 'Остановлена'));
-			zapretBadgeEl.title = running ? 'Служба активна и фильтрует трафик' : 'Служба остановлена — нажмите, чтобы запустить';
+			isServiceRunning = !!running;
+			if (zapretBadgeEl) {
+				var scanActive = !!(activeScanInProgress || isRunning || scanRunningOnLoad);
+				var batchActive = !!batchApplyRunning;
+				zapretBadgeEl.textContent = '';
+				zapretBadgeEl.appendChild(E('span', { class: 'bcw-status-dot' }));
+				if (scanActive) {
+					zapretBadgeEl.className = 'bcw-header-item bcw-status-pill paused';
+					zapretBadgeEl.appendChild(E('span', {}, isServiceRunning ? 'Подбор стратегий…' : 'На паузе (подбор)'));
+					zapretBadgeEl.title = isServiceRunning
+						? 'Идёт подбор и проверка стратегии в Zapret2'
+						: 'Служба временно приостановлена на время подбора — после завершения поднимется автоматически';
+				} else if (batchActive) {
+					zapretBadgeEl.className = 'bcw-header-item bcw-status-pill paused';
+					zapretBadgeEl.appendChild(E('span', {}, 'Перебор стратегий…'));
+					zapretBadgeEl.title = 'Идёт перебор стратегий — служба временно перезапускается';
+				} else {
+					zapretBadgeEl.className = 'bcw-header-item bcw-status-pill ' + (isServiceRunning ? 'online' : 'offline');
+					zapretBadgeEl.appendChild(E('span', {}, isServiceRunning ? 'Служба активна' : 'Остановлена'));
+					zapretBadgeEl.title = isServiceRunning ? 'Служба активна и фильтрует трафик' : 'Служба остановлена — нажмите, чтобы запустить';
+				}
+			}
+			if (typeof engineStatValEl !== 'undefined' && engineStatValEl && typeof refreshStatsCounts === 'function') {
+				refreshStatsCounts();
+			}
+			if (typeof repairCard !== 'undefined' && repairCard && typeof renderRepairBanner === 'function') {
+				renderRepairBanner();
+			}
 		}
 		function refreshServiceBadge(reloadOnStart) {
 		    getZapretInfo().then(function(info) {
@@ -1541,7 +1564,7 @@ return view.extend({
 		}
 		zapretBadgeEl.style.cursor = 'pointer';
 		zapretBadgeEl.addEventListener('click', function() {
-		    if (zapretBadgeEl.classList.contains('online')) { return; }
+		    if (zapretBadgeEl.classList.contains('online') || zapretBadgeEl.classList.contains('paused')) { return; }
 		    fs.exec('/etc/init.d/zapret2wizard', ['start']).then(function() {
 		        setTimeout(function() { location.reload(); }, 1500);
 		    }).catch(function() {});
@@ -1698,7 +1721,14 @@ return view.extend({
 			});
 			enabledCountValEl.textContent = enabledCount + ' из ' + totalTargets + (enabledCount > 0 ? (' · живых ' + liveOk) : '');
 			totalDomainsValEl.textContent = String(totalDomains);
-			engineStatValEl.textContent = isServiceRunning ? '✓ nfqws2 активен' : '⏹ Остановлен';
+			var scanActive = !!(activeScanInProgress || isRunning || scanRunningOnLoad);
+			if (scanActive) {
+				engineStatValEl.textContent = isServiceRunning ? '⏳ Проверка (подбор)' : '⏸ На паузе (подбор)';
+			} else if (batchApplyRunning) {
+				engineStatValEl.textContent = '⏳ Перебор стратегий';
+			} else {
+				engineStatValEl.textContent = isServiceRunning ? '✓ nfqws2 активен' : '⏹ Остановлен';
+			}
 		}
 		refreshStatsCounts();
 
@@ -1719,7 +1749,11 @@ return view.extend({
 				if (autopilotPillEl) {
 					var cls = 'bcw-autopilot-pill ';
 					var label = '';
-					if (!isServiceRunning) {
+					if (activeScanInProgress || isRunning || scanRunningOnLoad) {
+						cls += 'warn'; label = 'Подбор · сторож на паузе';
+					} else if (batchApplyRunning) {
+						cls += 'warn'; label = 'Перебор · сторож на паузе';
+					} else if (!isServiceRunning) {
 						cls += 'err'; label = 'Служба остановлена';
 					} else if (!d.canary_enabled) {
 						cls += ''; label = 'Сторож выключен';
@@ -1787,9 +1821,13 @@ return view.extend({
 			// Во время подбора/перебора служба остановлена намеренно — это не ошибка
 			if (activeScanInProgress || isRunning || scanRunningOnLoad || batchApplyRunning) {
 				repairCard.style.display = 'block';
+				repairCard.style.background = 'rgba(0, 209, 178, 0.08)';
+				repairCard.style.borderColor = 'rgba(0, 209, 178, 0.45)';
 				repairCard.innerHTML = '';
-				repairCard.appendChild(E('div', { style: 'font-weight:600;color:#00d1b2;font-size:14px;' },
-					(activeScanInProgress || isRunning || scanRunningOnLoad) ? '⏳ Идёт подбор — служба временно приостановлена' : '⏳ Идёт перебор стратегий — служба временно перезапускается'));
+				var bannerTitle = (activeScanInProgress || isRunning || scanRunningOnLoad)
+					? (isServiceRunning ? '⏳ Идёт подбор — проверка стратегии в службе' : '⏳ Идёт подбор — служба временно приостановлена')
+					: '⏳ Идёт перебор стратегий — служба временно перезапускается';
+				repairCard.appendChild(E('div', { style: 'font-weight:600;color:#00d1b2;font-size:14px;' }, bannerTitle));
 				repairCard.appendChild(E('div', { style: 'font-size:12.5px;color:var(--bcw-text-muted);margin-top:4px;' },
 					'После завершения служба поднимется автоматически; при остановке вернётся прежняя конфигурация.'));
 				return;
@@ -1916,7 +1954,7 @@ return view.extend({
 				statusData = a[2] || {};
 				isServiceRunning = zapretInfo.zapret2_running === 'running';
 				scanRunningOnLoad = !!(statusData && statusData.status === 'running');
-				renderRepairBanner();
+				applyServiceBadgeState(isServiceRunning);
 				if (repairCard.style.display !== 'none' || scanRunningOnLoad || batchApplyRunning) scheduleRepairPoll();
 			}).catch(function() {
 				scheduleRepairPoll();
@@ -1925,6 +1963,7 @@ return view.extend({
 			});
 		}
 
+		applyServiceBadgeState(isServiceRunning);
 		renderRepairBanner();
 
 		// Встроенные сервисы, пользовательские пресеты доменов и инструменты
@@ -3848,6 +3887,7 @@ return view.extend({
 
 		function beginBatchApply(limit, mode) {
 			batchApplyRunning = true;
+			applyServiceBadgeState(isServiceRunning);
 			batchRunId = '';
 			btnBatchApply.disabled = true;
 			btnBatchStop.disabled = false;
@@ -3878,6 +3918,7 @@ return view.extend({
 				var out = parseHelperJson(res) || {};
 				if (!out.success) {
 					batchApplyRunning = false;
+					applyServiceBadgeState(isServiceRunning);
 					batchInfoEl.textContent = '✗ ' + (out.error || 'не удалось запустить перебор');
 					if (scanLogStateEl) { scanLogStateEl.textContent = '✗ ошибка'; scanLogStateEl.style.color = '#ff3860'; }
 					if (scanLogPreEl) scanLogPreEl.textContent = 'Ошибка запуска перебора: ' + (out.error || 'неизвестно');
@@ -3889,6 +3930,7 @@ return view.extend({
 				pollBatchApply(0);
 			}).catch(function() {
 				batchApplyRunning = false;
+				applyServiceBadgeState(isServiceRunning);
 				batchInfoEl.textContent = '✗ ошибка вызова helper';
 				btnBatchApply.disabled = false;
 				btnBatchStop.style.display = 'none';
@@ -3952,7 +3994,7 @@ return view.extend({
 					batchApplyRunning = false;
 					batchRunId = '';
 					renderBatchEntries(st);
-					if (typeof renderRepairBanner === 'function') renderRepairBanner();
+					applyServiceBadgeState(isServiceRunning);
 					getDoctor().then(function(d) { doctorInfo = d; if (typeof renderRepairBanner === 'function') renderRepairBanner(); }).catch(function() {});
 					setTimeout(function() {
 						getZapretInfo().then(function(info) {
@@ -3960,6 +4002,7 @@ return view.extend({
 							zapretInfo = info;
 							updateSummaryBox();
 							updateActiveStrategyDisplay();
+							applyServiceBadgeState(info.zapret2_running === 'running');
 							loadResultsForTarget(currentTarget);
 						}).catch(function() {});
 					}, 1500);
@@ -7403,6 +7446,7 @@ var lastScanPercent = 0;
 			}
 
 			isRunning = true;
+			applyServiceBadgeState(false);
 			scanStartTime = Date.now();
 			lastProgressChangeTime = Date.now();
 			lastPercentVal = 10;
@@ -7455,15 +7499,22 @@ var lastScanPercent = 0;
 
 		function stopScan() {
 			activeScanInProgress = false;
+			scanRunningOnLoad = false;
 			fs.exec(HELPER_BIN, ['stop']).then(function() {
 				ui.addNotification(null, E('p', {}, 'Сканирование остановлено пользователем.'), 'info');
 				resetScanUI();
 				refreshLogs();
+				setTimeout(function() {
+					refreshServiceBadge(false);
+					getDoctor().then(function(d) { doctorInfo = d; renderRepairBanner(); }).catch(function() {});
+				}, 2000);
 			});
 		}
 
 		function resetScanUI(keepMonitor) {
 			isRunning = false;
+			activeScanInProgress = false;
+			scanRunningOnLoad = false;
 			if (unifiedScanCard && !keepMonitor) unifiedScanCard.style.display = 'none';
 			if (pollInterval) {
 				clearInterval(pollInterval);
@@ -7475,19 +7526,28 @@ var lastScanPercent = 0;
 			}
 			btnStartScan.style.display = 'inline-flex';
 			btnStopScan.style.display = 'none';
+			applyServiceBadgeState(isServiceRunning);
+			renderRepairBanner();
 		}
 
 		function startPolling() {
 			if (pollInterval) clearInterval(pollInterval);
+			var pollTicks = 0;
 			pollInterval = setInterval(function() {
+				pollTicks++;
 				checkHelperStatus().then(function(st) {
 					// Сбойный ответ RPC (status: unknown) — не повод объявлять
 					// подбор завершённым «с нулём»: просто ждём следующий опрос.
 					if (!st || st.status === 'unknown') return;
 					updateProgressUI(st);
+					if (st.status === 'running') {
+						if (pollTicks % 3 === 0) refreshServiceBadge(false);
+					}
 					if (st.status === 'done' || st.status === 'idle') {
 						var wasActive = activeScanInProgress;
 						activeScanInProgress = false;
+						scanRunningOnLoad = false;
+						doctorInfo = null;
 						resetScanUI(true);
 						getZapretInfo().then(function(info) {
 							zapretInfo = info || zapretInfo;
@@ -7496,6 +7556,13 @@ var lastScanPercent = 0;
 							updateSummaryBox();
 							updateActiveStrategyDisplay();
 							applyServiceBadgeState(info.zapret2_running === 'running');
+							getDoctor().then(function(d) { doctorInfo = d; renderRepairBanner(); }).catch(function() {});
+							if (info.zapret2_running !== 'running') {
+								setTimeout(function() {
+									refreshServiceBadge(false);
+									getDoctor().then(function(d) { doctorInfo = d; renderRepairBanner(); }).catch(function() {});
+								}, 3000);
+							}
 						});
 						refreshLogs();
 
@@ -7568,9 +7635,13 @@ var lastScanPercent = 0;
 						}
 					} else if (st.status === 'error') {
 						activeScanInProgress = false;
+						scanRunningOnLoad = false;
+						doctorInfo = null;
 						resetScanUI(true);
 						ui.addNotification(null, E('p', {}, st.phase || 'Ошибка сканирования. Проверьте домен и логи.'), 'danger');
 						refreshLogs();
+						refreshServiceBadge(false);
+						getDoctor().then(function(d) { doctorInfo = d; renderRepairBanner(); }).catch(function() {});
 					}
 				});
 			}, 1500);
@@ -9063,6 +9134,7 @@ var lastScanPercent = 0;
 			startPolling();
 			// Баннер мог отрисоваться раньше с красным «служба не готова»;
 			// во время подбора он должен быть нейтральным (служба остановлена намеренно).
+			applyServiceBadgeState(isServiceRunning);
 			renderRepairBanner();
 		} else if (statusData.status === 'done' && (statusData.isp || statusData.block_type || statusData.log)) {
 			if (unifiedScanCard) unifiedScanCard.style.display = 'block';

@@ -1233,6 +1233,47 @@ _scan_status_stale && echo STALE || echo ACTIVE
         self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
         self.assertEqual(r2.stdout.strip().splitlines()[-1], "STALE")
 
+    def test_v0527_scan_banner_clears_and_service_pill_syncs(self):
+        js_path = ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js"
+        js = js_path.read_text(encoding="utf-8")
+
+        self.assertIn(".bcw-status-pill.paused", js)
+
+        badge_fn = re.search(r"function applyServiceBadgeState\(running\)\s*\{.*?\n\t\t\}", js, re.S)
+        self.assertIsNotNone(badge_fn, "applyServiceBadgeState not found")
+        badge_body = badge_fn.group(0)
+        self.assertIn("bcw-status-pill paused", badge_body)
+        self.assertIn("На паузе (подбор)", badge_body)
+        self.assertIn("Подбор стратегий…", badge_body)
+        self.assertIn("Перебор стратегий…", badge_body)
+        self.assertIn("renderRepairBanner()", badge_body)
+        self.assertIn("refreshStatsCounts()", badge_body)
+
+        self.assertIn("zapretBadgeEl.classList.contains('paused')", js)
+
+        banner_fn = re.search(r"function renderRepairBanner\(\)\s*\{.*?\n\t\t\}", js, re.S)
+        self.assertIsNotNone(banner_fn, "renderRepairBanner not found")
+        banner_body = banner_fn.group(0)
+        self.assertIn("rgba(0, 209, 178, 0.08)", banner_body)
+        self.assertIn("rgba(0, 209, 178, 0.45)", banner_body)
+
+        reset_fn = re.search(r"function resetScanUI\(keepMonitor\)\s*\{.*?\n\t\t\}", js, re.S)
+        self.assertIsNotNone(reset_fn, "resetScanUI not found")
+        reset_body = reset_fn.group(0)
+        self.assertIn("activeScanInProgress = false;", reset_body)
+        self.assertIn("scanRunningOnLoad = false;", reset_body)
+        self.assertIn("applyServiceBadgeState(isServiceRunning);", reset_body)
+        self.assertIn("renderRepairBanner();", reset_body)
+
+        poll_fn = re.search(r"function startPolling\(\)\s*\{.*?\n\t\t\}", js, re.S)
+        self.assertIsNotNone(poll_fn, "startPolling not found")
+        poll_body = poll_fn.group(0)
+        self.assertIn("st.status === 'done' || st.status === 'idle'", poll_body)
+        self.assertIn("scanRunningOnLoad = false;", poll_body)
+        self.assertIn("doctorInfo = null;", poll_body)
+        self.assertIn("getDoctor().then(function(d) { doctorInfo = d; renderRepairBanner(); })", poll_body)
+        self.assertIn("st.status === 'error'", poll_body)
+
 
 if __name__ == "__main__":
     unittest.main()

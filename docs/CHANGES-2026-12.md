@@ -261,3 +261,12 @@
 - **Защита `cmd_apply` от фонового сброса (`blockcheckw-helper`):** `_scan_status_stale()` проверяет активный lock `/var/run/bcw_apply_runtime.lock` (`pid` жив и возраст `<= 360` с) и использует `min(status_age, log_age)` вместо одного только возраста `status.json`, чтобы канарейка/watchdog не делали `scan_force_reset` во время длинной фазы скана или автоприменения.
 - **Перехват реальных conntrack-зависаний OpenWrt (`dead_clusters.lua`):** `M.parse_conntrack_ggc()` расширен с `ESTABLISHED` на `FIN_WAIT`, `CLOSE_WAIT`, `LAST_ACK`, `CLOSE` при `orig.pkts >= 3` и `rep.bytes <= 600` (ловит потоки, где `SYN-ACK + 3 пустых ACK` дают `packets=4 bytes=240`).
 - **Тесты:** добавлен `test_v0526_scan_stale_respects_active_apply_lock` и `--debug=1` проверки `range_out=a0-` в `tools/test_v050_redesign.py`, а также кейсы `LAST_ACK`/`CLOSE` (`packets=10 bytes=826 ... packets=4 bytes=240`) в `tools/test_youtube_optimizations.sh`.
+
+## 28. Синхронизация статуса службы во время подбора и снятие залипания баннера в LuCI UI (`v0.52.7`)
+
+- **Единый статус паузы в шапке, карточке движка и автопилоте (`main.js`):**
+  - Добавлен CSS-стиль `.bcw-status-pill.paused`; `applyServiceBadgeState()` во время подбора или перебора показывает `На паузе (подбор)` / `Подбор стратегий…` / `Перебор стратегий…`, блокирует клик-запуск на время паузы и синхронно обновляет `engineStatValEl` и `renderRepairBanner()`.
+  - `refreshLiveHealth()` отображает `Подбор · сторож на паузе` / `Перебор · сторож на паузе`, а `renderRepairBanner()` сбрасывает красную рамку на нейтральную бирюзовую `rgba(0, 209, 178, 0.08 / 0.45)`.
+- **Мгновенное скрытие плашки после окончания/ошибки/остановки скана (`main.js`):**
+  - `resetScanUI()`, `stopScan()` и обработчики `done`/`idle`/`error` в `startPolling()` сбрасывают все флаги (`activeScanInProgress`, `isRunning`, `scanRunningOnLoad`), очищают устаревший `doctorInfo`, обновляют статус службы с повторным допросом после перезапуска `nfqws2` и вызывают `getDoctor()` + `renderRepairBanner()`.
+- **Тесты:** добавлен `test_v0527_scan_banner_clears_and_service_pill_syncs` в `tools/test_v050_redesign.py` (68 unittest + `node --check`).

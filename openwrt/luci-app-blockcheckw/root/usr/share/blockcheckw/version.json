@@ -1,11 +1,10 @@
 {
-  "version": "0.52.6",
+  "version": "0.52.7",
   "release_date": "2026-12-17",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(uci2config): исправлена регрессия v0.52.5 с `--out-range=x` после `--lua-desync=ggc_stall_guard` (заменено на `--out-range=a`), из-за которой отключались последующие функции обхода (`range_out=x0-x0`)",
-    "fix(helper,scanner): `_scan_status_stale()` больше не сбрасывает активный подбор/автоприменение при живом `/var/run/bcw_apply_runtime.lock` (`<= 360` с) или свежем логе прогона",
-    "fix(dead_clusters): `parse_conntrack_ggc` перехватывает пост-SYN TLS-blackhole GGC в состояниях `FIN_WAIT`/`CLOSE_WAIT`/`LAST_ACK`/`CLOSE` (`orig.pkts >= 3`, `rep.bytes <= 600`) для мгновенного `TCP RST`"
+    "fix(luci,ui): устранено залипание плашки «Идёт подбор» после завершения или ошибки скана (`scanRunningOnLoad`, сброс устаревшего `doctorInfo` и мгновенный `renderRepairBanner()`)",
+    "fix(luci,ui): синхронизирована пилюля статуса в шапке (`paused` / «На паузе (подбор)» / «Подбор стратегий…»), плитка движка и бейдж сторожа во время подбора и пакетного перебора (не показывает зелёный «Служба активна» при приостановленном `nfqws2`)"
   ]
 }
