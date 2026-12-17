@@ -1077,9 +1077,9 @@ end
 
 WIZ_GGC_STALL_IPS = {{ order = {{}}, map = {{}} }}
 local ch = string.rep("A", 43) .. "rr1---sn-25ge7nsd.googlevideo.com" .. string.rep("B", 20)
--- Flow 1: healthy incoming >4096 resets & cuts off
+-- Flow 1: healthy incoming >32768 (SABR threshold) resets & cuts off
 local trk_ok = {{ hostname = "rr1---sn-gvnuxaxjvh-3gg6.googlevideo.com", lua_state = {{}} }}
-_G._in_seq = 8192
+_G._in_seq = 40960
 assert(ggc_stall_guard({{}}, mk(false, "xxxx", "188.128.79.19", trk_ok.hostname, trk_ok)) == VERDICT_PASS)
 assert(trk_ok.lua_state.wiz_ggc_alive == true)
 
@@ -1295,8 +1295,9 @@ _scan_status_stale && echo STALE || echo ACTIVE
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         out = r.stdout
         self.assertIn("circular:fails=2:time=30:retrans=2:nld=3:reset", out)
-        # Slot 1 must be wssize+multidisorder (NOT temporal_choke or hostfakesplit)
-        self.assertIn("wssize:wsize=1:scale=6:strategy=1", out)
+        # Slot 1 must be multidisorder+fake (NOT temporal_choke/hostfakesplit, and faster than wssize)
+        self.assertIn("multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1:strategy=1", out)
+        self.assertIn("data_phase_shield:wsize=1:scale=6:data_pkts=4:split=2:badsum:strategy=2", out)
         self.assertNotIn("temporal_choke", out)
         self.assertNotIn("hostfakesplit", out)
 
@@ -1426,6 +1427,106 @@ printf '%s\\n' "$NFQWS2_OPT"
         opt_weak = run_uci2("mips", "1", "auto")
         self.assertIn("--lua-desync=wssize:wsize=1:scale=6:strategy=1", opt_weak)
         self.assertNotIn("wssize_fixer:", opt_weak)
+
+    def test_v0530_phantom_twin_wssize_hostlist_fix_and_sabr_pulse(self):
+        # 1) circular-builder YouTube priority: phantom_twin -> Slot #1, multidisorder+fake -> Slot #2
+        cb_path = ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/circular-builder.lua"
+        tdir = Path(tempfile.mkdtemp(prefix="bcw-v0530-"))
+        self.addCleanup(shutil.rmtree, tdir, True)
+        cand_file = tdir / "cands.txt"
+        cand_file.write_text(
+            "\n".join([
+                "--lua-desync=wssize_fixer:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld",
+                "--payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1 --lua-desync=fake:blob=0x0F0F0F0F:badsum:repeats=2",
+                "--payload=all --lua-desync=phantom_twin:dual=1:sabr_split=2:badsum",
+                "--payload=all --lua-desync=data_phase_shield:wsize=1:scale=6:data_pkts=4:split=2:badsum --lua-desync=multidisorder:pos=1,midsld",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        r = subprocess.run([LUA, str(cb_path), str(cand_file), "2", "30", "3", "loop", "tls_client_hello", "preset_youtube", "3"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("--payload=all", r.stdout)
+        self.assertIn("--lua-desync=phantom_twin:dual=1:sabr_split=2:badsum:strategy=1", r.stdout)
+        self.assertIn("strategy=2", r.stdout)
+
+        # 2) wssize_fixer under non-SYN packet (--hostlist mode): scale_delta must be 0 (no 4x th_win inflation)
+        lua_dir = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua"
+        ws_test = f'''
+package.path = "{lua_dir.as_posix()}/?.lua;" .. package.path
+NFQWS2_COMPAT_VER = 6
+VERDICT_PASS, VERDICT_MODIFY, VERDICT_DROP = 0, 1, 2
+TH_SYN, TH_ACK, TH_URG, TCP_KIND_SCALE, TCP_KIND_TS, TCP_KIND_MD5 = 2, 16, 32, 3, 8, 19
+b_debug = false
+function bitand(a,b) return a & b end
+function bitor(a,b) return a | b end
+function bitnot(a) return ~a end
+function bitlshift(a,n) return a << n end
+function bitxor(a,b,c) return a ~ (b or 0) ~ (c or 0) end
+function getpid() return 1 end
+function gettid() return 1 end
+function clock_gettime() return 1 end
+function u8(s) return string.byte(s,1) or 0 end
+function bu8(v) return string.char(v & 0xff) end
+function DLOG(_) end
+function instance_cutoff(ctx, dir) _G._ws_cutoff = true end
+dofile("{lua_dir.as_posix()}/zapret-lib.lua")
+dofile("{lua_dir.as_posix()}/zapret-antidpi.lua")
+
+-- Case A: hostlist mode -> first packet seen is ClientHello (no TCP_KIND_SCALE)
+_G._ws_cutoff = false
+local tr_hl = {{ pos = {{ direct = {{ pcounter = 2, tcp = {{ scale = 8 }} }} }}, lua_state = {{}} }}
+local d_ch = {{ outgoing = true, l7payload = "tls_client_hello", func_instance = "ws_0", arg = {{ wsize = "1", scale = "6" }}, track = tr_hl, dis = {{ tcp = {{ th_win = 502, options = {{ {{ kind = TCP_KIND_TS, data = "12345678" }} }} }}, payload = "\\x16\\x03\\x01\\x00\\x10" .. string.rep("a", 16) }} }}
+wssize_fixer({{}}, d_ch)
+assert(tr_hl.lua_state.wssize_fixer.ws_0.scale_delta == 0, "hostlist ClientHello must keep scale_delta=0")
+assert(_G._ws_cutoff == true, "hostlist ClientHello with scale_delta=0 must cutoff immediately (no keepalive inflation)")
+local d_ack = {{ outgoing = true, l7payload = "empty", func_instance = "ws_0", arg = {{ wsize = "1", scale = "6" }}, track = tr_hl, dis = {{ tcp = {{ th_win = 502, options = {{}} }}, payload = "" }} }}
+if not _G._ws_cutoff then wssize_fixer({{}}, d_ack) end
+assert(d_ack.dis.tcp.th_win == 502, "th_win must NOT be inflated 4x when SYN scale was untouched")
+
+-- Case B: SYN packet present (TCP_KIND_SCALE modified from 8 -> 6)
+local tr_syn = {{ pos = {{ direct = {{ pcounter = 1, tcp = {{ scale = 8 }} }} }}, lua_state = {{}} }}
+local d_syn = {{ outgoing = true, l7payload = "empty", func_instance = "ws_0", arg = {{ wsize = "1", scale = "6" }}, track = tr_syn, dis = {{ tcp = {{ th_win = 502, th_flags = TH_SYN, options = {{ {{ kind = TCP_KIND_SCALE, data = "\\x08" }} }} }}, payload = "" }} }}
+wssize_fixer({{}}, d_syn)
+assert(tr_syn.lua_state.wssize_fixer.ws_0.scale_delta == 2, "SYN packet must compute scale_delta=2")
+print("WSSIZE_HOSTLIST_OK")
+'''
+        r_ws = subprocess.run([LUA, "-"], input=ws_test, text=True, capture_output=True, timeout=15)
+        self.assertEqual(r_ws.returncode, 0, r_ws.stderr + r_ws.stdout)
+        self.assertIn("WSSIZE_HOSTLIST_OK", r_ws.stdout)
+
+        # 3) uci2config + nfqws2 --dry-run --debug=1 with phantom_twin & sabr_ok=32768
+        uci2cfg = (ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/uci2config").read_text(encoding="utf-8")
+        self.assertIn("--in-range=-s40960", uci2cfg)
+        self.assertIn("sabr_ok=32768", uci2cfg)
+        yt_list = tdir / "yt.txt"
+        excl_list = tdir / "excl.txt"
+        yt_list.write_text("youtube.com\ngooglevideo.com\n", encoding="utf-8")
+        excl_list.write_text("yandex.ru\n", encoding="utf-8")
+        nfqws_dry = tdir / "nfqws2-dry"
+        shutil.copyfile(ROOT / "openwrt/engine/nfqws2-linux-x86_64", nfqws_dry)
+        nfqws_dry.chmod(0o755)
+        tdir.chmod(0o755)
+        yt_list.chmod(0o644)
+        excl_list.chmod(0o644)
+        r_dry = subprocess.run([
+            str(nfqws_dry), "--dry-run", "--debug=1", "--qnum=64003",
+            f"--lua-init=@{lua_dir / 'zapret-lib.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-antidpi.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-auto.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-wizard-dpi.lua'}",
+            "--name=BlockcheckW_YouTube", "--filter-tcp=443", "--filter-l3=ipv4", "--filter-l7=tls",
+            f"--hostlist={yt_list}", f"--hostlist-exclude={excl_list}",
+            "--out-range=-s65536", "--in-range=-s40960", "--payload=all",
+            "--lua-desync=ggc_stall_guard:retrans=2:ban_ttl=600:ban_fails=2:heal=1:sabr_ok=32768",
+            "--in-range=x", "--out-range=a", "--out-range=-s34228", "--in-range=-s5556",
+            "--lua-desync=circular:fails=2:time=30:retrans=2:nld=3:reset", "--in-range=x",
+            "--payload=all", "--lua-desync=phantom_twin:dual=1:sabr_split=2:badsum:strategy=1",
+        ], capture_output=True, text=True, timeout=15)
+        self.assertEqual(r_dry.returncode, 0, r_dry.stderr + r_dry.stdout)
+
+        # 4) init.d prenat TCP 443 reply packets 1-60
+        init_txt = (ROOT / "openwrt/luci-app-blockcheckw/root/etc/init.d/zapret2wizard").read_text(encoding="utf-8")
+        self.assertIn("meta nfproto ipv4 tcp sport 443 ct reply packets 1-60", init_txt)
 
 
 if __name__ == "__main__":

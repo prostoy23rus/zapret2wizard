@@ -20,6 +20,8 @@ local function classify(strat)
         return "wizard_recpoison"
     elseif strat:find("temporal_choke") then
         return "wizard_temporal"
+    elseif strat:find("phantom_twin") then
+        return "wizard_phantom"
     elseif strat:find("sni_shadow_overlap") then
         return "wizard_shadow"
     elseif strat:find("data_phase_shield") then
@@ -63,6 +65,7 @@ local function strategy_needs_all(s)
     local low = tostring(s or ""):lower()
     if low:find("%-%-payload=all") then return true end
     if low:find("data_phase_shield", 1, true) then return true end
+    if low:find("phantom_twin", 1, true) and not low:find("sabr_split=0", 1, true) then return true end
     if low:find("badsum:pos=2:nodrop", 1, true) then return true end
     return false
 end
@@ -175,12 +178,14 @@ local function select_orthogonal(strategies, max_count, target)
             if is_youtube then
                 -- Empirically on Rostelecom/TSPU: hostfake/seqovl pass www.youtube.com
                 -- but fail on local/foreign GGC; temporal_choke stalls ServerHello silently.
-                -- Put wssize / fake+multidisorder / wizard_shield / wizard_shadow first.
-                if fam == "wssize" then prio = 1
+                -- Put wizard_phantom (Phantom Twin) / fake+multidisorder / wizard_shadow /
+                -- wizard_shield first and lower wssize (+220ms Delayed-ACK penalty) to fallback.
+                if fam == "wizard_phantom" then prio = 1
                 elseif fam == "multidisorder" and (slow:find("fake:", 1, true) or slow:find("badsum", 1, true)) then prio = 2
-                elseif fam == "wizard_shield" then prio = 3
-                elseif fam == "wizard_shadow" then prio = 4
-                elseif fam == "multidisorder" then prio = 5
+                elseif fam == "wizard_shadow" then prio = 3
+                elseif fam == "wizard_shield" then prio = 4
+                elseif fam == "wssize" then prio = 5
+                elseif fam == "multidisorder" then prio = 6
                 elseif fam == "fake" then prio = 8
                 elseif fam == "wizard_temporal" then prio = 95
                 elseif fam == "hostfake" or fam == "seqovl" then prio = 90
@@ -370,19 +375,29 @@ local function build_circular(strategies, fails, maxtime, mode, payload, nld, pa
     }
     local cur_payload = payload
 
+    local function token_needs_all(clean_tok)
+        local low = tostring(clean_tok or ""):lower()
+        if low:find("^wssize") then return true end
+        if low:find("^data_phase_shield") then return true end
+        if low:find("^phantom_twin") and not low:find("sabr_split=0", 1, true) then return true end
+        if low:find("badsum:pos=2:nodrop", 1, true) then return true end
+        return false
+    end
+
     for i, strat in ipairs(strategies) do
         local tag = ":strategy=" .. i
         if i == #strategies and is_final then
             tag = tag .. ":final"
         end
-        local strat_all = (payload_map and payload_map[strat] == "all") or strategy_needs_all(strat)
 
         -- Одна стратегия может состоять из нескольких desync-действий;
-        -- сохраняем --payload=all для data_phase_shield / badsum:pos=2:nodrop / wssize.
+        -- сохраняем --payload=all только для конкретных токенов data-фазы
+        -- (data_phase_shield / phantom_twin / badsum:pos=2:nodrop / wssize),
+        -- не давая ему утекать на следующий multidisorder.
         if strat:find("%-%-lua%-desync=") then
             for token in strat:gmatch("%-%-lua%-desync=([^%s]+)") do
                 local clean_tok = strip_tags(token)
-                local tok_payload = (clean_tok:find("^wssize") or strat_all) and "all" or payload
+                local tok_payload = token_needs_all(clean_tok) and "all" or payload
                 if tok_payload ~= cur_payload then
                     table.insert(lines, "--payload=" .. tok_payload)
                     cur_payload = tok_payload
@@ -391,7 +406,7 @@ local function build_circular(strategies, fails, maxtime, mode, payload, nld, pa
             end
         else
             local clean_tok = strip_tags(strat)
-            local tok_payload = (clean_tok:find("^wssize") or strat_all) and "all" or payload
+            local tok_payload = token_needs_all(clean_tok) and "all" or payload
             if tok_payload ~= cur_payload then
                 table.insert(lines, "--payload=" .. tok_payload)
                 cur_payload = tok_payload

@@ -1332,7 +1332,12 @@ EOF
         local _shield_w=1
         [ "$is_discord" -eq 1 ] && _shield_w=0
         cat <<EOF >> "$probe_file"
-# --- Family 13: Wizard Custom Lua DPI Engine (temporal_choke, sni_shadow_overlap, tls_rec_poison, poly_rotor, data_phase_shield) ---
+# --- Family 13: Wizard Custom Lua DPI Engine (phantom_twin, temporal_choke, sni_shadow_overlap, tls_rec_poison, poly_rotor, data_phase_shield) ---
+curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=all --lua-desync=phantom_twin:dual=1:sabr_split=2:near_hops=6:badsum
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=phantom_twin:dual=1:sabr_split=2:near_hops=6:badsum
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=phantom_twin:dual=0:sabr_split=2:tcp_ts=-600000
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=all --lua-desync=phantom_twin:dual=0:sabr_split=2:tcp_md5
+curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=phantom_twin:dual=1:sabr_split=0:near_hops=6:badsum
 curl_test_https_tls12 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=18:decoy=0:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=18:decoy=0:tcp_ts=-600000
 curl_test_https_tls13 ipv4 $domain : nfqws2 --payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=28:decoy=1:tcp_md5
@@ -1549,6 +1554,7 @@ generate_adaptive_corpus() {
             send_echo = false,
             data_badsum = false,
             wizard_temporal = false,
+            wizard_phantom = false,
             wizard_shadow = false,
             wizard_recpoison = false,
             wizard_poly = false,
@@ -1565,7 +1571,7 @@ generate_adaptive_corpus() {
         end
 
         local function classify_probe_flags(al)
-            local is_wiz = al:find("temporal_choke") or al:find("sni_shadow_overlap")
+            local is_wiz = al:find("temporal_choke") or al:find("phantom_twin") or al:find("sni_shadow_overlap")
                 or al:find("tls_rec_poison") or al:find("poly_rotor") or al:find("data_phase_shield")
             local is_data_bs = al:find("badsum:pos=2:nodrop", 1, true) ~= nil
             if al:find("pos=8,12", 1, true) or al:find("8,12", 1, true) then fams.geneva = true end
@@ -1587,6 +1593,7 @@ generate_adaptive_corpus() {
             if al:find("send:repeats=") then fams.send_echo = true end
             if is_data_bs then fams.data_badsum = true end
             if al:find("temporal_choke") then fams.wizard_temporal = true end
+            if al:find("phantom_twin") then fams.wizard_phantom = true end
             if al:find("sni_shadow_overlap") then fams.wizard_shadow = true end
             if al:find("tls_rec_poison") then fams.wizard_recpoison = true end
             if al:find("poly_rotor") then fams.wizard_poly = true end
@@ -1608,7 +1615,7 @@ generate_adaptive_corpus() {
         if block_diag == "data_throttle" then
             fams.data_badsum = true
             if not is_discord then fams.wssize = true end
-            if has_wizard then fams.wizard_shield = true end
+            if has_wizard then fams.wizard_shield = true; fams.wizard_phantom = true end
         end
 
         -- If probe was completely blocked or empty, enable broad modern coverage
@@ -1817,6 +1824,18 @@ generate_adaptive_corpus() {
                         for _, decoy in ipairs({ 0, 1 }) do
                             for _, fool in ipairs(wiz_fools) do
                                 add_cand(string.format("--payload=tls_client_hello --lua-desync=temporal_choke:pos=%s:delay=%d:decoy=%d:%s", pos, delay, decoy, fool))
+                            end
+                        end
+                    end
+                end
+            end
+            if fams.wizard_phantom then
+                for _, sp in ipairs({ "midsld", "sniext+1" }) do
+                    for _, ss in ipairs({ 2, 0 }) do
+                        for _, dl in ipairs({ 1, 0 }) do
+                            for _, fool in ipairs(wiz_fools) do
+                                local pl = (ss > 0) and "all" or "tls_client_hello"
+                                add_cand(string.format("--payload=%s --lua-desync=phantom_twin:split=%s:dual=%d:sabr_split=%d:near_hops=6:%s", pl, sp, dl, ss, fool))
                             end
                         end
                     end
@@ -2768,6 +2787,7 @@ local fams = {
     send_echo = false,
     data_badsum = false,
     wizard_temporal = false,
+    wizard_phantom = false,
     wizard_shadow = false,
     wizard_recpoison = false,
     wizard_poly = false,
@@ -2792,7 +2812,7 @@ for _, s in ipairs(strats) do
     if a and a ~= "" then
         count = count + 1
         local al = a:lower()
-        local is_wiz = al:find("temporal_choke") or al:find("sni_shadow_overlap")
+        local is_wiz = al:find("temporal_choke") or al:find("phantom_twin") or al:find("sni_shadow_overlap")
             or al:find("tls_rec_poison") or al:find("poly_rotor") or al:find("data_phase_shield")
         local is_data_bs = al:find("badsum:pos=2:nodrop", 1, true) ~= nil
         if al:find("pos=8,12", 1, true) or al:find("8,12", 1, true) then fams.geneva = true end
@@ -2814,6 +2834,7 @@ for _, s in ipairs(strats) do
         if al:find("send:repeats=") then fams.send_echo = true end
         if is_data_bs then fams.data_badsum = true end
         if al:find("temporal_choke") then fams.wizard_temporal = true end
+        if al:find("phantom_twin") then fams.wizard_phantom = true end
         if al:find("sni_shadow_overlap") then fams.wizard_shadow = true end
         if al:find("tls_rec_poison") then fams.wizard_recpoison = true end
         if al:find("poly_rotor") then fams.wizard_poly = true end
@@ -2840,6 +2861,7 @@ local labels = {
     send_echo = "TSPU 3.0 Send-Echo",
     data_badsum = "TSPU 3.0 Data-Phase Badsum",
     wizard_temporal = "Wizard Temporal Choke",
+    wizard_phantom = "Wizard Phantom Twin",
     wizard_shadow = "Wizard SNI Shadow Overlap",
     wizard_recpoison = "Wizard TLS Rec Poison",
     wizard_poly = "Wizard Poly Rotor",
@@ -3342,7 +3364,9 @@ end
 local function yt_data_tier_for(a)
     if not is_yt_target then return 0 end
     local sl = tostring(a or ""):lower()
-    if sl:find("wssize_fixer", 1, true) then
+    if sl:find("phantom_twin", 1, true) and not sl:find("sabr_split=0", 1, true) then
+        return 3
+    elseif sl:find("wssize_fixer", 1, true) then
         return 2
     elseif sl:find("wssize", 1, true) or sl:find("data_phase_shield", 1, true) then
         return 1
@@ -3355,6 +3379,7 @@ local function classify_fam(strat)
     if sl:find("poly_rotor") then return "wizard_poly"
     elseif sl:find("tls_rec_poison") then return "wizard_recpoison"
     elseif sl:find("temporal_choke") then return "wizard_temporal"
+    elseif sl:find("phantom_twin") then return "wizard_phantom"
     elseif sl:find("sni_shadow_overlap") then return "wizard_shadow"
     elseif sl:find("data_phase_shield") then return "wizard_shield"
     elseif sl:find("tls_client_hello_clone") then return "clone"
@@ -4920,6 +4945,7 @@ local function classify_fam(strat)
     if sl:find("poly_rotor") then return "wizard_poly"
     elseif sl:find("tls_rec_poison") then return "wizard_recpoison"
     elseif sl:find("temporal_choke") then return "wizard_temporal"
+    elseif sl:find("phantom_twin") then return "wizard_phantom"
     elseif sl:find("sni_shadow_overlap") then return "wizard_shadow"
     elseif sl:find("data_phase_shield") then return "wizard_shield"
     elseif sl:find("tls_client_hello_clone") then return "clone"
@@ -5146,10 +5172,12 @@ ORDLUA
             local _cand_dp=0 _best_dp=0
             if [ "$target" = "preset_youtube" ] || [ "$target" = "youtube" ]; then
                 case "$cand" in
+                    *phantom_twin*) _cand_dp=3 ;;
                     *wssize_fixer*) _cand_dp=2 ;;
                     *wssize*|*data_phase_shield*) _cand_dp=1 ;;
                 esac
                 case "$best_cand" in
+                    *phantom_twin*) _best_dp=3 ;;
                     *wssize_fixer*) _best_dp=2 ;;
                     *wssize*|*data_phase_shield*) _best_dp=1 ;;
                 esac
@@ -5390,6 +5418,7 @@ local function fam_of(s)
     if sl:find("poly_rotor", 1, true) then return "wizard_poly"
     elseif sl:find("tls_rec_poison", 1, true) then return "wizard_recpoison"
     elseif sl:find("temporal_choke", 1, true) then return "wizard_temporal"
+    elseif sl:find("phantom_twin", 1, true) then return "wizard_phantom"
     elseif sl:find("sni_shadow_overlap", 1, true) then return "wizard_shadow"
     elseif sl:find("data_phase_shield", 1, true) then return "wizard_shield"
     elseif sl:find("tls_client_hello_clone", 1, true) then return "clone"
@@ -14909,6 +14938,15 @@ LUA
             [ -f /tmp/bcw_canary.stop ] && { rm -f "$CANARY_PIDF"; exit 0; }
             sleep 1
             slept=$((slept + 1))
+            if [ "$iv" -ge 24 ] && [ "$slept" -lt "$iv" ] && [ $((slept % 12)) -eq 0 ]; then
+                if _svc_running && [ ! -e /var/run/bcw_service.stopped ] \
+                    && [ ! -f /tmp/bcw_scan_paused ] && [ ! -d /var/run/bcw_scan.lock ] \
+                    && dead_clusters_enabled 2>/dev/null; then
+                    if grep -qE '(SYN_SENT|LAST_ACK|CLOSE|FIN_WAIT|CLOSE_WAIT).*dport=443|dport=443.*(\[UNREPLIED\]|packets=[012] )' /proc/net/nf_conntrack 2>/dev/null; then
+                        dead_clusters_conntrack_tick >/dev/null 2>&1 || true
+                    fi
+                fi
+            fi
         done
     done
 }

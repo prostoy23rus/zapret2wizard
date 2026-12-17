@@ -296,3 +296,16 @@
   - В `apply_nft_firewall()` правило `wssize_fixer keepalive` без `ct original packets 1-25` оставлено только для `tcp dport 443`, тогда как порты `{ 80, 853, 1024-65535 }` снова фильтруются по `ct original packets 1-25`.
   - В `apply_all` (`is_better`) устранено принудительное навязывание медленных стратегий с `wssize_fixer` поверх >= 2x более быстрых `3/3` кандидатов без `wssize`.
 - **Тесты:** расширены `tools/test_zapret2_v109.sh` и `tools/test_v050_redesign.py` (`test_v0529_wssize_fixer_circular_out_range_and_weak_cpu_guard` с реальным прогоном `nfqws2 --dry-run --debug=1` для `range_out=a0-a0` и проверкой даунгрейда на `mips` / 1 ядре).
+
+## 31. Топологически-адаптивный движок `phantom_twin` v2, SABR Pulse и фикс `scale_delta` в `wssize_fixer` (`v0.53.0`)
+
+- **Адаптивная к сетевой топологии техника `phantom_twin` v2 (`zapret-wizard-dpi.lua`):**
+  - Добавлены `wiz_exact_sni()`, `wiz_estimate_hops()` (по `desync.track.incoming_ttl`) и LRU-таблица `WIZ_PT_CLEAN_IPS` для автообучения по входящему `TCP RST`.
+  - **Магистральный режим (`hops > near_hops`, Mode B):** генерирует точный по длине и PQMLKEM/JA4-структуре ClientHello-близнец (`badsum`), дуальный PAWS-след (`tcp_ts=-600000` с валидной L4-КС в окне SNI), обратную нарезку заголовка записи `0x16` + SNI с призраком в зазоре и 2-байтный SABR-микросплит для первых пакетов `0x17`.
+  - **Локальный режим (`hops <= 6` или после входящего `RST`, Mode A):** переходит на бесфейковый микро-disorder (изоляция первого байта `0x16` в конец + нарезка SNI) без единого фейка, исключая 40-байтные `TCP RST` локальных GGC (`95.167.58.x`, `79.133.77.x`, `188.128.79.x`).
+- **Исправление `wssize_fixer` в режиме `--hostlist` (`zapret-antidpi.lua`):**
+  - Расчёт `st.scale_delta` теперь выполняется только при наличии опции `TCP_KIND_SCALE` в текущем пакете (реальный `SYN`); на `ClientHello` без `SYN` `scale_delta=0`, что предотвращает ×4 переполнение `th_win` и задержки Delayed-ACK.
+- **SABR Pulse и инфра-оптимизация (`zapret-wizard-dpi.lua`, `init.d/zapret2wizard`, `uci2config`, `circular-builder.lua`, `blockcheckw-helper`):**
+  - `ggc_stall_guard` поднят до `sabr_ok=32768` (`uci2config`: `--in-range=-s40960`, `prenat` nftables: `tcp sport 443 ct reply packets 1-60`), лечит post-handshake зависания SABR и не делает молчаливого `VERDICT_DROP` в `postnat` без `ifin`.
+  - В `circular-builder.lua` `--payload=all` ограничен конкретными data-токенами (`token_needs_all`), а приоритет YouTube отдан `wizard_phantom` (#1) с понижением `wssize` до fallback (#5). В `cmd_canary_run` добавлен 12-секундный микро-тик перехвата мёртвых GGC.
+- **Тесты:** расширены `tools/test_wizard_dpi.py` (Mode A, Mode B, RST auto-learning, PQMLKEM 1800B, SABR Pulse) и `tools/test_v050_redesign.py` (`test_v0530_phantom_twin_wssize_hostlist_fix_and_sabr_pulse` с `nfqws2 --dry-run`); все 9 наборов проверок пройдены без ошибок.

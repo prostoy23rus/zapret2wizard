@@ -311,6 +311,147 @@ for i = 1, 300 do
     assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "poly_rotor branch failed for flow " .. i)
 end
 assert(#WIZ_POLY_STATE.order <= 256, "LRU exceeded 256 cap")
+
+-- 6a. phantom_twin Mode B (core/backbone incoming_ttl=118 -> hops=10 > 6): exact JA4 twin + PAWS + ghost + SABR split
+WIZ_PT_CLEAN_IPS = {{ order = {{}}, map = {{}} }}
+_G._sent = {{}}
+_G._cutoffs = 0
+local pt_track = {{ hostname = "www.youtube.com", incoming_ttl = 118, pos = {{ direct = {{ pcounter = 2 }} }}, lua_state = {{}} }}
+local d_pt = make_desync(ch1, {{ dual = "1", near_hops = "6", sabr_split = "2", badsum = "" }}, 42001, "tls_client_hello")
+d_pt.track = pt_track
+assert(phantom_twin({{}}, d_pt) == VERDICT_DROP)
+assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "phantom_twin (Mode B) must preserve exact ClientHello")
+assert(_G._sent[1].fake == true and #_G._sent[1].payload == #ch1, "twin[1] must preserve exact ClientHello length")
+assert(_G._sent[1].payload:find("www%.youtube%.com") == nil, "twin[1] must mask real SNI")
+assert(_G._sent[1].payload:find("%.sberbank%.ru") == nil or not _G._sent[1].payload:find("%z%.sberbank"), "no malformed leading dot")
+assert(_G._sent[#_G._sent].fake == false and _G._sent[#_G._sent].seq == 1000 and #_G._sent[#_G._sent].payload == 1, "Mode B must send byte 0x16 last")
+-- Check dual PAWS shadow (seq == 1000, valid L4 checksum => fake via modified tcp_ts) and interleaved SNI-hole ghost
+local paws_found, ghost_found = false, false
+for _, s in ipairs(_G._sent) do
+    if s.fake and s.seq == 1000 and #s.payload < #ch1 then paws_found = true end
+    if s.fake and s.seq > 1000 and #s.payload == #("www.youtube.com") then ghost_found = true end
+end
+assert(paws_found, "phantom_twin must emit dual PAWS shadow")
+assert(ghost_found, "phantom_twin must emit interleaved SNI-hole ghost")
+-- Phase 2: post-handshake SABR AppData (0x17) 2-byte forward split on pkts 1-2, cutoff on pkt 3
+for n = 1, 2 do
+    _G._sent = {{}}
+    local app = "\x17\x03\x03\x00\x20" .. string.rep("A", 32)
+    local d_p2 = make_desync(app, d_pt.arg, 42001, "tls_app_data")
+    d_p2.track = pt_track
+    assert(phantom_twin({{}}, d_p2) == VERDICT_DROP)
+    assert(reassemble_orig(_G._sent, 1000, #app) == app, "phantom_twin SABR split failed")
+    assert(#_G._sent == 2 and #_G._sent[1].payload == 2 and _G._sent[1].fake == false)
+end
+local d_p3 = make_desync("\x17\x03\x03\x00\x10" .. string.rep("B", 16), d_pt.arg, 42001, "tls_app_data")
+d_p3.track = pt_track
+assert(phantom_twin({{}}, d_p3) == VERDICT_PASS)
+assert(_G._cutoffs == 1, "phantom_twin must cutoff after sabr_split=2 packets")
+
+-- 6b. phantom_twin Mode A (local GGC incoming_ttl=123 -> hops=5 <= 6): ZERO fakes + reverse micro-disorder + byte 0x16 LAST + SABR split
+_G._sent = {{}}
+_G._cutoffs = 0
+local pt_local_track = {{ hostname = "www.youtube.com", incoming_ttl = 123, pos = {{ direct = {{ pcounter = 2 }} }}, lua_state = {{}} }}
+local d_pt_local = make_desync(ch1, {{ dual = "1", near_hops = "6", sabr_split = "2", badsum = "" }}, 42005, "tls_client_hello")
+d_pt_local.target = {{ ip = "95.167.58.205" }}
+d_pt_local.track = pt_local_track
+assert(phantom_twin({{}}, d_pt_local) == VERDICT_DROP)
+assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "phantom_twin Mode A must preserve exact ClientHello")
+local local_fakes = 0
+for _, s in ipairs(_G._sent) do
+    if s.fake then local_fakes = local_fakes + 1 end
+end
+assert(local_fakes == 0, "Mode A (local hop<=6) MUST send 0 fake packets, got " .. local_fakes)
+assert(#_G._sent >= 4 and _G._sent[#_G._sent].seq == 1000 and #_G._sent[#_G._sent].payload == 1, "Mode A must send byte 0x16 last")
+assert(pt_local_track.lua_state.wiz_pt_mode == "clean")
+-- Mode A Phase 2 SABR 2B split still works identically
+_G._sent = {{}}
+local app_local = "\x17\x03\x03\x00\x20" .. string.rep("L", 32)
+local d_pt_local_app = make_desync(app_local, d_pt_local.arg, 42005, "tls_app_data")
+d_pt_local_app.track = pt_local_track
+assert(phantom_twin({{}}, d_pt_local_app) == VERDICT_DROP)
+assert(reassemble_orig(_G._sent, 1000, #app_local) == app_local)
+assert(#_G._sent == 2 and #_G._sent[1].payload == 2)
+
+-- 6c. phantom_twin RST auto-learning: incoming TH_RST on Mode B flow (hops=10) switches next flow on same IP to Mode A (0 fakes)
+_G._sent = {{}}
+local d_rst_twin = make_desync(ch1, {{ dual = "1", near_hops = "6", sabr_split = "2", badsum = "" }}, 42006, "tls_client_hello")
+d_rst_twin.target = {{ ip = "95.167.58.299" }}
+d_rst_twin.track = {{ hostname = "www.youtube.com", incoming_ttl = 118, pos = {{ direct = {{ pcounter = 2 }} }}, lua_state = {{}} }}
+assert(phantom_twin({{}}, d_rst_twin) == VERDICT_DROP)
+assert(d_rst_twin.track.lua_state.wiz_pt_mode == "twin")
+local d_rst_in = make_desync("", d_rst_twin.arg, 42006, "empty")
+d_rst_in.outgoing = false
+d_rst_in.target = d_rst_twin.target
+d_rst_in.track = d_rst_twin.track
+d_rst_in.dis.tcp.th_flags = TH_RST or 4
+assert(phantom_twin({{}}, d_rst_in) == VERDICT_PASS)
+_G._sent = {{}}
+local d_after_rst = make_desync(ch1, d_rst_twin.arg, 42007, "tls_client_hello")
+d_after_rst.target = {{ ip = "95.167.58.299" }}
+d_after_rst.track = {{ hostname = "www.youtube.com", incoming_ttl = 118, pos = {{ direct = {{ pcounter = 2 }} }}, lua_state = {{}} }}
+assert(phantom_twin({{}}, d_after_rst) == VERDICT_DROP)
+assert(d_after_rst.track.lua_state.wiz_pt_mode == "clean", "RST auto-learning must switch IP to Mode A clean")
+local rst_fakes = 0
+for _, s in ipairs(_G._sent) do if s.fake then rst_fakes = rst_fakes + 1 end end
+assert(rst_fakes == 0, "RST-learned IP must send 0 fakes on next connection")
+
+-- 6d. phantom_twin (Chrome 1800-byte PQMLKEM ClientHello with late SNI around offset 1620, Mode B)
+WIZ_PT_CLEAN_IPS = {{ order = {{}}, map = {{}} }}
+local pq_prefix = "\x16\x03\x01\x07\x03\x01\x00\x06\xff" .. string.rep("\xaa", 1610)
+local pq_ch = pq_prefix .. "\x00\x14\x00\x00\x0fwww.youtube.com" .. string.rep("\xbb", 150)
+_G._sent = {{}}
+local d_pq = make_desync(pq_ch:sub(1, 1400), {{ dual = "1", sabr_split = "2", badsum = "" }}, 42002, "tls_client_hello", pq_ch)
+assert(phantom_twin({{}}, d_pq) == VERDICT_DROP)
+assert(reassemble_orig(_G._sent, 1000, #pq_ch) == pq_ch, "phantom_twin must preserve 1800B PQMLKEM ClientHello")
+assert(_G._sent[1].fake == true and _G._sent[2].fake == true, "PQ twin must span 2 MSS fake segments")
+assert((#_G._sent[1].payload + #_G._sent[2].payload) == #pq_ch and _G._sent[2].seq == 1000 + #_G._sent[1].payload, "PQ twin must preserve full 1800B JA4/PQ length")
+assert((_G._sent[1].payload .. _G._sent[2].payload):find("www%.youtube%.com") == nil, "PQ twin must mask real SNI")
+local late_paws = false
+for _, s in ipairs(_G._sent) do
+    if s.fake and s.seq > 2000 and #s.payload < 120 then late_paws = true end
+end
+assert(late_paws, "PQ late-SNI PAWS shadow should target compact SNI window")
+
+-- 6c. ggc_stall_guard ("SABR Pulse") in postnat mode (ifin == nil)
+TH_RST = TH_RST or 4
+function is_retransmission(desync) return _G._retrans end
+function dis_reverse(dis)
+    dis.tcp.th_sport, dis.tcp.th_dport = dis.tcp.th_dport, dis.tcp.th_sport
+end
+function host_ip(desync) return (desync.target and desync.target.ip) or "95.167.58.207" end
+local _mock_rev_seq = 6749
+function pos_get(desync, mode, rev)
+    if rev then return _mock_rev_seq end
+    return desync.outgoing and 512 or _mock_rev_seq
+end
+WIZ_GGC_STALL_IPS = {{ order = {{}}, map = {{}} }}
+_G._sent = {{}}
+_G._retrans = true
+local ggc_track = {{
+    hostname = "rr4---sn-gvnuxaxjvh-3ggl.googlevideo.com",
+    pos = {{ direct = {{ pcounter = 4 }} }},
+    lua_state = {{}},
+}}
+-- Retrans #1 with rev_seq=6749 (< sabr_ok=32768) triggers phantom_twin heal (NOT bypassed by old 1600B cap!)
+local d_ggc1 = make_desync(ch1, {{ retrans = "2", ban_ttl = "600", ban_fails = "2", heal = "1", sabr_ok = "32768" }}, 42003, "tls_client_hello")
+d_ggc1.ifin = nil
+d_ggc1.ifout = "eth1"
+d_ggc1.target = {{ ip = "95.167.58.207" }}
+d_ggc1.track = ggc_track
+assert(ggc_stall_guard({{}}, d_ggc1) == VERDICT_DROP)
+assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "ggc_stall_guard heal #1 must run phantom_twin cleanly")
+-- Retrans #2 in postnat mode must escalate via tls_rec_poison (NO blackhole VERDICT_DROP without local RST)
+_G._sent = {{}}
+local d_ggc2 = make_desync(ch1, d_ggc1.arg, 42003, "tls_client_hello")
+d_ggc2.ifin = nil
+d_ggc2.ifout = "eth1"
+d_ggc2.target = {{ ip = "95.167.58.207" }}
+d_ggc2.track = ggc_track
+d_ggc2.track.lua_state.replay_drop = nil
+assert(ggc_stall_guard({{}}, d_ggc2) == VERDICT_DROP)
+assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "ggc_stall_guard postnat retrans #2 must escalate to tls_rec_poison, not drop")
+
 print("LUA_PRIMITIVES_OK")
 '''
         res = run_lua(lua_test, env=self.env)
@@ -397,7 +538,7 @@ generate_smart_probe_corpus "preset_youtube" "www.youtube.com" "{probe}"
             rh = subprocess.run(["sh", "-c", sh_script], env=self.env, capture_output=True, text=True, timeout=15)
             self.assertEqual(rh.returncode, 0, rh.stderr)
             ptxt = probe.read_text(encoding="utf-8")
-            for fn in ("temporal_choke", "sni_shadow_overlap", "tls_rec_poison", "poly_rotor", "data_phase_shield"):
+            for fn in ("phantom_twin", "temporal_choke", "sni_shadow_overlap", "tls_rec_poison", "poly_rotor", "data_phase_shield"):
                 self.assertIn(fn, ptxt, f"Missing {fn} in Family 13 corpus")
 
 

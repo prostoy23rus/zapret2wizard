@@ -553,7 +553,7 @@ _process_strategy() {
         if [ "${GGC_STALL_GUARD:-1}" = "1" ] && { [ -r "$_wiz_lua" ] || printf '%s' "$NFQWS2_OPT" | grep -q 'zapret-wizard-dpi\.lua'; }; then
             case "$script" in
                 *ggc_stall_guard*) ;;
-                *) script="--out-range=-s65536 --in-range=-s5556 --payload=all --lua-desync=ggc_stall_guard:retrans=2:ban_ttl=600:ban_fails=2:heal=1 --in-range=x --out-range=a $script" ;;
+                *) script="--out-range=-s65536 --in-range=-s40960 --payload=all --lua-desync=ggc_stall_guard:retrans=2:ban_ttl=600:ban_fails=2:heal=1:sabr_ok=32768 --in-range=x --out-range=a $script" ;;
             esac
         fi
     fi

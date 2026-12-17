@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.53.0] (2026-12-18)
+- **Новый движок `phantom_twin` v2 (`zapret-wizard-dpi.lua`, `circular-builder.lua`, `blockcheckw-helper`):** адаптивная к сетевой топологии техника обхода ТСПУ с двумя режимами:
+  - **На магистральных узлах (`hops > 6`):** отправляет точный по длине и расширениям клон браузерного `ClientHello` (сохраняющий PQMLKEM `X25519MLKEM768` / JA4) с RFC-валидным маскирующим SNI (`wiz_exact_sni`), дуальный PAWS-след (`tcp_ts=-600000`) и обратную нарезку заголовка записи `0x16` + SNI со встроенным ложным SNI-призраком в зазоре.
+  - **На локальных GGC (`hops <= 6` или автообучение по входящему `TCP RST`):** мгновенно переключается в **бесфейковый микро-disorder** с изоляцией первого байта `0x16` в конец, устраняя 40-байтные `TCP RST` на городских кеш-серверах (задержка TLS-хендшейка на локальных GGC упала с `224–261 мс` до `15–20 мс`, а на `www.youtube.com` — с `394–445 мс` до `110–145 мс`).
+  - **Защита фазы SABR:** выполняет 2-байтный forward micro-split первых пакетов AppData (`0x17`, `sabr_split=2`), после чего отключает перехват (`instance_cutoff_shim`) с 0% нагрузки CPU.
+- **Апгрейд `ggc_stall_guard` (SABR Pulse) и фикс `wssize_fixer` (`zapret-antidpi.lua`, `init.d/zapret2wizard`, `uci2config`, `blockcheckw-helper`):**
+  - В `wssize_fixer` исправлен расчёт `st.scale_delta`: компенсация окна теперь включается только при реальной модификации `TCP_KIND_SCALE` на пакете `SYN` (исключает порчу `th_win` ×4 в режиме `--hostlist`).
+  - `ggc_stall_guard` поднят до `sabr_ok=32768` (`--in-range=-s40960`, в `prenat` nftables `tcp sport 443 ct reply packets 1-60`), умеет лечить post-handshake зависания SABR и больше не сбрасывает поток без `RST` в `postnat`-режиме; в `cmd_canary_run` добавлен 12-секундный микро-тик перехвата мёртвых GGC из `conntrack`; в `circular-builder.lua` `--payload=all` привязан строго к токенам data-фазы (`token_needs_all`).
+
 ## [0.52.9] (2026-12-17)
 - **Устранение обрыва `wssize_fixer` в Circular (`circular-builder.lua`, `uci2config`):** при использовании `wssize_fixer` в Circular-связке теперь выставляется `--out-range=a` вместо `--out-range=-s34228` (плюс `uci2config` автоматически правит `--out-range=-s34228` → `--out-range=a` при активном `wssize_fixer`), чтобы `wssize_fixer` видел соединение до конца TCP-потока и восстанавливал `wsize * 2^(orig_scale-scale)` без потери скорости после 34 КБ.
 - **Защита слабых CPU (`etc/config/zapret2wizard`, `uci2config`, `blockcheckw-helper`):** добавлена опция `option wssize_fixer 'auto'` (`0`/`1`/`auto`), которая автоматически активирует `wssize_fixer` на `aarch64`/`arm64`/`x86_64`/`amd64`/`armv7`/`armv8` с `>= 2` ядрами CPU, а на слабых роутерах (`mips`/`mipsel` или `1` ядро) откатывает `wssize_fixer:` на обычный `wssize:` с `--out-range=-s34228`. В `cmd_diag` добавлена строка `Wssize Fixer:`.

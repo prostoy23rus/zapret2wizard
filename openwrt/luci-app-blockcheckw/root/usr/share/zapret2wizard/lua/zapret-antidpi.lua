@@ -382,7 +382,7 @@ function wssize_fixer(ctx, desync)
 			desync.track.lua_state.wssize_fixer[desync.func_instance] = st
 		end
 		if not st.scale_delta then
-			if desync.arg.scale then
+			if desync.arg.scale and find_tcp_option(desync.dis.tcp.options, TCP_KIND_SCALE) then
 				local scale = tonumber(desync.arg.scale)
 				st.scale_delta = scale<desync.track.pos.direct.tcp.scale and (desync.track.pos.direct.tcp.scale - scale) or 0
 			else

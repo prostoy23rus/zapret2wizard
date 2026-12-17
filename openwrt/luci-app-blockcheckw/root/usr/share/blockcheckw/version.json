@@ -1,11 +1,11 @@
 {
-  "version": "0.52.9",
-  "release_date": "2026-12-17",
+  "version": "0.53.0",
+  "release_date": "2026-12-18",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(wssize_fixer,circular): при использовании `wssize_fixer` в Circular `circular-builder.lua` и `uci2config` выставляют `--out-range=a` вместо `-s34228`, чтобы фиксер доживал до конца TCP-потока и восстанавливал окно без потери скорости",
-    "feat(wssize_fixer,cpu): добавлена защита слабых CPU `option wssize_fixer 'auto'` — на `aarch64`/`arm64`/`x86_64`/`armv7` с >= 2 ядрами включается `wssize_fixer`, а на `mips`/`mipsel` и 1-ядерных роутерах автоматически используется `wssize` (выводится в `cmd_diag`)",
-    "fix(nft,apply_all): правило `wssize_fixer keepalive` в `init.d/zapret2wizard` ограничено только `tcp dport 443` (порт 80 возвращён под `ct original packets 1-25`), а `apply_all` не навязывает медленный `wssize_fixer` поверх >=2x более быстрых 3/3 кандидатов"
+    "feat(dpi,youtube): добавлена новая адаптивная к топологии техника `phantom_twin` v2 (JA4/PQMLKEM клон + PAWS + микро-сплит SABR на магистрали; автоматический бесфейковый микро-disorder при <= 6 хопов или входящем RST на локальных GGC — задержка TLS упала в 3.5–13×)",
+    "fix(wssize_fixer,hostlist): исправлена ошибка расчёта `st.scale_delta` в `wssize_fixer`, из-за которой в режиме `--hostlist` (без перехвата `SYN`) окно `th_win` ошибочно умножалось в 4× и вызывало фризы",
+    "feat(sabr,nft): `ggc_stall_guard` (SABR Pulse) расширен до `sabr_ok=32768` (`prenat tcp sport 443 packets 1-60`) с эскалацией без тихого дропа в `postnat` и 12-секундным перехватом мёртвых GGC в `cmd_canary_run`; `--payload=all` в `circular-builder.lua` ограничен конкретными токенами"
   ]
 }
