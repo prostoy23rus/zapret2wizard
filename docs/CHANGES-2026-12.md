@@ -242,3 +242,15 @@
 - **Подавление `HTTPS`/`SVCB` (type 65/64) и Free-tier `AAAA` (`2606:4700:3030::/44`):** `build_nodata_response()` возвращает чистый `NOERROR NODATA`, убирая блокируемый ТСПУ Cloudflare ECH (`cloudflare-ech.com`), QUIC-подсказку `alpn=h3` и `ipv4hint`/`ipv6hint` на проблемные адреса.
 - **OpenWrt и LuCI (`etc/config/zapret2wizard`, `init.d/zapret2wizard`, `blockcheckw-helper`, `main.js`):** добавлены `doh_cf_clean='1'`, `--cf-state-file /tmp/bcw_doh_cf_edges.txt`, поля `cf_clean`/`cf_edges` в `doh_status` и диагностическом отчёте, тумблер в карточке DoH.
 - **Тесты:** +3 Rust unit-теста в `src/network/dns_proxy.rs` (366 lib + 2 CLI) и `test_v0524_doh_cf_clean_edge_wiring_and_ui` в `tools/test_v050_redesign.py`.
+
+## 26. Анти-залипание YouTube (`ggc_stall_guard`), пост-SYN TLS-blackhole GGC и апгрейд `wssize_fixer` (`v0.52.5`)
+
+- **Техника реального времени `ggc_stall_guard` (`zapret-wizard-dpi.lua`):**
+  - Внедрена обработка пост-SYN TLS-blackhole на зарубежных/резервных GGC-узлах (`*.googlevideo.com`, `*.c.youtube.com`), где `SYN-ACK` проходит, а TLS-пакеты глухо дропаются по IP: 1-й ретрансмит → ортогональный `sni_shadow_overlap`, 2-й ретрансмит при `rev_seq <= 1600` → локальный `TCP RST` в сторону клиента + 10-минутный оперативный карантин проблемного IP (`WIZ_GGC_STALL_IPS`, LRU ≤ 256), и мгновенный `instance_cutoff_shim` при приходе `>4 КБ` ответа.
+- **Апгрейд `dead_clusters.lua` и `init.d/zapret2wizard`:**
+  - `parse_hosts()` научился парсить `rrN---sn-*.c.youtube.com`.
+  - В `init.d/zapret2wizard` (вне `BCW_ENGINE_ONLY=1`) включается `net.netfilter.nf_conntrack_acct=1`, а `parse_conntrack_ggc()` ловит зависшие в `ESTABLISHED` потоки по счётчикам `packets >= 2` / `reply_packets <= 2, reply_bytes <= 1600`.
+- **Авто-апгрейд `wssize → wssize_fixer` и обвязка (`uci2config`, `etc/config/zapret2wizard`, `blockcheckw-helper`, `main.js`):**
+  - Для всех YouTube-профилей `uci2config` заменяет голый `--lua-desync=wssize:` на `--lua-desync=wssize_fixer:` и подключает `ggc_stall_guard` (опция `ggc_stall_guard='1'`).
+  - В LuCI добавлен чип `🛡 Анти-залипание GGC`, а в диагностическом отчёте исправлена проверка `Reject-QUIC Status` по таблице `inet bcw_quic` и добавлена строка `GGC Stall Guard:`.
+- **Тесты:** расширен `tools/test_youtube_optimizations.sh` и добавлен `test_v0525_ggc_stall_guard_post_syn_blackhole_and_wssize_upgrade` (Lua + `uci2config` + `nfqws2 v1.0.9 --dry-run`).

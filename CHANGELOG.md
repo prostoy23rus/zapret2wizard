@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.52.5] (2026-12-17)
+- **feat(lua,youtube):** в собственный Lua-движок ([zapret-wizard-dpi.lua](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua/zapret-wizard-dpi.lua)) внедрена новая техника реального времени **`ggc_stall_guard`** (3-уровневая защита от многоминутных зависаний YouTube «белым колёсиком» на зарубежных/резервных GGC-узлах, где ТСПУ пропускает `TCP SYN-ACK`, а затем глухо дропает TLS по IP-адресу):
+  - на 1-м ретрансмите при `<=1600 Б` ответа от сервера выполняет ортогональное самолечение в текущем потоке (`sni_shadow_overlap`);
+  - на 2-м ретрансмите мгновенно отправляет клиенту локальный `TCP RST` (`rawsend_dissect` + `TH_RST`), благодаря чему плеер YouTube SABR/ExoPlayer перепрыгивает на рабочий GGC-узел за ~50 мс вместо 2–5 минут ожидания;
+  - после 2 подтверждённых провалов кладёт мёртвый IP в оперативный Lua-карантин `WIZ_GGC_STALL_IPS` (до 256 IP, TTL `600 с`) — последующие запросы отбиваются `RST` за ~1 мс; при получении `>4 КБ` ответа страж отключается (`instance_cutoff_shim`) с 0% нагрузки на поток.
+- **feat(ggc,conntrack):** модернизирован перехватчик мёртвых GGC-кластеров ([dead_clusters.lua](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/dead_clusters.lua), [init.d/zapret2wizard](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/etc/init.d/zapret2wizard)):
+  - `parse_hosts()` теперь извлекает не только `*.googlevideo.com`, но и `rrN---sn-*.c.youtube.com`;
+  - при старте службы включается `net.netfilter.nf_conntrack_acct=1`, а `parse_conntrack_ggc()` помимо `SYN_SENT`/`[UNREPLIED]` выявляет зависшие в `ESTABLISHED` потоки с пост-SYN TLS-blackhole (`orig packets >= 2`, `reply packets <= 2`, `reply bytes <= 1600`) без ложных срабатываний на живых сессиях.
+- **perf(youtube,uci2config,ui,diag):**
+  - генератор [uci2config](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/uci2config) автоматически обновляет голый `--lua-desync=wssize:` в профилях YouTube на `--lua-desync=wssize_fixer:` (возвращает нормальный TCP Window Scale после рукопожатия вместо постоянного 4× занижения и активирует TCP keepalive) и подключает `ggc_stall_guard` при включённой опции `zapret2wizard.main.ggc_stall_guard='1'` ([etc/config/zapret2wizard](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/etc/config/zapret2wizard));
+  - в полосу «⚡ Автозащита YouTube» ([main.js](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js)) добавлен чип **`🛡 Анти-залипание GGC`**;
+  - в диагностическом отчёте ([blockcheckw-helper](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper)) исправлен `Reject-QUIC Status` (проверяет реальную активную таблицу `inet bcw_quic`) и добавлена строка `GGC Stall Guard:`.
+- **test(ci):** расширены тесты [tools/test_youtube_optimizations.sh](file:///e:/AI/zapret2wizard/tools/test_youtube_optimizations.sh) и добавлен `test_v0525_ggc_stall_guard_post_syn_blackhole_and_wssize_upgrade` в [tools/test_v050_redesign.py](file:///e:/AI/zapret2wizard/tools/test_v050_redesign.py) с проверкой реальным бинарником `nfqws2 v1.0.9 --dry-run`.
+
 ## [0.52.4] (2026-12-16)
 - **feat(dns,cf):** во встроенный DoH-мост `blockcheckw dns-proxy` ([src/network/dns_proxy.rs](file:///e:/AI/zapret2wizard/src/network/dns_proxy.rs), [src/main.rs](file:///e:/AI/zapret2wizard/src/main.rs)) добавлен автономный **Cloudflare Clean-Edge** с самопроверкой:
   - при старте и каждые 15 минут (или через 20 с, если WAN ещё не поднялся) прокси параллельно проверяет пул из 8 Anycast-узлов Cloudflare (`188.114.96-99.3`, `162.159.135-138.42`) 32-килобайтной HTTPS-пробой (`speed.cloudflare.com/__down?bytes=32768`, гарантированно выше порога 16-КБ обрыва ТСПУ) и выбирает быстрейшие узлы из **двух независимых `/16` подсетей**;

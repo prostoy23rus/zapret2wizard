@@ -40,6 +40,8 @@ end
 local function is_valid_gv_host(h)
     return h:match("^rr%d+%-%-%-sn%-[%w%-]+%.googlevideo%.com$") ~= nil
         or h:match("^sn%-[%w%-]+%.googlevideo%.com$") ~= nil
+        or h:match("^rr%d+%-%-%-sn%-[%w%-]+%.c%.youtube%.com$") ~= nil
+        or h:match("^sn%-[%w%-]+%.c%.youtube%.com$") ~= nil
 end
 
 -- Filter real Google GGC nodes from (host, ip) pairs, deduplicated by sn-* cluster and IP.
@@ -63,13 +65,20 @@ function M.select_google_nodes(pairs_list, max_nodes)
     return out
 end
 
--- YouTube watch HTML -> unique googlevideo sn hosts (rrN---sn-...).
+-- YouTube watch HTML -> unique googlevideo / c.youtube sn hosts (rrN---sn-...).
 function M.parse_hosts(text)
     local seen, out = {}, {}
+    local lower = tostring(text or ""):lower()
     -- Lua patterns cannot make a capture group optional; match a full token
     -- and keep only real sn hosts (rrN---sn-... or sn-...).
-    for h in tostring(text or ""):lower():gmatch("([%w%-]+%.googlevideo%.com)") do
-        if (h:match("^rr%d+%-%-%-sn%-[%w%-]+%.googlevideo%.com$") or h:match("^sn%-[%w%-]+%.googlevideo%.com$")) and not seen[h] then
+    for h in lower:gmatch("([%w%-]+%.googlevideo%.com)") do
+        if is_valid_gv_host(h) and not seen[h] then
+            seen[h] = true
+            out[#out + 1] = h
+        end
+    end
+    for h in lower:gmatch("([%w%-]+%.c%.youtube%.com)") do
+        if is_valid_gv_host(h) and not seen[h] then
             seen[h] = true
             out[#out + 1] = h
         end
@@ -103,7 +112,8 @@ function M.read_elements(path)
 end
 
 -- Extract stuck IPv4 TCP:443 Google GGC destination IPs from /proc/net/nf_conntrack
--- (or `conntrack -L` output). Only original-direction dst= in SYN_SENT or [UNREPLIED].
+-- (or `conntrack -L` output). Captures SYN_SENT / [UNREPLIED] AND post-SYN TLS-blackhole
+-- ESTABLISHED flows when nf_conntrack_acct=1 provides packets=/bytes= counters.
 function M.parse_conntrack_ggc(text, exclude_ips, max_ips)
     max_ips = tonumber(max_ips) or 32
     if max_ips < 1 then max_ips = 1 end
@@ -118,6 +128,18 @@ function M.parse_conntrack_ggc(text, exclude_ips, max_ips)
         if is_tcp and not is_v6 and line:find("dport=443", 1, true) then
             local stuck = (line:find("SYN_SENT", 1, true) ~= nil)
                 or (line:find("[UNREPLIED]", 1, true) ~= nil)
+            if not stuck and line:find("ESTABLISHED", 1, true) ~= nil then
+                local stats = {}
+                for pkts, bytes in line:gmatch("packets=(%d+)%s+bytes=(%d+)") do
+                    stats[#stats + 1] = { pkts = tonumber(pkts) or 0, bytes = tonumber(bytes) or 0 }
+                end
+                if #stats >= 2 then
+                    local orig, rep = stats[1], stats[2]
+                    if orig.pkts >= 2 and rep.pkts <= 2 and rep.bytes <= 1600 then
+                        stuck = true
+                    end
+                end
+            end
             if stuck then
                 local dst = line:match("dst=(%d+%.%d+%.%d+%.%d+)")
                 if dst and M.is_google_ip(dst) and not excl[dst] and not seen[dst] then

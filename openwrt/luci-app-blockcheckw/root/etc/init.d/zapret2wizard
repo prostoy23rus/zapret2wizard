@@ -367,6 +367,7 @@ start_service_locked() {
 	# established UDP/443 обходит fw4-правило и телефон продолжает
 	# висеть на QUIC. Ставим до старта движков.
 	if [ "${BCW_ENGINE_ONLY:-0}" != "1" ]; then
+	sysctl -w net.netfilter.nf_conntrack_acct=1 >/dev/null 2>&1 || true
 	local _qm=$(uci -q get zapret2wizard.main.quic_mode 2>/dev/null)
 	local _want_quic=0 _profile _profile_enabled
 	case "$_qm" in

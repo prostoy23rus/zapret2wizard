@@ -13257,6 +13257,15 @@ local dns_servers = run_cmd("cat /etc/resolv.conf 2>/dev/null | grep -E '^namese
 local doh_diag = run_cmd("/usr/bin/blockcheckw-helper doh_status 2>/dev/null | tail -n 1")
 local ggc_diag = run_cmd("curl -4 -s -k --connect-timeout 2 -m 3 'https://redirector.googlevideo.com/report_mapping?di=no'")
 local quic_target = run_cmd("uci -q get firewall.reject_quic.target")
+local quic_bcw = run_cmd("nft list table inet bcw_quic 2>/dev/null | grep -q 'udp dport 443' && echo active || true")
+local quic_status = "Not configured in firewall"
+if quic_bcw == "active" then
+    quic_status = "Active (inet bcw_quic early reject)"
+elseif quic_target ~= "" then
+    quic_status = "Active (target=" .. quic_target .. ")"
+end
+local ggc_guard_cfg = run_cmd("uci -q get zapret2wizard.main.ggc_stall_guard")
+local ggc_guard_status = (ggc_guard_cfg == "0") and "Disabled" or "Enabled (retrans=2, ban_ttl=600s, heal=1)"
 local flow_offload_sw = run_cmd("uci -q get firewall.@defaults[0].flow_offloading")
 local flow_offload_hw = run_cmd("uci -q get firewall.@defaults[0].flow_offloading_hw")
 local flow_status = "Disabled"
@@ -13333,7 +13342,8 @@ local report_lines = {
     "",
     "--- Google Global Cache (GGC) & QUIC Telemetry ---",
     "GGC Cluster Mapping: " .. (ggc_diag ~= "" and ggc_diag or "Unavailable / Not detected"),
-    "Reject-QUIC Status:  " .. (quic_target ~= "" and ("Active (target=" .. quic_target .. ")") or "Not configured in firewall"),
+    "Reject-QUIC Status:  " .. quic_status,
+    "GGC Stall Guard:     " .. ggc_guard_status,
     "",
     "--- Configured Zapret2 Strategies (UCI) ---",
     zapret_uci ~= "" and zapret_uci or "  (none configured)",

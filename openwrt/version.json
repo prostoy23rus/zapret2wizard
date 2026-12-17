@@ -1,11 +1,11 @@
 {
-  "version": "0.52.4",
-  "release_date": "2026-12-16",
+  "version": "0.52.5",
+  "release_date": "2026-12-17",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(dns,cf): во встроенный DoH-мост `blockcheckw dns-proxy` добавлен автоподбор чистых узлов **Cloudflare Clean-Edge** — проблемные Free-tier подсети Cloudflare (`104.21.0.0/16`, `172.67.0.0/16`), дающие Error 522 / таймауты / обрыв после 16 КБ (в частности на `rutracker.org`, `static.rutracker.cc`, `bt*.t-ru.org`), прозрачно перенаправляются на живые Anycast-узлы из двух независимых подсетей (`188.114.96-99.x` и `162.159.135-138.x`), подтверждённые 32-КБ пробой на данном провайдере",
-    "feat(dns,ech): добавлена фильтрация DNS-записей `HTTPS` (type 65) / `SVCB` (type 64) и Free-tier `AAAA` (`2606:4700:3030::/44`) для защищаемых доменов — браузеры больше не уходят на заблокированный ТСПУ Cloudflare ECH (`cloudflare-ech.com`), QUIC `alpn=h3` и `ipv4hint` мимо hostlist `nfqws2`",
-    "feat(ui,uci): добавлена настройка `zapret2wizard.main.doh_cf_clean` (по умолчанию включена), тумблер «Cloudflare Clean-Edge» и отображение активных чистых IP-узлов в карточке DoH («Диагностика и Система») и диагностическом отчёте"
+    "feat(lua,youtube): внедрена новая техника реального времени `ggc_stall_guard` в `nfqws2` ([zapret-wizard-dpi.lua]) — автоматически лечит пост-SYN TLS-blackhole и многоминутные зависания YouTube («белое колёсико») на зарубежных/резервных GGC-узлах (`*.googlevideo.com`, `*.c.youtube.com`): 1-й ретрансмит → ортогональный обход `sni_shadow_overlap`, 2-й ретрансмит при 0 ответа сервера → мгновенный локальный `TCP RST` (переключение SABR за ~50 мс вместо 2–5 минут ожидания) + оперативный карантин мёртвого IP на 10 мин",
+    "feat(ggc,conntrack): `dead_clusters.lua` расширен на хосты `*.c.youtube.com` и на детекцию `ESTABLISHED` с пост-SYN TLS-blackhole по счётчикам `packets=/bytes=` (включая включение `net.netfilter.nf_conntrack_acct=1` в `init.d/zapret2wizard`)",
+    "perf(youtube,uci2config): голый `--lua-desync=wssize:` в профилях YouTube автоматически заменяется на `--lua-desync=wssize_fixer:` (убирает постоянное 4× занижение TCP Window Scale и ускоряет старт видео), по умолчанию подключён `ggc_stall_guard='1'`, добавлен бейдж «🛡 Анти-залипание GGC» в LuCI и исправлен вывод `Reject-QUIC Status` (`inet bcw_quic`) в диагностическом отчёте"
   ]
 }

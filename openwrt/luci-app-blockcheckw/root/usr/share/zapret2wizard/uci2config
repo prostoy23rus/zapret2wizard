@@ -125,6 +125,8 @@ config_get_bool POSTNAT main postnat 1
 
 config_get_bool ENABLE_IPV6 main enable_ipv6 0
 
+config_get_bool GGC_STALL_GUARD main ggc_stall_guard 1
+
 config_get_bool FILTER_TTL_EXPIRED_ICMP main filter_ttl_expired_icmp 1
 
 config_get FLOWOFFLOAD main flowoffload "donttouch"
@@ -506,6 +508,27 @@ _process_strategy() {
             autohostlist_opts="$autohostlist_opts --hostlist-auto-debug=$ZAPRET_BASE/ipset/zapret_hosts_auto_debug.log"
         }
     }
+
+    # For YouTube profiles: auto-upgrade bare wssize -> wssize_fixer (avoids permanent
+    # 4x TCP window scale clamping) and inject real-time ggc_stall_guard against
+    # post-SYN TLS-blackhole GGC nodes when zapret-wizard-dpi.lua is present.
+    local is_yt_profile=0
+    case "$section" in
+        BlockcheckW_YouTube|MyTube|Youtube_circular) is_yt_profile=1 ;;
+    esac
+    case "$hostlist_opts" in
+        *zapret_hosts_youtube*) is_yt_profile=1 ;;
+    esac
+    if [ "$is_yt_profile" = "1" ] && [ -n "$script" ]; then
+        script=$(printf '%s' "$script" | sed 's/--lua-desync=wssize:/--lua-desync=wssize_fixer:/g')
+        local _wiz_lua="${BCW_LUA_DIR:-/usr/share/zapret2wizard/lua}/zapret-wizard-dpi.lua"
+        if [ "${GGC_STALL_GUARD:-1}" = "1" ] && { [ -r "$_wiz_lua" ] || printf '%s' "$NFQWS2_OPT" | grep -q 'zapret-wizard-dpi\.lua'; }; then
+            case "$script" in
+                *ggc_stall_guard*) ;;
+                *) script="--out-range=-s65536 --in-range=-s5556 --payload=all --lua-desync=ggc_stall_guard:retrans=2:ban_ttl=600:ban_fails=2:heal=1 --in-range=x --out-range=x $script" ;;
+            esac
+        fi
+    fi
 
     # Combine (shell word splitting collapses multiple spaces)
     local strategy_opts="--name=$section"

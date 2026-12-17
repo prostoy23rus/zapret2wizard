@@ -996,6 +996,198 @@ cmd_doh_status
         self.assertIn("Cloudflare Clean-Edge", js)
         self.assertIn("--cf-clean", js)
 
+    def test_v0525_ggc_stall_guard_post_syn_blackhole_and_wssize_upgrade(self):
+        tdir = Path(tempfile.mkdtemp(prefix="bcw-ggc-guard-"))
+        self.addCleanup(shutil.rmtree, tdir, True)
+        lua_dir = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua"
+        share_dir = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard"
+        lua_bin = shutil.which("lua5.4") or shutil.which("lua") or shutil.which("lua5.1") or shutil.which("luajit")
+        self.assertIsNotNone(lua_bin, "lua interpreter required for test_v0525")
+
+        # 1) Lua state machine unit test for ggc_stall_guard
+        lua_test = f'''
+package.path = "{share_dir.as_posix()}/?.lua;{lua_dir.as_posix()}/?.lua;" .. package.path
+VERDICT_PASS = 0; VERDICT_MODIFY = 1; VERDICT_DROP = 2
+TH_SYN = 0x02; TH_RST = 0x04; TH_ACK = 0x10; TH_URG = 0x20
+TCP_KIND_SCALE = 3; TCP_KIND_TS = 8; TCP_KIND_MD5 = 19
+b_debug = false
+function bitand(a,b) return a & b end
+function bitor(a,b) return a | b end
+function bitnot(a) return ~a end
+function u32add(a,b) return (a + (tonumber(b) or 0)) & 0xffffffff end
+function u32(s) local a,b,c,d = string.byte(s,1,4); return ((a or 0)<<24)|((b or 0)<<16)|((c or 0)<<8)|(d or 0) end
+function bu32(v) return string.char((v>>24)&0xff,(v>>16)&0xff,(v>>8)&0xff,v&0xff) end
+function bu8(v) return string.char(v&0xff) end
+function brandom(n) return string.rep("\\xaa", n) end
+function parse_hex(s) return s end
+function DLOG(_) end
+function brandom_az(n) return string.rep("a", math.max(0,n)) end
+function instance_cutoff(ctx, dir) _G._cutoffs = (_G._cutoffs or 0) + 1 end
+function instance_cutoff_shim(ctx, desync, dir) instance_cutoff(ctx, dir) end
+function direction_cutoff_opposite(ctx, desync) end
+function direction_check(desync) return true end
+function payload_check(desync) return true end
+function deepcopy(t)
+    if type(t) ~= "table" then return t end
+    local r = {{}}
+    for k,v in pairs(t) do r[k] = deepcopy(v) end
+    return r
+end
+function dis_reverse(d)
+    d.ip.ip_src, d.ip.ip_dst = d.ip.ip_dst, d.ip.ip_src
+    d.tcp.th_sport, d.tcp.th_dport = d.tcp.th_dport, d.tcp.th_sport
+    d.tcp.th_ack, d.tcp.th_seq = d.tcp.th_seq, d.tcp.th_ack
+end
+function rawsend_opts_base(_) return {{}} end
+function rawsend_opts(_) return {{}} end
+function reconstruct_opts(_) return {{}} end
+function genhost(n, h) return string.sub((h or "vk.com") .. string.rep("a", n), 1, n) end
+function resolve_range(data, l7, expr, inc) return {{ 44, 72 }} end
+function resolve_pos(data, l7, expr) return 55 end
+function replay_first(d) return not d.replay or d.replay_piece == 1 end
+function replay_drop_set(d, v) end
+function replay_drop(d) return false end
+_G._sent = {{}}; _G._rsts = 0; _G._retrans = false; _G._in_seq = 0; _G._out_seq = 100
+function is_retransmission(_) return _G._retrans end
+function host_ip(d) return d._ip or "173.194.183.230" end
+function pos_get(d, mode, rev)
+    if rev then return _G._in_seq end
+    return d.outgoing and _G._out_seq or _G._in_seq
+end
+function rawsend_payload_segmented(desync, payload, seq, opts)
+    table.insert(_G._sent, {{ payload = payload, seq = seq }})
+    return true
+end
+function rawsend_dissect(dis, opts)
+    if dis and dis.tcp and dis.tcp.th_flags == TH_RST then _G._rsts = _G._rsts + 1 end
+    return true
+end
+dofile("{lua_dir.as_posix()}/zapret-wizard-dpi.lua")
+
+local function mk(outgoing, payload, ip, host, trk)
+    return {{
+        outgoing = outgoing, l7payload = "tls_client_hello", ifin = "eth0", _ip = ip,
+        func_instance = "ggc_stall_guard_0",
+        dis = {{ ip = {{ ip_src = "192.168.1.2", ip_dst = ip }}, tcp = {{ th_sport = 51000, th_dport = 443, th_seq = 1, th_ack = 1, th_flags = 0x18, th_win = 64 }} , payload = payload }},
+        track = trk or {{ hostname = host, lua_state = {{}}, pos = {{ reverse = {{ tcp = {{ winsize = 64 }} }} }} }},
+        arg = {{ retrans = "2", ban_ttl = "600", ban_fails = "2", heal = "1" }}
+    }}
+end
+
+WIZ_GGC_STALL_IPS = {{ order = {{}}, map = {{}} }}
+local ch = string.rep("A", 43) .. "rr1---sn-25ge7nsd.googlevideo.com" .. string.rep("B", 20)
+-- Flow 1: healthy incoming >4096 resets & cuts off
+local trk_ok = {{ hostname = "rr1---sn-gvnuxaxjvh-3gg6.googlevideo.com", lua_state = {{}} }}
+_G._in_seq = 8192
+assert(ggc_stall_guard({{}}, mk(false, "xxxx", "188.128.79.19", trk_ok.hostname, trk_ok)) == VERDICT_PASS)
+assert(trk_ok.lua_state.wiz_ggc_alive == true)
+
+-- Flow 2: stalled post-SYN TLS-blackhole (rev_seq=0) -> retrans #1 heals, retrans #2 sends local RST
+local trk1 = {{ hostname = "rr1---sn-25ge7nsd.googlevideo.com", lua_state = {{}}, pos = {{ reverse = {{ tcp = {{ winsize = 64 }} }} }} }}
+_G._in_seq = 0; _G._retrans = true; _G._sent = {{}}; _G._rsts = 0
+assert(ggc_stall_guard({{}}, mk(true, ch, "173.194.183.230", trk1.hostname, trk1)) == VERDICT_DROP)
+assert(#_G._sent >= 2 and _G._rsts == 0, "retrans #1 must run orthogonal heal without RST")
+assert(ggc_stall_guard({{}}, mk(true, ch, "173.194.183.230", trk1.hostname, trk1)) == VERDICT_DROP)
+assert(_G._rsts == 1, "retrans #2 must emit local RST")
+
+-- Flow 3 on same dead IP: retrans #1 + #2 triggers ban -> Flow 4 fails fast on packet #1!
+local trk2 = {{ hostname = "rr4---sn-aj5go5-5i.c.youtube.com", lua_state = {{}}, pos = {{ reverse = {{ tcp = {{ winsize = 64 }} }} }} }}
+ggc_stall_guard({{}}, mk(true, ch, "173.194.183.230", trk2.hostname, trk2))
+ggc_stall_guard({{}}, mk(true, ch, "173.194.183.230", trk2.hostname, trk2))
+assert(_G._rsts == 2)
+_G._retrans = false
+local trk3 = {{ hostname = "rr4---sn-aj5go5-5i.c.youtube.com", lua_state = {{}}, pos = {{ reverse = {{ tcp = {{ winsize = 64 }} }} }} }}
+assert(ggc_stall_guard({{}}, mk(true, ch, "173.194.183.230", trk3.hostname, trk3)) == VERDICT_DROP)
+assert(_G._rsts == 3, "quarantined IP must RST immediately on first packet")
+print("LUA_GGC_STALL_GUARD_OK")
+'''
+        lua_f = tdir / "test_ggc.lua"
+        lua_f.write_text(lua_test, encoding="utf-8")
+        rl = subprocess.run([lua_bin, str(lua_f)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(rl.returncode, 0, rl.stderr + rl.stdout)
+        self.assertIn("LUA_GGC_STALL_GUARD_OK", rl.stdout)
+
+        # 2) uci2config _process_strategy upgrades bare wssize -> wssize_fixer + injects ggc_stall_guard
+        #    and passes real nfqws2 --dry-run!
+        uci2cfg_src = (ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/uci2config").read_text(encoding="utf-8")
+        proc_fn = uci2cfg_src[uci2cfg_src.index("_process_strategy() {"):uci2cfg_src.index("# Process luascripts and blobs")]
+        (tdir / "ipset").mkdir(parents=True, exist_ok=True)
+        yt_list = tdir / "ipset/zapret_hosts_youtube.txt"
+        yt_list.write_text("youtube.com\ngooglevideo.com\n", encoding="utf-8")
+        excl_list = tdir / "ipset/zapret_hosts_user_exclude.txt"
+        excl_list.write_text("yandex.ru\n", encoding="utf-8")
+        sh_script = proc_fn + f'''
+sanitize_value() {{ printf '%s' "$1"; }}
+validate_ports() {{ return 0; }}
+config_get_bool() {{
+    case "$3" in
+        autohostlist*) eval "$1=0" ;;
+        *) eval "$1=1" ;;
+    esac
+}}
+config_get() {{
+    local val="$4"
+    case "$2.$3" in
+        list_hosts_youtube.path) val="{yt_list}" ;;
+        list_hosts_user_exclude.path) val="{excl_list}" ;;
+        BlockcheckW_YouTube.port|Youtube_circular.port) val="443" ;;
+        BlockcheckW_YouTube.script) val="--lua-desync=wssize:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld" ;;
+        Youtube_circular.script) val="--out-range=-s34228 --in-range=-s5556 --lua-desync=circular:fails=3:time=20 --in-range=x --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld:strategy=1 --lua-desync=wssize:wsize=1:scale=6:strategy=2" ;;
+    esac
+    eval "$1=\\"\\$val\\""
+}}
+config_list_foreach() {{
+    local cb="$3"
+    case "$1.$2" in
+        *.filter_l3) "$cb" ipv4 ;;
+        *.filter_l7) "$cb" tls ;;
+        *.hostlist) "$cb" list_hosts_youtube ;;
+        *.hostlist_exclude) "$cb" list_hosts_user_exclude ;;
+    esac
+}}
+ZAPRET_BASE="{tdir}"
+GGC_STALL_GUARD=1
+BCW_LUA_DIR="{lua_dir}"
+STRATEGY_NUM=0
+NFQWS2_OPT=""
+_process_strategy BlockcheckW_YouTube
+_process_strategy Youtube_circular
+printf '%s\n' "$NFQWS2_OPT"
+'''
+        ru = subprocess.run(["sh", "-c", sh_script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(ru.returncode, 0, ru.stderr + ru.stdout)
+        nfq_opt = ru.stdout.strip()
+        self.assertIn("--lua-desync=ggc_stall_guard:retrans=2:ban_ttl=600:ban_fails=2:heal=1", nfq_opt)
+        self.assertIn("--lua-desync=wssize_fixer:wsize=1:scale=6", nfq_opt)
+        self.assertNotIn("--lua-desync=wssize:", nfq_opt)
+
+        # Validate generated NFQWS2_OPT with real nfqws2 --dry-run!
+        nfqws_dry = tdir / "nfqws2-dry"
+        shutil.copyfile(ROOT / "openwrt/engine/nfqws2-linux-x86_64", nfqws_dry)
+        nfqws_dry.chmod(0o755)
+        tdir.chmod(0o755)
+        for fn in (yt_list, excl_list):
+            fn.chmod(0o644)
+        dry_cmd = [
+            str(nfqws_dry),
+            "--dry-run",
+            "--qnum=64001",
+            f"--lua-init=@{lua_dir / 'zapret-lib.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-antidpi.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-auto.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-wizard-dpi.lua'}",
+        ] + nfq_opt.split()
+        r_dry = subprocess.run(dry_cmd, capture_output=True, text=True, timeout=15)
+        self.assertEqual(r_dry.returncode, 0, r_dry.stderr + r_dry.stdout)
+        self.assertNotIn("failed to register", r_dry.stderr.lower())
+
+        # 3) helper Reject-QUIC diagnostic fix & main.js badge
+        helper_src = (ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper").read_text(encoding="utf-8")
+        self.assertIn("nft list table inet bcw_quic", helper_src)
+        self.assertIn("GGC Stall Guard:", helper_src)
+        js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
+        self.assertIn("Анти-залипание GGC", js)
+
 
 if __name__ == "__main__":
     unittest.main()

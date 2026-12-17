@@ -22,6 +22,7 @@ WIZ_RU_SNI_POOL = {
 }
 
 WIZ_POLY_STATE = WIZ_POLY_STATE or { order = {}, map = {} }
+WIZ_GGC_STALL_IPS = WIZ_GGC_STALL_IPS or { order = {}, map = {} }
 
 local function wiz_clamp(v, lo, hi, def)
 	local n = tonumber(v)
@@ -87,6 +88,48 @@ local function wiz_lru_get(key)
 	table.insert(WIZ_POLY_STATE.order, key)
 	WIZ_POLY_STATE.map[key] = st
 	return st
+end
+
+local function wiz_ggc_ip_get(ip)
+	if not ip or ip == "" then return nil end
+	local rec = WIZ_GGC_STALL_IPS.map[ip]
+	if rec then return rec end
+	rec = { fails = 0, banned_until = 0, last_fail = 0 }
+	if #WIZ_GGC_STALL_IPS.order >= 256 then
+		local oldest = table.remove(WIZ_GGC_STALL_IPS.order, 1)
+		if oldest then WIZ_GGC_STALL_IPS.map[oldest] = nil end
+	end
+	table.insert(WIZ_GGC_STALL_IPS.order, ip)
+	WIZ_GGC_STALL_IPS.map[ip] = rec
+	return rec
+end
+
+local function wiz_is_ggc_host(host)
+	if not host or host == "" then return false end
+	local low = string.lower(tostring(host))
+	return (low:find("googlevideo.com", 1, true) ~= nil)
+		or (low:find(".c.youtube.com", 1, true) ~= nil)
+end
+
+local function wiz_send_client_rst(desync)
+	if not desync or not desync.dis or not desync.dis.tcp then return false end
+	if type(deepcopy) ~= "function" or type(dis_reverse) ~= "function" or type(rawsend_dissect) ~= "function" then
+		return false
+	end
+	local dis = deepcopy(desync.dis)
+	dis.payload = nil
+	dis_reverse(dis)
+	dis.tcp.th_flags = TH_RST or 4
+	local rtcp = desync.track and desync.track.pos and desync.track.pos.reverse and desync.track.pos.reverse.tcp
+	dis.tcp.th_win = (rtcp and rtcp.winsize) or 64
+	dis.tcp.options = nil
+	if dis.ip6 then
+		local rev6 = desync.track and desync.track.pos and desync.track.pos.reverse and desync.track.pos.reverse.ip6_flow
+		dis.ip6.ip6_flow = rev6 or 0x60000000
+	end
+	if b_debug then DLOG("ggc_stall_guard: sending local RST to break stalled GGC flow") end
+	rawsend_dissect(dis, { ifout = desync.ifin })
+	return true
 end
 
 local function wiz_shallow_copy_desync(desync, new_arg)
@@ -482,4 +525,108 @@ function poly_rotor(ctx, desync)
 			return desync.arg.nodrop and VERDICT_PASS or VERDICT_DROP
 		end
 	end
+end
+
+-- 6. Real-Time GGC Post-SYN TLS-Blackhole & Stall Guard
+-- Breaks 2-5 minute TSPU blackholes on foreign/backup GGC nodes (*.googlevideo.com, *.c.youtube.com):
+--   - Retransmit #1 with <=1600 B server progress: orthogonal in-connection self-heal (sni_shadow_overlap)
+--   - Retransmit #2 (or quarantined IP): immediate local TCP RST so YouTube SABR switches GGC in ~50 ms
+--   - Auto-disables (instance_cutoff_shim) once >in_ok bytes arrive from server (0% CPU during streaming)
+-- args: retrans=<1..5> (def 2), ban_ttl=<30..3600> (def 600), ban_fails=<1..5> (def 2),
+--       heal=<0|1> (def 1), maxseq=<4096..262144> (def 65536), in_ok=<1024..65536> (def 4096), scope=<ggc|all> (def "ggc")
+function ggc_stall_guard(ctx, desync)
+	if not desync.dis or not desync.dis.tcp then
+		if not (desync.dis and desync.dis.icmp) and type(instance_cutoff_shim) == "function" then
+			instance_cutoff_shim(ctx, desync)
+		end
+		return VERDICT_PASS
+	end
+
+	local scope = tostring((desync.arg and desync.arg.scope) or "ggc")
+	local host = desync.track and desync.track.hostname
+	local ip = (type(host_ip) == "function") and host_ip(desync) or nil
+	local ip_rec = wiz_ggc_ip_get(ip)
+	local st = wiz_track_state(desync)
+	local in_ok = wiz_clamp(desync.arg and desync.arg.in_ok, 1024, 65536, 4096)
+
+	if not desync.outgoing then
+		local in_seq = (type(pos_get) == "function") and (pos_get(desync, "s") or 0) or 0
+		if in_seq > in_ok then
+			if st then st.wiz_ggc_alive = true end
+			if ip_rec then
+				ip_rec.fails = 0
+				ip_rec.banned_until = 0
+			end
+			if type(instance_cutoff_shim) == "function" then
+				instance_cutoff_shim(ctx, desync)
+			end
+		end
+		return VERDICT_PASS
+	end
+
+	if st and st.wiz_ggc_alive then
+		if type(instance_cutoff_shim) == "function" then instance_cutoff_shim(ctx, desync) end
+		return VERDICT_PASS
+	end
+	if scope ~= "all" and host and not wiz_is_ggc_host(host) then
+		if type(instance_cutoff_shim) == "function" then instance_cutoff_shim(ctx, desync) end
+		return VERDICT_PASS
+	end
+
+	local now = os.time()
+	local data = desync.reasm_data or desync.dis.payload or ""
+	if ip_rec and ip_rec.banned_until > now and #data > 0 and (scope == "all" or not host or wiz_is_ggc_host(host)) then
+		wiz_send_client_rst(desync)
+		if type(instance_cutoff_shim) == "function" then instance_cutoff_shim(ctx, desync) end
+		return VERDICT_DROP
+	end
+
+	if st and st.wiz_ggc_rst_sent then
+		return VERDICT_DROP
+	end
+
+	local maxseq = wiz_clamp(desync.arg and desync.arg.maxseq, 4096, 262144, 65536)
+	local out_seq = (type(pos_get) == "function") and (pos_get(desync, "s") or 0) or 0
+	if #data > 0 and out_seq <= maxseq and type(is_retransmission) == "function" and is_retransmission(desync) then
+		local rev_seq = (type(pos_get) == "function") and (pos_get(desync, "s", true) or 0) or 0
+		if rev_seq <= 1600 then
+			local is_first_piece = (type(replay_first) ~= "function") or replay_first(desync)
+			local cnt = (st and st.wiz_ggc_retrans) or 0
+			if is_first_piece then
+				cnt = cnt + 1
+				if st then st.wiz_ggc_retrans = cnt end
+			end
+			local heal = wiz_clamp(desync.arg and desync.arg.heal, 0, 1, 1)
+			local retrans_lim = wiz_clamp(desync.arg and desync.arg.retrans, 1, 5, 2)
+			if cnt == 1 and heal == 1 and desync.l7payload == "tls_client_hello" then
+				local sub_arg = { badsum = true, split = "midsld", overlap = 16, repeats = 1 }
+				if b_debug then DLOG("ggc_stall_guard: retrans #1 -> orthogonal sni_shadow_overlap heal") end
+				return sni_shadow_overlap(ctx, wiz_shallow_copy_desync(desync, sub_arg))
+			end
+			if cnt >= retrans_lim then
+				if st then st.wiz_ggc_rst_sent = true end
+				wiz_send_client_rst(desync)
+				if ip_rec and not (st and st.wiz_ggc_counted) then
+					if st then st.wiz_ggc_counted = true end
+					if (now - ip_rec.last_fail) > 120 then
+						ip_rec.fails = 0
+					end
+					ip_rec.fails = ip_rec.fails + 1
+					ip_rec.last_fail = now
+					local ban_fails = wiz_clamp(desync.arg and desync.arg.ban_fails, 1, 5, 2)
+					local ban_ttl = wiz_clamp(desync.arg and desync.arg.ban_ttl, 30, 3600, 600)
+					if ip_rec.fails >= ban_fails then
+						ip_rec.banned_until = now + ban_ttl
+						if b_debug then
+							DLOG("ggc_stall_guard: quarantined IP " .. tostring(ip) .. " for " .. ban_ttl .. "s")
+						end
+					end
+				end
+				if type(instance_cutoff_shim) == "function" then instance_cutoff_shim(ctx, desync) end
+				return VERDICT_DROP
+			end
+		end
+	end
+
+	return VERDICT_PASS
 end

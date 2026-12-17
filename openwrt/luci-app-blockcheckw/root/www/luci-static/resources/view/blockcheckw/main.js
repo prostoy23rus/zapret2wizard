@@ -2588,6 +2588,10 @@ return view.extend({
 			}
 			ytAutoStripEl.appendChild(E('span', { class: 'bcw-live-chip' },
 				'GGC: ' + (!ggcEn ? 'выкл' : (ggcCnt !== null ? (ggcCnt + ' правил RST') : 'активно'))));
+			ytAutoStripEl.appendChild(E('span', {
+				class: 'bcw-live-chip ok',
+				title: 'Встроенный страж в nfqws2 против пост-SYN TLS-blackhole на зарубежных GGC: ретрансмит #1 — авто-смена приёма, #2 — мгновенный локальный RST и карантин IP на 10 мин'
+			}, '🛡 Анти-залипание GGC'));
 			ytAutoStripEl.appendChild(E('span', { class: 'bcw-live-chip ok' }, 'сторож ' + iv + ' с'));
 		}
 
