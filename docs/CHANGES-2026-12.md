@@ -254,3 +254,10 @@
   - Для всех YouTube-профилей `uci2config` заменяет голый `--lua-desync=wssize:` на `--lua-desync=wssize_fixer:` и подключает `ggc_stall_guard` (опция `ggc_stall_guard='1'`).
   - В LuCI добавлен чип `🛡 Анти-залипание GGC`, а в диагностическом отчёте исправлена проверка `Reject-QUIC Status` по таблице `inet bcw_quic` и добавлена строка `GGC Stall Guard:`.
 - **Тесты:** расширен `tools/test_youtube_optimizations.sh` и добавлен `test_v0525_ggc_stall_guard_post_syn_blackhole_and_wssize_upgrade` (Lua + `uci2config` + `nfqws2 v1.0.9 --dry-run`).
+
+## 27. Исправление `--out-range=a` после `ggc_stall_guard`, защита автоприменения от сброса и conntrack-перехват `CLOSE`/`LAST_ACK` (`v0.52.6`)
+
+- **Критическое исправление `uci2config`:** после `--out-range=-s65536 --in-range=-s5556 --payload=all --lua-desync=ggc_stall_guard:...` теперь сбрасывается `--in-range=x --out-range=a` вместо `--out-range=x` (где `x` в `nfqws2` означает *NEVER* и выключал последующие `wssize_fixer`, `multidisorder`, `hostfakesplit` с `range_out=x0-x0`).
+- **Защита `cmd_apply` от фонового сброса (`blockcheckw-helper`):** `_scan_status_stale()` проверяет активный lock `/var/run/bcw_apply_runtime.lock` (`pid` жив и возраст `<= 360` с) и использует `min(status_age, log_age)` вместо одного только возраста `status.json`, чтобы канарейка/watchdog не делали `scan_force_reset` во время длинной фазы скана или автоприменения.
+- **Перехват реальных conntrack-зависаний OpenWrt (`dead_clusters.lua`):** `M.parse_conntrack_ggc()` расширен с `ESTABLISHED` на `FIN_WAIT`, `CLOSE_WAIT`, `LAST_ACK`, `CLOSE` при `orig.pkts >= 3` и `rep.bytes <= 600` (ловит потоки, где `SYN-ACK + 3 пустых ACK` дают `packets=4 bytes=240`).
+- **Тесты:** добавлен `test_v0526_scan_stale_respects_active_apply_lock` и `--debug=1` проверки `range_out=a0-` в `tools/test_v050_redesign.py`, а также кейсы `LAST_ACK`/`CLOSE` (`packets=10 bytes=826 ... packets=4 bytes=240`) в `tools/test_youtube_optimizations.sh`.

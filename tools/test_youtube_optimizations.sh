@@ -48,14 +48,19 @@ echo "$ct_out" | grep -Fxq "74.125.154.241" && { echo "FAIL: ESTABLISHED IP leak
 echo "$ct_out" | grep -Fxq "149.154.167.51" && { echo "FAIL: non-Google IP leaked"; exit 1; }
 echo "$ct_out" | grep -Fxq "74.125.111.99" && { echo "FAIL: port 80 IP leaked"; exit 1; }
 
-# Post-SYN TLS-blackhole ESTABLISHED with nf_conntrack_acct=1 counters + c.youtube.com parse_hosts
+# Post-SYN TLS-blackhole ESTABLISHED/CLOSE/LAST_ACK with nf_conntrack_acct=1 counters + c.youtube.com parse_hosts
 cat > "$TMP/nf_conntrack_acct" <<'EOF'
 ipv4     2 tcp      6 299 ESTABLISHED src=192.168.1.247 dst=173.194.183.230 sport=52001 dport=443 packets=4 bytes=912 src=173.194.183.230 dst=37.78.194.157 sport=443 dport=52001 packets=1 bytes=60 [ASSURED]
 ipv4     2 tcp      6 299 ESTABLISHED src=192.168.1.247 dst=173.194.160.164 sport=52002 dport=443 packets=3 bytes=740 src=173.194.160.164 dst=37.78.194.157 sport=443 dport=52002 packets=2 bytes=112
+ipv4     2 tcp      6 28 LAST_ACK src=192.168.0.12 dst=173.194.160.165 sport=35612 dport=443 packets=10 bytes=826 src=173.194.160.165 dst=192.168.0.12 sport=443 dport=35612 packets=4 bytes=240 [ASSURED] mark=1073741824
+ipv4     2 tcp      6 8 CLOSE src=192.168.1.229 dst=173.194.160.166 sport=58811 dport=443 packets=10 bytes=987 src=173.194.160.166 dst=192.168.0.12 sport=443 dport=58811 packets=4 bytes=240 [ASSURED] mark=1073741824
 ipv4     2 tcp      6 299 ESTABLISHED src=192.168.1.247 dst=188.128.79.19 sport=52003 dport=443 packets=25 bytes=3200 src=188.128.79.19 dst=37.78.194.157 sport=443 dport=52003 packets=48 bytes=62000 [ASSURED]
 ipv4     2 tcp      6 299 ESTABLISHED src=192.168.1.247 dst=74.125.154.241 sport=52004 dport=443 packets=20 bytes=2400 src=74.125.154.241 dst=37.78.194.157 sport=443 dport=52004 packets=40 bytes=58000 [ASSURED]
 EOF
 ct_acct=$("$LUA_BIN" "$DC_LUA" conntrack "$TMP/nf_conntrack_acct" "$TMP/excl" 16)
+echo "$ct_acct" | grep -Fxq "173.194.160.165" || { echo "FAIL: real OpenWrt LAST_ACK blackhole 173.194.160.165 not caught"; exit 1; }
+echo "$ct_acct" | grep -Fxq "173.194.160.166" || { echo "FAIL: real OpenWrt CLOSE blackhole 173.194.160.166 not caught"; exit 1; }
+echo "$ct_acct" | grep -Fxq "74.125.154.241" && { echo "FAIL: healthy flow 74.125.154.241 falsely caught"; exit 1; }
 echo "$ct_acct" | grep -Fxq "173.194.183.230" || { echo "FAIL: post-SYN TLS-blackhole ESTABLISHED 173.194.183.230 not detected"; exit 1; }
 echo "$ct_acct" | grep -Fxq "173.194.160.164" || { echo "FAIL: post-SYN TLS-blackhole ESTABLISHED 173.194.160.164 not detected"; exit 1; }
 echo "$ct_acct" | grep -Fxq "74.125.154.241" && { echo "FAIL: healthy ESTABLISHED 74.125.154.241 falsely flagged"; exit 1; }

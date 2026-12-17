@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.52.6] (2026-12-17)
+- **Исправление применения стратегий (`uci2config`):** исправлена критическая регрессия `v0.52.5`, при которой после `--lua-desync=ggc_stall_guard` сбрасывался диапазон `--out-range=x` вместо `--out-range=a`, из-за чего все последующие функции обхода (`wssize_fixer`, `multidisorder`, `hostfakesplit` и др.) получали `range_out=x0-x0` и не срабатывали на реальном трафике `nfqws2`.
+- **Защита автоприменения от преждевременного сброса (`blockcheckw-helper`):** `_scan_status_stale()` теперь проверяет активный lock `/var/run/bcw_apply_runtime.lock` (`pid` жив и возраст lock ≤ 360 с) и свежесть лога прогона (`min(status_age, log_age)`), поэтому долгий подбор или `cmd_apply` больше не обрывается фоновой проверкой канарейки с ложным статусом «Подбор сброшен / Новых рабочих стратегий нет».
+- **Расширенный перехват мёртвых GGC в conntrack (`dead_clusters.lua`):** `parse_conntrack_ggc` теперь распознаёт реальные пост-SYN зависания OpenWrt в состояниях `FIN_WAIT`, `CLOSE_WAIT`, `LAST_ACK` и `CLOSE` (`orig.pkts >= 3` и `rep.bytes <= 600` при ответных `SYN-ACK` + пустых `ACK`), добавляя недоступные кластеры в `table inet dead_ggc` для мгновенного `TCP RST`.
+
 ## [0.52.5] (2026-12-17)
 - **feat(lua,youtube):** в собственный Lua-движок ([zapret-wizard-dpi.lua](file:///e:/AI/zapret2wizard/openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua/zapret-wizard-dpi.lua)) внедрена новая техника реального времени **`ggc_stall_guard`** (3-уровневая защита от многоминутных зависаний YouTube «белым колёсиком» на зарубежных/резервных GGC-узлах, где ТСПУ пропускает `TCP SYN-ACK`, а затем глухо дропает TLS по IP-адресу):
   - на 1-м ретрансмите при `<=1600 Б` ответа от сервера выполняет ортогональное самолечение в текущем потоке (`sni_shadow_overlap`);

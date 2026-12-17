@@ -10721,14 +10721,34 @@ _scan_status_stale() {
             return 1
         fi
     fi
-    local f="/tmp/blockcheckw_status.json" age=999999
+    # Active apply (e.g. Auto-apply right after scan) must NEVER be killed by
+    # canary_run -> scan_busy() -> scan_force_reset!
+    local _alock="${BCW_APPLY_LOCK_DIR:-/var/run/bcw_apply_runtime.lock}"
+    if [ -d "$_alock" ]; then
+        local _ap _al_age=0 _al_ts
+        _ap=$(cat "$_alock/pid" 2>/dev/null || true)
+        _al_ts=$(cat "$_alock/ts" 2>/dev/null || true)
+        case "$_al_ts" in ''|*[!0-9]*) _al_ts=$(date -r "$_alock" +%s 2>/dev/null || echo 0) ;; esac
+        _al_age=$(( $(date +%s) - _al_ts ))
+        if [ -n "$_ap" ] && kill -0 "$_ap" 2>/dev/null && [ "$_al_age" -le 360 ]; then
+            return 1
+        fi
+    fi
+    local f="${BCW_STATUS_FILE:-/tmp/blockcheckw_status.json}" age=999999
+    local lf="${BCW_RUN_LOG_FILE:-${LOG_FILE:-/tmp/blockcheckw_run.log}}"
+    local now=$(date +%s)
     if [ -f "$f" ]; then
-        age=$(( $(date +%s) - $(date -r "$f" +%s 2>/dev/null || echo 0) ))
+        age=$(( now - $(date -r "$f" +%s 2>/dev/null || echo 0) ))
         if grep -q '"status":"\(done\|error\|idle\)"' "$f" 2>/dev/null; then
             local lock_age=999999
-            [ -d /var/run/bcw_scan.lock ] && lock_age=$(( $(date +%s) - $(date -r /var/run/bcw_scan.lock +%s 2>/dev/null || echo 0) ))
+            local _sl="${BCW_SCAN_LOCK_DIR:-/var/run/bcw_scan.lock}"
+            [ -d "$_sl" ] && lock_age=$(( now - $(date -r "$_sl" +%s 2>/dev/null || echo 0) ))
             [ "$lock_age" -gt 60 ] && return 0
         fi
+    fi
+    if [ -f "$lf" ]; then
+        local log_age=$(( now - $(date -r "$lf" +%s 2>/dev/null || echo 0) ))
+        [ "$log_age" -lt "$age" ] && age="$log_age"
     fi
     [ "$age" -gt 180 ] && return 0
     return 1

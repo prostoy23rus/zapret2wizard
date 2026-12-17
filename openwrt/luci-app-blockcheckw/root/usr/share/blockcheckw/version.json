@@ -1,11 +1,11 @@
 {
-  "version": "0.52.5",
+  "version": "0.52.6",
   "release_date": "2026-12-17",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(lua,youtube): внедрена новая техника реального времени `ggc_stall_guard` в `nfqws2` ([zapret-wizard-dpi.lua]) — автоматически лечит пост-SYN TLS-blackhole и многоминутные зависания YouTube («белое колёсико») на зарубежных/резервных GGC-узлах (`*.googlevideo.com`, `*.c.youtube.com`): 1-й ретрансмит → ортогональный обход `sni_shadow_overlap`, 2-й ретрансмит при 0 ответа сервера → мгновенный локальный `TCP RST` (переключение SABR за ~50 мс вместо 2–5 минут ожидания) + оперативный карантин мёртвого IP на 10 мин",
-    "feat(ggc,conntrack): `dead_clusters.lua` расширен на хосты `*.c.youtube.com` и на детекцию `ESTABLISHED` с пост-SYN TLS-blackhole по счётчикам `packets=/bytes=` (включая включение `net.netfilter.nf_conntrack_acct=1` в `init.d/zapret2wizard`)",
-    "perf(youtube,uci2config): голый `--lua-desync=wssize:` в профилях YouTube автоматически заменяется на `--lua-desync=wssize_fixer:` (убирает постоянное 4× занижение TCP Window Scale и ускоряет старт видео), по умолчанию подключён `ggc_stall_guard='1'`, добавлен бейдж «🛡 Анти-залипание GGC» в LuCI и исправлен вывод `Reject-QUIC Status` (`inet bcw_quic`) в диагностическом отчёте"
+    "fix(uci2config): исправлена регрессия v0.52.5 с `--out-range=x` после `--lua-desync=ggc_stall_guard` (заменено на `--out-range=a`), из-за которой отключались последующие функции обхода (`range_out=x0-x0`)",
+    "fix(helper,scanner): `_scan_status_stale()` больше не сбрасывает активный подбор/автоприменение при живом `/var/run/bcw_apply_runtime.lock` (`<= 360` с) или свежем логе прогона",
+    "fix(dead_clusters): `parse_conntrack_ggc` перехватывает пост-SYN TLS-blackhole GGC в состояниях `FIN_WAIT`/`CLOSE_WAIT`/`LAST_ACK`/`CLOSE` (`orig.pkts >= 3`, `rep.bytes <= 600`) для мгновенного `TCP RST`"
   ]
 }

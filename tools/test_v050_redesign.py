@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -1171,6 +1172,7 @@ printf '%s\n' "$NFQWS2_OPT"
         dry_cmd = [
             str(nfqws_dry),
             "--dry-run",
+            "--debug=1",
             "--qnum=64001",
             f"--lua-init=@{lua_dir / 'zapret-lib.lua'}",
             f"--lua-init=@{lua_dir / 'zapret-antidpi.lua'}",
@@ -1179,7 +1181,13 @@ printf '%s\n' "$NFQWS2_OPT"
         ] + nfq_opt.split()
         r_dry = subprocess.run(dry_cmd, capture_output=True, text=True, timeout=15)
         self.assertEqual(r_dry.returncode, 0, r_dry.stderr + r_dry.stdout)
-        self.assertNotIn("failed to register", r_dry.stderr.lower())
+        dry_out = r_dry.stdout + r_dry.stderr
+        self.assertNotIn("failed to register", dry_out.lower())
+        self.assertIn("ggc_stall_guard(", dry_out)
+        self.assertIn("range_out=a0-s65536", dry_out)
+        self.assertIn("wssize_fixer(", dry_out)
+        self.assertIn("range_out=a0-a0", dry_out)
+        self.assertNotIn("range_out=x0-x0", dry_out)
 
         # 3) helper Reject-QUIC diagnostic fix & main.js badge
         helper_src = (ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/blockcheckw-helper").read_text(encoding="utf-8")
@@ -1187,6 +1195,43 @@ printf '%s\n' "$NFQWS2_OPT"
         self.assertIn("GGC Stall Guard:", helper_src)
         js = (ROOT / "openwrt/luci-app-blockcheckw/root/www/luci-static/resources/view/blockcheckw/main.js").read_text(encoding="utf-8")
         self.assertIn("Анти-залипание GGC", js)
+
+    def test_v0526_scan_stale_respects_active_apply_lock(self):
+        tdir = Path(tempfile.mkdtemp(prefix="bcw-stale-lock-"))
+        self.addCleanup(shutil.rmtree, tdir, True)
+        alock = tdir / "apply.lock"
+        alock.mkdir(parents=True, exist_ok=True)
+        (alock / "pid").write_text(str(os.getpid()), encoding="utf-8")
+        (alock / "ts").write_text(str(int(time.time())), encoding="utf-8")
+        st_file = tdir / "status.json"
+        st_file.write_text('{"status":"running"}', encoding="utf-8")
+        old_ts = time.time() - 600
+        os.utime(st_file, (old_ts, old_ts))
+        slock = tdir / "scan.lock"
+        slock.mkdir(parents=True, exist_ok=True)
+
+        # When active apply lock holds a live PID, _scan_status_stale MUST return non-zero (not stale)
+        r = self.run_helper_sh(f"""
+export BCW_APPLY_LOCK_DIR="{alock}"
+export BCW_STATUS_FILE="{st_file}"
+export BCW_RUN_LOG_FILE="{tdir}/missing.log"
+export BCW_SCAN_LOCK_DIR="{slock}"
+_scan_status_stale && echo STALE || echo ACTIVE
+""")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.strip().splitlines()[-1], "ACTIVE")
+
+        # After apply lock is removed and status is >180s old without log activity -> STALE
+        shutil.rmtree(alock)
+        r2 = self.run_helper_sh(f"""
+export BCW_APPLY_LOCK_DIR="{alock}"
+export BCW_STATUS_FILE="{st_file}"
+export BCW_RUN_LOG_FILE="{tdir}/missing.log"
+export BCW_SCAN_LOCK_DIR="{slock}"
+_scan_status_stale && echo STALE || echo ACTIVE
+""")
+        self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+        self.assertEqual(r2.stdout.strip().splitlines()[-1], "STALE")
 
 
 if __name__ == "__main__":
