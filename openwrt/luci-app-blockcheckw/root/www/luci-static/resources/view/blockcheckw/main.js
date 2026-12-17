@@ -67,6 +67,8 @@ function longJobTitle(args) {
 		selftest: 'диагностику',
 		speedtest: 'замер скорости',
 		youtube_audit: 'проверку YouTube',
+		deep_diag: 'глубокую диагностику DPI и видеопотока YouTube',
+		yt_delivery: 'проверку видеопотока YouTube (GGC)',
 		service_overlap_audit: 'проверку пересечений со службами',
 		strategy_compare: 'сравнение стратегий',
 		fix_ytapi: 'починку API YouTube',
@@ -4136,28 +4138,19 @@ return view.extend({
 		// ===== Класс ТСПУ провайдера (tspu_class) =====
 		var tspuPollActive = false;
 		var tspuStartTs = 0;
+		var tspuDetailsEl = null;
 		var tspuMetaPillEl = E('span', { class: 'bcw-live-chip', style: 'display:none;' }, '');
 		var btnTspuRun = E('button', {
 			type: 'button',
 			id: 'bcw-tspu-run-btn',
-			class: 'bcw-diag-btn bcw-diag-btn-primary',
+			class: 'bcw-diag-btn',
+			title: 'Активный прогон 34-стратегического каталога (~2 мин, приостановит службу на время проверки)',
 			click: function() { startTspuClass(); }
-		}, '🧬 Определить класс ТСПУ');
+		}, '🧬 Класс ТСПУ (34 теста)');
 		var tspuBodyEl = E('div', { style: 'display: flex; flex-direction: column; gap: 12px;' }, [
-			E('div', { class: 'bcw-diag-card-desc' }, 'Отчёт пока не сформирован. Нажмите «🧬 Определить класс ТСПУ», чтобы проверить реакцию сети на нарезку, фейки и фулинг.')
+			E('div', { class: 'bcw-diag-card-desc' }, 'Отчёт пока не сформирован. Нажмите «🧬 Класс ТСПУ (34 теста)», чтобы проверить реакцию сети на нарезку, фейки и фулинг.')
 		]);
-		var tspuCard = E('div', { id: 'bcw-tspu-card', class: 'bcw-card bcw-diag-card bcw-diag-card-full' }, [
-			E('div', { class: 'bcw-diag-card-hdr' }, [
-				E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;' }, [
-					E('h3', { class: 'bcw-diag-card-title' }, '🧬 Класс ТСПУ провайдера'),
-					tspuMetaPillEl
-				]),
-				btnTspuRun
-			]),
-			E('div', { class: 'bcw-diag-card-desc' },
-				'Прогоняет 34-стратегический диагностический каталог по выбранному домену и определяет чувствительность ТСПУ к нарезке, фейкам и фулингу.'),
-			tspuBodyEl
-		]);
+		var tspuCard = E('div', { id: 'bcw-tspu-card', style: 'display:none;' }, []);
 
 		function fmtTspuResult(d) {
 			if (!d || d.ok !== true) {
@@ -4225,6 +4218,7 @@ return view.extend({
 		}
 
 		function renderTspuProgress(percent, phase) {
+			if (tspuDetailsEl) tspuDetailsEl.setAttribute('open', 'open');
 			var pct = Math.max(5, Math.min(98, Number(percent) || 15));
 			var elapsed = tspuStartTs ? (' · ' + formatDuration(Date.now() - tspuStartTs)) : '';
 			tspuMetaPillEl.className = 'bcw-live-chip warn';
@@ -4251,11 +4245,11 @@ return view.extend({
 					if (r.error && !/не выполнялась/i.test(r.error)) {
 						tspuBodyEl.appendChild(E('div', { style: 'color: var(--bcw-danger); font-size: 12.5px;' }, '⚠ ' + r.error));
 					} else {
-						tspuBodyEl.appendChild(E('div', { class: 'bcw-diag-card-desc' }, 'Отчёт пока не сформирован. Нажмите «🧬 Определить класс ТСПУ», чтобы проверить реакцию сети на нарезку, фейки и фулинг.'));
+						tspuBodyEl.appendChild(E('div', { class: 'bcw-diag-card-desc' }, 'Отчёт пока не сформирован. Нажмите «🧬 Класс ТСПУ (34 теста)», чтобы проверить реакцию сети на нарезку, фейки и фулинг.'));
 					}
-					tspuBodyEl.appendChild(buildTspuDetailsHint());
 					return;
 				}
+				if (tspuDetailsEl) tspuDetailsEl.setAttribute('open', 'open');
 				var timeStr = '';
 				if (r.time > 0) {
 					try {
@@ -4305,7 +4299,6 @@ return view.extend({
 						ul
 					]));
 				}
-				tspuBodyEl.appendChild(buildTspuDetailsHint());
 			}).catch(function() { if (!loadTspuReport._retried) { loadTspuReport._retried = true; setTimeout(loadTspuReport, 2500); } });
 		}
 
@@ -4325,10 +4318,9 @@ return view.extend({
 							if (tries > 200) {
 								tspuPollActive = false;
 								btnTspuRun.disabled = false;
-								btnTspuRun.textContent = '🧬 Определить класс ТСПУ';
+								btnTspuRun.textContent = '🧬 Класс ТСПУ (34 теста)';
 								tspuBodyEl.innerHTML = '';
 								tspuBodyEl.appendChild(E('div', { style: 'color:var(--bcw-warn);font-size:12.5px;' }, '⚠ Превышено время ожидания классификации.'));
-								tspuBodyEl.appendChild(buildTspuDetailsHint());
 								resolve(null);
 								return;
 							}
@@ -4337,14 +4329,13 @@ return view.extend({
 						} else {
 							tspuPollActive = false;
 							btnTspuRun.disabled = false;
-							btnTspuRun.textContent = '🧬 Определить класс ТСПУ';
+							btnTspuRun.textContent = '🧬 Класс ТСПУ (34 теста)';
 							if (st.state === 'error') {
 								tspuMetaPillEl.className = 'bcw-live-chip err';
 								tspuMetaPillEl.textContent = '✗ Ошибка';
 								tspuMetaPillEl.style.display = 'inline-flex';
 								tspuBodyEl.innerHTML = '';
 								tspuBodyEl.appendChild(E('div', { style: 'color:var(--bcw-danger);font-size:12.5px;font-weight:600;' }, '✗ ' + (st.phase || 'Ошибка классификации ТСПУ')));
-								tspuBodyEl.appendChild(buildTspuDetailsHint());
 							} else {
 								loadTspuReport();
 								try { if (typeof refreshLiveHealth === 'function') refreshLiveHealth(); } catch (e) {}
@@ -4356,7 +4347,7 @@ return view.extend({
 						if (tries > 200) {
 							tspuPollActive = false;
 							btnTspuRun.disabled = false;
-							btnTspuRun.textContent = '🧬 Определить класс ТСПУ';
+							btnTspuRun.textContent = '🧬 Класс ТСПУ (34 теста)';
 							resolve(null);
 							return;
 						}
@@ -6253,6 +6244,295 @@ return view.extend({
 			]);
 		}
 
+		var triggerDeepYtProbe = null;
+
+		function buildDeepDpiDiagCard() {
+			var statusChip = E('span', { class: 'bcw-live-chip' }, 'Не проверялось');
+			var metaEl = E('div', { style: 'font-size:12px;color:var(--bcw-text-muted);display:flex;flex-wrap:wrap;gap:6px;align-items:center;' }, '');
+			var bodyEl = E('div', { style: 'display:flex;flex-direction:column;gap:10px;' }, '');
+			var runFullBtn = E('button', { type: 'button', class: 'bcw-diag-btn bcw-diag-btn-primary', id: 'bcw-deep-diag-btn' }, '▶ Быстрая диагностика (~15 с)');
+			var runYtBtn = E('button', { type: 'button', class: 'bcw-diag-btn', id: 'bcw-yt-delivery-btn' }, '🎬 Видеопоток YouTube (~5 с)');
+
+			function badgeClsForOverall(st) {
+				if (st === 'OK' || st === 'DELIVERY_OK' || st === 'FALLBACK_OK') return 'ok';
+				if (st === 'DELIVERY_SLOW' || st === 'FALLBACK_SLOW' || st === 'PARTIAL_TLS' || st === 'STALE_CONTEXT') return 'warn';
+				return 'bad';
+			}
+
+			function overallLabel(st) {
+				var m = {
+					OK: '✓ Аномалий не найдено',
+					STALE_CONTEXT: '⚠ Маршрут изменился во время теста',
+					SPOOF_SUSPECT: '🔴 Подозрение на подмену DNS',
+					TCP16_DROP: '🔴 Обрыв TCP 16–20 КБ (ТСПУ)',
+					DPI_POST_HS: '🔴 Сброс после TLS handshake (RST_POST)',
+					DPI_BLOCK: '🔴 Сброс TLS после ClientHello (RST_CH)',
+					DELIVERY_STALLS: '🟠 Залипание видеопотока (паузы >= 500 мс)',
+					DELIVERY_SLOW: '🟡 Медленный видеопоток GGC',
+					DELIVERY_BLOCKED: '🔴 Видеопоток YouTube заблокирован',
+					DELIVERY_OK: '✓ Видеопоток GGC в норме',
+					FALLBACK_OK: '✓ Резервный тест статики OK',
+					FALLBACK_SLOW: '🟡 Низкая скорость (fallback)',
+					FALLBACK_STALLS: '🟠 Паузы на статике (fallback)',
+					FALLBACK_FAIL: '🔴 Ошибка fallback-проверки',
+					PARTIAL_TLS: '🟡 Частичная блокировка TLS (1.2 vs 1.3)'
+				};
+				return m[st] || st || 'Неизвестно';
+			}
+
+			function tcp16Meta(st) {
+				if (st === 'TCP16_OK') return { cls: 'ok', text: '✓ TCP 16–20 КБ: OK (порог >= 32 КБ пройден)' };
+				if (st === 'TCP16_DROP') return { cls: 'bad', text: '🔴 TCP 16–20 КБ: ОБРЫВ В ОКНЕ 12–24 КБ' };
+				if (st === 'TCP16_INCONCLUSIVE') return { cls: 'warn', text: '⚪ TCP 16–20 КБ: короткий EOF (не ТСПУ)' };
+				return { cls: 'bad', text: '🔴 TCP 16–20 КБ: ошибка соединения' };
+			}
+
+			function shortCell(st) {
+				if (st === 'TCP_TIMEOUT') return 'TIMEOUT';
+				return st || '?';
+			}
+
+			function cellStyle(st) {
+				if (st === 'OK') return 'color:#4ec9b0;font-weight:600;';
+				if (st === 'RST_POST' || st === 'DRP_POST' || st === 'RST_CH' || st === 'DRP_CH' || st === 'TCP_RST' || st === 'SPOOF_SUSPECT' || st === 'DOH_BLOCK')
+					return 'color:#f44747;font-weight:700;';
+				if (st === 'DIFFERENT_POOL' || st === 'PARTIAL_TLS' || st === 'TLS_ALERT')
+					return 'color:#dcdcaa;font-weight:600;';
+				return 'color:var(--bcw-text-muted);';
+			}
+
+			function renderYoutubeSection(yt) {
+				if (!yt) return null;
+				var okCls = badgeClsForOverall(yt.status);
+				var modeText = yt.stream_mode === 'videoplayback'
+					? ('Реальный видеопоток (' + (yt.extraction_source || 'innertube') + ')')
+					: ('Fallback-статика (' + (yt.extraction_status || 'CIPHER_REQUIRED') + ')');
+				var ggcText = yt.ggc_cluster
+					? (yt.ggc_cluster + (yt.ggc_204_ms != null ? (' · /generate_204: ' + yt.ggc_204_ms + ' мс') : ''))
+					: 'не определён';
+				return E('div', {
+					style: 'border:1px solid var(--bcw-border-sub);border-radius:10px;padding:12px 14px;background:rgba(0,0,0,0.12);display:flex;flex-direction:column;gap:8px;'
+				}, [
+					E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;' }, [
+						E('div', { style: 'font-size:13px;font-weight:700;color:var(--bcw-text-title);' }, '🎬 Доставка видео YouTube (256 КБ Range)'),
+						E('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;' }, [
+							E('span', { class: 'bcw-live-chip ' + okCls }, overallLabel(yt.status)),
+							E('span', { class: 'bcw-live-chip' }, modeText)
+						])
+					]),
+					E('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;' }, [
+						E('div', { style: 'background:rgba(0,0,0,0.18);border-radius:6px;padding:8px 10px;' }, [
+							E('div', { style: 'font-size:11px;color:var(--bcw-text-muted);' }, 'TTFB'),
+							E('div', { style: 'font-size:14px;font-weight:700;color:var(--bcw-text-title);' }, String(yt.ttfb_ms || 0) + ' мс')
+						]),
+						E('div', { style: 'background:rgba(0,0,0,0.18);border-radius:6px;padding:8px 10px;' }, [
+							E('div', { style: 'font-size:11px;color:var(--bcw-text-muted);' }, 'Goodput (чистая)'),
+							E('div', { style: 'font-size:14px;font-weight:700;color:var(--bcw-text-title);' }, String(yt.median_goodput_mbps || yt.goodput_mbps || 0) + ' Мбит/с')
+						]),
+						E('div', { style: 'background:rgba(0,0,0,0.18);border-radius:6px;padding:8px 10px;' }, [
+							E('div', { style: 'font-size:11px;color:var(--bcw-text-muted);' }, 'Макс. пауза'),
+							E('div', { style: 'font-size:14px;font-weight:700;color:' + ((yt.max_gap_ms || 0) >= 500 ? '#f44747' : 'var(--bcw-text-title)') + ';' }, String(yt.max_gap_ms || 0) + ' мс')
+						]),
+						E('div', { style: 'background:rgba(0,0,0,0.18);border-radius:6px;padding:8px 10px;' }, [
+							E('div', { style: 'font-size:11px;color:var(--bcw-text-muted);' }, 'Залипания (>=500мс)'),
+							E('div', { style: 'font-size:14px;font-weight:700;color:' + ((yt.stall_count || 0) > 0 ? '#f44747' : 'var(--bcw-text-title)') + ';' }, String(yt.stall_count || 0) + ' (' + String(yt.samples_count || 1) + ' пробы)')
+						])
+					]),
+					E('div', { style: 'font-size:11.5px;color:var(--bcw-text-muted);display:flex;flex-wrap:wrap;gap:12px;' }, [
+						E('span', {}, 'GGC: ' + ggcText),
+						E('span', { style: 'font-family:ui-monospace,monospace;' }, 'Узел: ' + (yt.stream_host || '—')),
+						E('span', {}, 'HTTP ' + String(yt.http_code || 0) + ' · ' + String(yt.bytes || 0) + ' Б')
+					])
+				]);
+			}
+
+			function renderDeepDiag(d, isYtOnly) {
+				metaEl.innerHTML = '';
+				bodyEl.innerHTML = '';
+				if (!d || !d.ok) {
+					statusChip.className = 'bcw-live-chip warn';
+					statusChip.textContent = 'Ошибка';
+					metaEl.textContent = '✗ Не удалось выполнить глубокую диагностику.';
+					return;
+				}
+				var overall = isYtOnly ? (d.status || 'UNKNOWN') : (d.overall_status || 'OK');
+				statusChip.className = 'bcw-live-chip ' + badgeClsForOverall(overall);
+				statusChip.textContent = overallLabel(overall);
+
+				if (d.checked_at) {
+					try {
+						metaEl.appendChild(E('span', { style: 'font-size:11.5px;' }, 'Проверено: ' + new Date(d.checked_at * 1000).toLocaleTimeString()));
+					} catch (e) {}
+				}
+
+				if (isYtOnly) {
+					var ytCard = renderYoutubeSection(d);
+					if (ytCard) bodyEl.appendChild(ytCard);
+					return;
+				}
+
+				if (d.context_stable === false) {
+					metaEl.appendChild(E('span', { class: 'bcw-live-chip warn' }, '⚠ Контекст маршрута/стратегии менялся во время теста'));
+				} else {
+					metaEl.appendChild(E('span', { class: 'bcw-live-chip ok' }, 'Маршрут стабилен'));
+				}
+
+				var ytNode = renderYoutubeSection(d.youtube_delivery);
+				if (ytNode) bodyEl.appendChild(ytNode);
+
+				if (d.tcp16) {
+					var tm = tcp16Meta(d.tcp16.status);
+					bodyEl.appendChild(E('div', {
+						style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border:1px solid var(--bcw-border-sub);border-radius:8px;background:rgba(0,0,0,0.1);font-size:12px;'
+					}, [
+						E('span', { class: 'bcw-live-chip ' + tm.cls }, tm.text),
+						E('span', { style: 'color:var(--bcw-text-muted);font-family:ui-monospace,monospace;' },
+							String(d.tcp16.bytes || 0) + ' Б · ' + (d.tcp16.host || '—'))
+					]));
+				}
+
+				if (d.tls_matrix && Array.isArray(d.tls_matrix.rows) && d.tls_matrix.rows.length) {
+					var rs = d.tls_matrix.rst_stats || {};
+					var hasTlsIssue = (rs.rst_ch || 0) + (rs.drp_ch || 0) + (rs.rst_post || 0) + (rs.drp_post || 0) + (rs.partial_tls || 0) > 0;
+					var tlsDet = E('details', {
+						style: 'border:1px solid var(--bcw-border-sub);border-radius:10px;padding:8px 12px;'
+					});
+					if (hasTlsIssue) tlsDet.setAttribute('open', 'open');
+					tlsDet.appendChild(E('summary', {
+						style: 'cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;font-weight:600;color:var(--bcw-text-title);list-style:none;'
+					}, [
+						E('span', {}, '🛡 Матрица HTTP / TLS 1.2 / TLS 1.3 (RST_CH vs RST_POST)'),
+						E('span', { class: 'bcw-live-chip ' + ((rs.rst_ch || 0) > 0 ? 'bad' : 'ok') }, 'RST_CH: ' + (rs.rst_ch || 0)),
+						E('span', { class: 'bcw-live-chip ' + ((rs.rst_post || 0) > 0 ? 'bad' : 'ok') }, 'RST_POST: ' + (rs.rst_post || 0)),
+						E('span', { class: 'bcw-live-chip ' + ((rs.partial_tls || 0) > 0 ? 'warn' : 'ok') }, 'TLS част.: ' + (rs.partial_tls || 0))
+					]));
+					var tlsRows = E('div', { style: 'margin-top:8px;display:flex;flex-direction:column;gap:4px;' });
+					d.tls_matrix.rows.forEach(function(r) {
+						tlsRows.appendChild(E('div', {
+							style: 'display:grid;grid-template-columns:minmax(150px,1.4fr) minmax(96px,auto) minmax(96px,auto) minmax(96px,auto) minmax(105px,auto);gap:8px;align-items:center;font-family:ui-monospace,monospace;font-size:11.5px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,0.14);overflow-x:auto;'
+						}, [
+							E('span', { style: 'color:var(--bcw-text-title);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' }, r.host),
+							E('span', { style: cellStyle(r.http) + 'white-space:nowrap;' }, 'HTTP:' + shortCell(r.http)),
+							E('span', { style: cellStyle(r.tls12) + 'white-space:nowrap;' }, '1.2:' + shortCell(r.tls12)),
+							E('span', { style: cellStyle(r.tls13) + 'white-space:nowrap;' }, '1.3:' + shortCell(r.tls13)),
+							E('span', { style: cellStyle(r.verdict === 'OK' ? 'OK' : 'RST_CH') + 'white-space:nowrap;' }, r.verdict || '')
+						]));
+					});
+					tlsDet.appendChild(tlsRows);
+					bodyEl.appendChild(tlsDet);
+				}
+
+				if (d.dns_compare && Array.isArray(d.dns_compare.rows) && d.dns_compare.rows.length) {
+					var ds = d.dns_compare.summary || {};
+					var hasDnsIssue = (ds.spoof_suspect || 0) > 0 || (ds.doh_block || 0) > 0;
+					var dnsDet = E('details', {
+						style: 'border:1px solid var(--bcw-border-sub);border-radius:10px;padding:8px 12px;'
+					});
+					if (hasDnsIssue) dnsDet.setAttribute('open', 'open');
+					dnsDet.appendChild(E('summary', {
+						style: 'cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;font-weight:600;color:var(--bcw-text-title);list-style:none;'
+					}, [
+						E('span', {}, '🌐 DNS A / AAAA: Системный vs DoH'),
+						E('span', { class: 'bcw-live-chip ' + ((ds.spoof_suspect || 0) > 0 ? 'bad' : 'ok') }, 'Подмена: ' + (ds.spoof_suspect || 0)),
+						E('span', { class: 'bcw-live-chip ' + ((ds.doh_block || 0) > 0 ? 'warn' : 'ok') }, 'DoH блок: ' + (ds.doh_block || 0)),
+						E('span', { class: 'bcw-live-chip' }, 'CDN-пулы: ' + (ds.different_pool || 0))
+					]));
+					var dnsRows = E('div', { style: 'margin-top:8px;display:flex;flex-direction:column;gap:4px;' });
+					d.dns_compare.rows.forEach(function(r) {
+						var sysStr = (r.system && r.system.length) ? r.system.slice(0, 2).join(',') : '—';
+						var dohStr = (r.doh && r.doh.length) ? r.doh.slice(0, 2).join(',') : '—';
+						dnsRows.appendChild(E('div', {
+							style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;font-family:ui-monospace,monospace;font-size:11.5px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,0.14);'
+						}, [
+							E('span', { style: 'color:var(--bcw-text-title);font-weight:600;min-width:170px;' }, r.host + ' [' + r.type + ']'),
+							E('span', { style: cellStyle(r.status) }, r.status),
+							E('span', { style: 'color:var(--bcw-text-muted);' }, 'sys=' + sysStr + ' · doh=' + dohStr)
+						]));
+					});
+					dnsDet.appendChild(dnsRows);
+					bodyEl.appendChild(dnsDet);
+				}
+
+				if (Array.isArray(d.recommendations) && d.recommendations.length) {
+					var recWrap = E('div', {
+						style: 'padding:10px 12px;border-left:3px solid var(--bcw-accent);background:rgba(86,157,245,0.08);border-radius:6px;font-size:12px;color:var(--bcw-text-main);display:flex;flex-direction:column;gap:4px;'
+					}, [E('strong', { style: 'color:var(--bcw-text-title);' }, 'Рекомендации:')].concat(
+						d.recommendations.map(function(txt) { return E('div', {}, '• ' + txt); })
+					));
+					bodyEl.appendChild(recWrap);
+				}
+			}
+
+			function runDeep(mode) {
+				var isYt = (mode === 'yt_delivery');
+				runFullBtn.disabled = true;
+				runYtBtn.disabled = true;
+				statusChip.className = 'bcw-live-chip';
+				statusChip.textContent = isYt ? '⏳ Замер видеопотока…' : '⏳ Идёт диагностика…';
+				metaEl.textContent = isYt
+					? '⏳ Извлекаю поток YouTube (Innertube) и замеряю 256 КБ чанками на GGC…'
+					: '⏳ Проверяю GGC-видеопоток, TCP 16–20 КБ, TLS 1.2/1.3 (RST_CH/RST_POST) и DNS A/AAAA vs DoH…';
+				var args = isYt ? ['yt_delivery'] : ['deep_diag'];
+				runLongHelper(args, isYt ? 45 : 90).then(function(res) {
+					runFullBtn.disabled = false;
+					runYtBtn.disabled = false;
+					if (res && res.cancelled) {
+						statusChip.className = 'bcw-live-chip warn';
+						statusChip.textContent = 'Отменено';
+						metaEl.textContent = '⏹ Диагностика отменена пользователем.';
+						return;
+					}
+					var d = null;
+					try { d = JSON.parse((res && res.stdout) || '{}'); } catch (e) {}
+					renderDeepDiag(d, isYt);
+				}).catch(function() {
+					runFullBtn.disabled = false;
+					runYtBtn.disabled = false;
+					statusChip.className = 'bcw-live-chip bad';
+					statusChip.textContent = 'Ошибка';
+					metaEl.textContent = '✗ Ошибка запуска глубокой диагностики';
+				});
+			}
+
+			triggerDeepYtProbe = function() { runDeep('yt_delivery'); };
+			runFullBtn.addEventListener('click', function() { runDeep('deep_diag'); });
+			runYtBtn.addEventListener('click', function() { runDeep('yt_delivery'); });
+
+			setTimeout(function() {
+				fs.exec(HELPER_BIN, ['deep_diag', '--cached-only']).then(function(res) {
+					var d = null;
+					try { d = JSON.parse((res && res.stdout) || '{}'); } catch (e) {}
+					if (d && d.ok) renderDeepDiag(d, false);
+					else metaEl.textContent = 'Нажмите «▶ Быстрая диагностика (~15 с)» для проверки видеопотока YouTube, TCP 16–20 КБ, TLS и DNS без остановки службы — или «🧬 Класс ТСПУ (34 теста)» для глубокого профиля ТСПУ.';
+				}).catch(function() {});
+			}, 1700);
+
+			tspuDetailsEl = E('details', {
+				style: 'border:1px solid var(--bcw-border-sub);border-radius:10px;padding:10px 12px;background:rgba(0,0,0,0.08);'
+			}, [
+				E('summary', {
+					style: 'cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--bcw-text-title);list-style:none;'
+				}, [
+					E('span', {}, '🧬 Класс ТСПУ провайдера (каталог 34 стратегий · приостанавливает службу)'),
+					tspuMetaPillEl
+				]),
+				E('div', { style: 'margin-top:10px;' }, [tspuBodyEl])
+			]);
+
+			return E('div', { class: 'bcw-card bcw-diag-card bcw-diag-card-full', id: 'bcw-deep-diag-card' }, [
+				E('div', { class: 'bcw-diag-card-hdr' }, [
+					E('h3', { class: 'bcw-diag-card-title' }, '🔬 Диагностика ТСПУ, DPI и видеопотока YouTube'),
+					statusChip
+				]),
+				E('div', { class: 'bcw-diag-card-desc' },
+					'Быстрая диагностика (~15 с, поверх работающей службы): видеопоток YouTube (256 КБ чанками, TTFB и залипания >= 500 мс), детектор TCP 16–20 КБ, матрица TLS (RST_CH / RST_POST) и сверка DNS A/AAAA с DoH. Классификатор ТСПУ (~2 мин, с паузой службы) прогоняет 34-стратегический каталог для определения типа фильтрации.'),
+				metaEl,
+				bodyEl,
+				tspuDetailsEl,
+				E('div', { class: 'bcw-diag-card-footer' }, [runFullBtn, runYtBtn, btnTspuRun])
+			]);
+		}
+
 		function switchMainTab(id) {
 			if (!mainTabPanels[id]) id = 'scan';
 			mainTabDefs.forEach(function(def) {
@@ -6564,6 +6844,8 @@ return view.extend({
 			try { _auditCard = buildAuditCard(); } catch (e) {}
 			var _overlapCard = null;
 			try { _overlapCard = buildServiceOverlapCard(); } catch (e) {}
+			var _deepDiagCard = null;
+			try { _deepDiagCard = buildDeepDpiDiagCard(); } catch (e) {}
 			if (tspuCard && tspuCard.parentNode) tspuCard.parentNode.removeChild(tspuCard);
 
 			var grid = E('div', { class: 'bcw-diag-grid' }, [
@@ -6572,7 +6854,7 @@ return view.extend({
 				_dohCard,
 				_deadCard,
 				_auditCard,
-				tspuCard,
+				_deepDiagCard,
 				_overlapCard
 			].filter(Boolean));
 			diagPanel.appendChild(grid);
@@ -8375,6 +8657,21 @@ var lastScanPercent = 0;
 					style: 'padding: 6px 16px; margin-left: 8px;',
 					click: function() { ui.hideModal(); showDiagnosticsModal(); }
 				}, '🩺 Диагностика'));
+				if (currentTarget === 'preset_youtube' || currentTarget === 'youtube') {
+					modalButtons.push(E('button', {
+						class: 'cbi-button cbi-button-neutral',
+						style: 'padding: 6px 16px; margin-left: 8px;',
+						click: function() {
+							ui.hideModal();
+							if (typeof switchMainTab === 'function') switchMainTab('diagnostics');
+							setTimeout(function() {
+								var el = document.getElementById('bcw-deep-diag-card');
+								if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+								if (typeof triggerDeepYtProbe === 'function') triggerDeepYtProbe();
+							}, 120);
+						}
+					}, '🎬 Видеопоток (GGC)'));
+				}
 				if (isThrottled || !isSuccess) {
 					modalButtons.push(E('button', {
 						class: 'cbi-button cbi-button-action',

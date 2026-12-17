@@ -23,3 +23,5 @@ yt3.googleusercontent.com
 yt4.googleusercontent.com
 lh3.googleusercontent.com
 returnyoutubedislikeapi.com
+clients6.google.com
+video.google.com

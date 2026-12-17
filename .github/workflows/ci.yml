@@ -126,6 +126,7 @@ jobs:
           python3 tools/test_genome_intake.py
           python3 tools/test_apply_run_id.py
           python3 tools/test_v050_redesign.py
+          python3 tools/test_dpi_diagnostics.py
           python3 tools/test_selection_algorithm.py
           python3 tools/test_apply_all.py
           node tools/test_dead_clusters_ui.js

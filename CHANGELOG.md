@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.53.1] (2026-12-18)
+- **Движок глубокой диагностики DPI и видеопотока YouTube (`dpi_diagnostics.lua`, `blockcheckw-helper`):**
+  - Добавлен реальный тест доставки видеопотока YouTube (`yt_delivery`): динамическое извлечение `INNERTUBE_API_KEY`, запрос `ANDROID`/`IOS` потока с `videoplayback` на GGC (с честным откатом на `base.js` при `CIPHER_REQUIRED`), потоковое скачивание `Range: 0-262143` чанками без буферизации в tmpfs с замером **TTFB**, **Goodput**, **End-to-End Mbps**, максимальной паузы между чанками и счётчика залипаний (`>= 500 мс`), плюс автоповтор при замедлении и проверка `/generate_204` на активном GGC-узле.
+  - Добавлен быстрый детектор `TCP16_DROP` (окно `12288–24576` Б с защитой от ложных срабатываний на штатном EOF `TCP16_INCONCLUSIVE`), матрица `HTTP / TLS 1.2 / TLS 1.3` с разделением фазы сброса (`RST_CH` / `DRP_CH` vs `RST_POST` / `DRP_POST` / `PARTIAL_TLS`), раздельная сверка DNS `A` и `AAAA` с DoH (`DIFFERENT_POOL` vs `SPOOF_SUSPECT` / `DOH_BLOCK`) и контроль стабильности маршрута (`STALE_CONTEXT`).
+  - В `cmd_apply_all` (`ORDLUA`) добавлена адаптивная приоритизация data-фазных семейств (`phantom_twin` → `wssize` → `data_phase_shield`), если `deep_diag` зафиксировал `TCP16_DROP` или `RST_POST`/`DRP_POST`; результаты `deep_diag` включены в `cmd_diag`, в `zapret_hosts_youtube.txt` добавлены `clients6.google.com` и `video.google.com`, обновлены права RPCD ACL.
+- **Единая панель диагностики ТСПУ и YouTube (`main.js`, `test_dpi_diagnostics.py`):**
+  - Карточки `Класс ТСПУ провайдера` и `Глубокая диагностика DPI и видеопотока YouTube` объединены в одну компактную панель `#bcw-deep-diag-card` с тремя раздельными кнопками запуска (`Быстрая диагностика ~15 с`, `Видеопоток YouTube ~5 с`, `Класс ТСПУ (34 теста) ~2 мин`), спойлером результатов классификатора ТСПУ, исправленной вёрсткой таблицы TLS-матрицы и кнопкой `🎬 Видеопоток (GGC)` в модалке замера скорости YouTube; в CI добавлен набор из 9 тестов `tools/test_dpi_diagnostics.py`.
+
 ## [0.53.0] (2026-12-18)
 - **Новый движок `phantom_twin` v2 (`zapret-wizard-dpi.lua`, `circular-builder.lua`, `blockcheckw-helper`):** адаптивная к сетевой топологии техника обхода ТСПУ с двумя режимами:
   - **На магистральных узлах (`hops > 6`):** отправляет точный по длине и расширениям клон браузерного `ClientHello` (сохраняющий PQMLKEM `X25519MLKEM768` / JA4) с RFC-валидным маскирующим SNI (`wiz_exact_sni`), дуальный PAWS-след (`tcp_ts=-600000`) и обратную нарезку заголовка записи `0x16` + SNI со встроенным ложным SNI-призраком в зазоре.

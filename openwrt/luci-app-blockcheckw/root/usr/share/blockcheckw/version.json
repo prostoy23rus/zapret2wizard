@@ -1,11 +1,11 @@
 {
-  "version": "0.53.0",
+  "version": "0.53.1",
   "release_date": "2026-12-18",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(dpi,youtube): добавлена новая адаптивная к топологии техника `phantom_twin` v2 (JA4/PQMLKEM клон + PAWS + микро-сплит SABR на магистрали; автоматический бесфейковый микро-disorder при <= 6 хопов или входящем RST на локальных GGC — задержка TLS упала в 3.5–13×)",
-    "fix(wssize_fixer,hostlist): исправлена ошибка расчёта `st.scale_delta` в `wssize_fixer`, из-за которой в режиме `--hostlist` (без перехвата `SYN`) окно `th_win` ошибочно умножалось в 4× и вызывало фризы",
-    "feat(sabr,nft): `ggc_stall_guard` (SABR Pulse) расширен до `sabr_ok=32768` (`prenat tcp sport 443 packets 1-60`) с эскалацией без тихого дропа в `postnat` и 12-секундным перехватом мёртвых GGC в `cmd_canary_run`; `--payload=all` в `circular-builder.lua` ограничен конкретными токенами"
+    "feat(diag,youtube): добавлен движок глубокой диагностики `dpi_diagnostics.lua` — реальный тест видеопотока YouTube (Innertube ANDROID/IOS + 256 КБ Range с замером TTFB, Goodput и залипаний >= 500 мс), детектор TCP 16–20 КБ (окно 12–24 КБ), матрица HTTP/TLS 1.2/TLS 1.3 (RST_CH vs RST_POST) и раздельная сверка DNS A/AAAA с DoH",
+    "feat(ui,diag): карточки «Класс ТСПУ провайдера» и «Глубокая диагностика DPI и видеопотока YouTube» объединены в единую панель диагностики с 3 кнопками запуска, адаптивной таблицей TLS-матрицы и кнопкой быстрого теста видеопотока GGC в замере скорости",
+    "feat(helper,hostlist): добавлены команды `deep_diag` и `yt_delivery`, вывод глубокой диагностики в отчёт `diag`, адаптивная приоритизация data-фазных стратегий при `TCP16_DROP`/`RST_POST` в `apply_all`, домены `clients6.google.com` и `video.google.com` в списке YouTube, а также 9 оффлайн-тестов в CI"
   ]
 }

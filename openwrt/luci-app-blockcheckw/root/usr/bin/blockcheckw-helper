@@ -5047,6 +5047,28 @@ if is_yt then
         if px ~= py then return px < py end
         return (fam_pos[x] or 0) < (fam_pos[y] or 0)
     end)
+else
+    local dd_path = os.getenv("BCW_DEEP_DIAG_CACHE") or "/tmp/bcw_deep_diag.json"
+    local df = io.open(dd_path, "r")
+    if df then
+        local dok, dd = pcall(j.parse, df:read("*a"))
+        df:close()
+        local now_ts = os.time()
+        if dok and type(dd) == "table" and dd.ok == true and
+           (not dd.checked_at or (now_ts - (tonumber(dd.checked_at) or 0)) <= 86400) then
+            local tcp16_drop = type(dd.tcp16) == "table" and dd.tcp16.status == "TCP16_DROP"
+            local rs = type(dd.tls_matrix) == "table" and dd.tls_matrix.rst_stats or nil
+            local post_hs = type(rs) == "table" and ((tonumber(rs.rst_post) or 0) > 0 or (tonumber(rs.drp_post) or 0) > 0)
+            if tcp16_drop or post_hs then
+                local dp_prio = { wizard_phantom = 1, wssize = 2, wizard_shield = 3 }
+                table.sort(fam_order, function(x, y)
+                    local px, py = dp_prio[x] or 50, dp_prio[y] or 50
+                    if px ~= py then return px < py end
+                    return (fam_pos[x] or 0) < (fam_pos[y] or 0)
+                end)
+            end
+        end
+    end
 end
 
 print(string.format("META|%d|%d", skipped_banned, skipped_active))
@@ -10471,6 +10493,114 @@ cmd_service_overlap_audit() {
     printf '%s\n' "$out"
 }
 
+# Глубокая read-only диагностика DPI и видеодоставки YouTube (YT-DPI engine port):
+# - Реальный тест видеопотока YouTube (Innertube + Range 256 КБ + замер TTFB/пауз)
+# - Быстрый детектор TCP 16-20 КБ обрыва (окно 12-24 КБ)
+# - Матрица HTTP / TLS 1.2 / TLS 1.3 с разделением RST_CH vs RST_POST
+# - Раздельная сверка DNS A и AAAA (системный DNS vs DoH)
+# Использование: cmd_deep_diag [--cached] [--cached-only] [--domain <dom>] [--no-video]
+cmd_deep_diag() {
+    local use_cache=0 cached_only=0 no_video=0 dom=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --cached) use_cache=1 ;;
+            --cached-only) cached_only=1 ;;
+            --no-video) no_video=1 ;;
+            --domain) shift; dom="${1:-}" ;;
+        esac
+        shift
+    done
+
+    local mod="${BCW_DEEP_DIAG_MODULE:-/usr/share/zapret2wizard/dpi_diagnostics.lua}"
+    local cache="${BCW_DEEP_DIAG_CACHE:-/tmp/bcw_deep_diag.json}"
+    if [ "$cached_only" = "1" ]; then
+        if [ -s "$cache" ]; then
+            cat "$cache"
+        else
+            echo '{"ok":false,"cached":false}'
+        fi
+        return 0
+    fi
+    if [ "$use_cache" = "1" ] && [ -s "$cache" ]; then
+        local now mtime
+        now=$(date +%s 2>/dev/null || echo 0)
+        mtime=$(date -r "$cache" +%s 2>/dev/null || echo 0)
+        if [ "$mtime" -gt 0 ] 2>/dev/null && [ $((now - mtime)) -lt 300 ]; then
+            cat "$cache"
+            return 0
+        fi
+    fi
+
+    command -v lua >/dev/null 2>&1 || { echo '{"ok":false,"error":"lua_missing"}'; return 1; }
+    [ -r "$mod" ] || { echo '{"ok":false,"error":"module_missing"}'; return 1; }
+
+    local mode="full"
+    [ "$no_video" = "1" ] && mode="full_novideo"
+    local out
+    out=$(lua "$mod" "$mode" "$dom" 2>/dev/null || true)
+    case "$out" in
+        \{*)
+            printf '%s\n' "$out" > "$cache.tmp.$$" 2>/dev/null && mv -f "$cache.tmp.$$" "$cache" 2>/dev/null || true
+            printf '%s\n' "$out"
+            ;;
+        *)
+            rm -f "$cache.tmp.$$" 2>/dev/null || true
+            echo '{"ok":false,"error":"deep_diag_failed"}'
+            return 1
+            ;;
+    esac
+}
+
+# Быстрая проверка доставки реального видеопотока YouTube (Innertube + Range 256 КБ).
+# Использование: cmd_yt_delivery [--cached] [--cached-only]
+cmd_yt_delivery() {
+    local use_cache=0 cached_only=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --cached) use_cache=1 ;;
+            --cached-only) cached_only=1 ;;
+        esac
+        shift
+    done
+
+    local mod="${BCW_DEEP_DIAG_MODULE:-/usr/share/zapret2wizard/dpi_diagnostics.lua}"
+    local cache="${BCW_YT_DELIVERY_CACHE:-/tmp/bcw_yt_delivery.json}"
+    if [ "$cached_only" = "1" ]; then
+        if [ -s "$cache" ]; then
+            cat "$cache"
+        else
+            echo '{"ok":false,"cached":false}'
+        fi
+        return 0
+    fi
+    if [ "$use_cache" = "1" ] && [ -s "$cache" ]; then
+        local now mtime
+        now=$(date +%s 2>/dev/null || echo 0)
+        mtime=$(date -r "$cache" +%s 2>/dev/null || echo 0)
+        if [ "$mtime" -gt 0 ] 2>/dev/null && [ $((now - mtime)) -lt 180 ]; then
+            cat "$cache"
+            return 0
+        fi
+    fi
+
+    command -v lua >/dev/null 2>&1 || { echo '{"ok":false,"error":"lua_missing"}'; return 1; }
+    [ -r "$mod" ] || { echo '{"ok":false,"error":"module_missing"}'; return 1; }
+
+    local out
+    out=$(lua "$mod" yt_delivery 2>/dev/null || true)
+    case "$out" in
+        \{*)
+            printf '%s\n' "$out" > "$cache.tmp.$$" 2>/dev/null && mv -f "$cache.tmp.$$" "$cache" 2>/dev/null || true
+            printf '%s\n' "$out"
+            ;;
+        *)
+            rm -f "$cache.tmp.$$" 2>/dev/null || true
+            echo '{"ok":false,"error":"yt_delivery_failed"}'
+            return 1
+            ;;
+    esac
+}
+
 cmd_youtube_audit() {
     local score=0 total=0 checks="" name url code bytes sec ok advice="ok" advice_text="всё в порядке"
     local qm qr i=0 _probe_timeout_old="$PROBE_TIMEOUT"
@@ -13390,6 +13520,45 @@ do
     end
 end
 
+local deep_diag_summary = "Not checked yet"
+do
+    local dd_path = os.getenv("BCW_DEEP_DIAG_CACHE") or "/tmp/bcw_deep_diag.json"
+    local df = io.open(dd_path, "r")
+    if df then
+        local ok_d, dd = pcall(json.parse, df:read("*a"))
+        df:close()
+        if ok_d and type(dd) == "table" and dd.ok == true then
+            local yt = type(dd.youtube_delivery) == "table" and dd.youtube_delivery or {}
+            local t16 = type(dd.tcp16) == "table" and dd.tcp16 or {}
+            local rs = type(dd.tls_matrix) == "table" and dd.tls_matrix.rst_stats or {}
+            local ds = type(dd.dns_compare) == "table" and dd.dns_compare.summary or {}
+            deep_diag_summary = string.format(
+                "overall=%s ctx_stable=%s | TCP16=%s(%sB) | TLS_RST[CH=%d DRP_CH=%d POST=%d PARTIAL=%d] | DNS[ok=%d pool=%d spoof=%d doh_blk=%d] | YT_Delivery=%s mode=%s host=%s ttfb=%sms goodput=%sMbps max_gap=%sms stalls=%d",
+                tostring(dd.overall_status or "?"), tostring(dd.context_stable),
+                tostring(t16.status or "N/A"), tostring(t16.bytes or 0),
+                tonumber(rs.rst_ch) or 0, tonumber(rs.drp_ch) or 0, tonumber(rs.rst_post) or 0, tonumber(rs.partial_tls) or 0,
+                tonumber(ds.ok) or 0, tonumber(ds.different_pool) or 0, tonumber(ds.spoof_suspect) or 0, tonumber(ds.doh_block) or 0,
+                tostring(yt.status or "N/A"), tostring(yt.stream_mode or "N/A"), tostring(yt.stream_host or "N/A"),
+                tostring(yt.ttfb_ms or 0), tostring(yt.median_goodput_mbps or 0), tostring(yt.max_gap_ms or 0), tonumber(yt.stall_count) or 0
+            )
+        end
+    else
+        local yf_path = os.getenv("BCW_YT_DELIVERY_CACHE") or "/tmp/bcw_yt_delivery.json"
+        local yf = io.open(yf_path, "r")
+        if yf then
+            local ok_y, yt = pcall(json.parse, yf:read("*a"))
+            yf:close()
+            if ok_y and type(yt) == "table" and yt.ok == true then
+                deep_diag_summary = string.format(
+                    "YT_Delivery=%s mode=%s host=%s ttfb=%sms goodput=%sMbps max_gap=%sms stalls=%d",
+                    tostring(yt.status or "N/A"), tostring(yt.stream_mode or "N/A"), tostring(yt.stream_host or "N/A"),
+                    tostring(yt.ttfb_ms or 0), tostring(yt.median_goodput_mbps or 0), tostring(yt.max_gap_ms or 0), tonumber(yt.stall_count) or 0
+                )
+            end
+        end
+    end
+end
+
 local report_lines = {
     "============================================================",
     "  ZAPRET2WIZARD DIAGNOSTIC REPORT (RouteRich / OpenWrt)",
@@ -13413,6 +13582,7 @@ local report_lines = {
     "Zapret2 status:   " .. (zapret_status ~= "" and zapret_status or "stopped"),
     "ZeroBlock status: " .. (zeroblock_status ~= "" and zeroblock_status or "not installed / stopped"),
     "Service overlaps: " .. overlap_diag,
+    "Deep DPI & YT Delivery: " .. deep_diag_summary,
     "Running nfqws2 processes:",
     nfqws_procs ~= "" and nfqws_procs or "  (none)",
     "Active scanner processes:",
@@ -15155,6 +15325,8 @@ optimize_dns) cmd_optimize_dns ;;
     youtube_audit) shift; cmd_youtube_audit "$@" ;;
     yt_geo_check) shift; cmd_yt_geo_check "$@" ;;
     service_overlap_audit) shift; cmd_service_overlap_audit "$@" ;;
+    deep_diag) shift; cmd_deep_diag "$@" ;;
+    yt_delivery) shift; cmd_yt_delivery "$@" ;;
     dead_clusters_conntrack_tick) dead_clusters_conntrack_tick ;;
     tunnel_check) shift; cmd_tunnel_check "$@" ;;
     results) shift; cmd_results "$@" ;;
