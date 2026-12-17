@@ -1341,6 +1341,92 @@ _scan_status_stale && echo STALE || echo ACTIVE
         ov_data2 = json.loads(r_ov2.stdout)
         self.assertEqual(ov_data2["presets"][0]["status"], "clean", ov_data2)
 
+    def test_v0529_wssize_fixer_circular_out_range_and_weak_cpu_guard(self):
+        tdir = Path(tempfile.mkdtemp(prefix="bcw-wssize-cpu-"))
+        self.addCleanup(shutil.rmtree, tdir, True)
+        (tdir / "ipset").mkdir(parents=True, exist_ok=True)
+        yt_list = tdir / "ipset/zapret_hosts_youtube.txt"
+        yt_list.write_text("youtube.com\ngooglevideo.com\n", encoding="utf-8")
+        excl_list = tdir / "ipset/zapret_hosts_user_exclude.txt"
+        excl_list.write_text("yandex.ru\n", encoding="utf-8")
+        lua_dir = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua"
+
+        uci2cfg_src = (ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/uci2config").read_text(encoding="utf-8")
+        proc_fn = uci2cfg_src[uci2cfg_src.index("_process_strategy() {"):uci2cfg_src.index("# Process luascripts and blobs")]
+
+        def run_uci2(arch, cores, wf_mode="auto"):
+            sh_script = proc_fn + f'''
+sanitize_value() {{ printf '%s' "$1"; }}
+validate_ports() {{ return 0; }}
+config_get_bool() {{
+    case "$3" in
+        autohostlist*) eval "$1=0" ;;
+        *) eval "$1=1" ;;
+    esac
+}}
+config_get() {{
+    local val="$4"
+    case "$2.$3" in
+        list_hosts_youtube.path) val="{yt_list}" ;;
+        list_hosts_user_exclude.path) val="{excl_list}" ;;
+        BlockcheckW_YouTube.port) val="443" ;;
+        BlockcheckW_YouTube.script) val="--out-range=-s34228 --in-range=-s5556 --lua-desync=circular:fails=2:time=30:retrans=2:nld=3:reset --in-range=x --payload=all --lua-desync=wssize:wsize=1:scale=6:strategy=1 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld:strategy=1" ;;
+    esac
+    eval "$1=\\"\\$val\\""
+}}
+config_list_foreach() {{
+    local cb="$3"
+    case "$1.$2" in
+        *.filter_l3) "$cb" ipv4 ;;
+        *.filter_l7) "$cb" tls ;;
+        *.hostlist) "$cb" list_hosts_youtube ;;
+        *.hostlist_exclude) "$cb" list_hosts_user_exclude ;;
+    esac
+}}
+ZAPRET_BASE="{tdir}"
+GGC_STALL_GUARD=1
+WSSIZE_FIXER_MODE="{wf_mode}"
+BCW_ARCH_OVERRIDE="{arch}"
+BCW_CORES_OVERRIDE="{cores}"
+BCW_LUA_DIR="{lua_dir}"
+STRATEGY_NUM=0
+NFQWS2_OPT=""
+_process_strategy BlockcheckW_YouTube
+printf '%s\\n' "$NFQWS2_OPT"
+'''
+            r = subprocess.run(["sh", "-c", sh_script], capture_output=True, text=True, timeout=15)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            return r.stdout.strip()
+
+        # 1) Strong CPU (aarch64/x86_64, 2+ cores): upgrades wssize -> wssize_fixer AND replaces
+        #    Circular's --out-range=-s34228 with --out-range=a, verified via nfqws2 --dry-run!
+        opt_strong = run_uci2("aarch64", "2", "auto")
+        self.assertIn("--lua-desync=wssize_fixer:wsize=1:scale=6:strategy=1", opt_strong)
+        self.assertNotIn("--out-range=-s34228", opt_strong)
+        self.assertIn("--out-range=a --in-range=-s5556 --lua-desync=circular:", opt_strong)
+
+        nfqws_dry = tdir / "nfqws2-dry"
+        shutil.copyfile(ROOT / "openwrt/engine/nfqws2-linux-x86_64", nfqws_dry)
+        nfqws_dry.chmod(0o755)
+        tdir.chmod(0o755)
+        for fn in (yt_list, excl_list):
+            fn.chmod(0o644)
+        r_dry = subprocess.run([
+            str(nfqws_dry), "--dry-run", "--debug=1", "--qnum=64002",
+            f"--lua-init=@{lua_dir / 'zapret-lib.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-antidpi.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-auto.lua'}",
+            f"--lua-init=@{lua_dir / 'zapret-wizard-dpi.lua'}",
+        ] + opt_strong.split(), capture_output=True, text=True, timeout=15)
+        self.assertEqual(r_dry.returncode, 0, r_dry.stderr + r_dry.stdout)
+        dry_out = r_dry.stdout + r_dry.stderr
+        self.assertRegex(dry_out, r"wssize_fixer\([^)]*range_out=a0-a0")
+
+        # 2) Weak CPU (mips, 1 core) under auto: downgrades wssize_fixer -> wssize
+        opt_weak = run_uci2("mips", "1", "auto")
+        self.assertIn("--lua-desync=wssize:wsize=1:scale=6:strategy=1", opt_weak)
+        self.assertNotIn("wssize_fixer:", opt_weak)
+
 
 if __name__ == "__main__":
     unittest.main()

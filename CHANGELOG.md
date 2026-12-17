@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.52.9] (2026-12-17)
+- **Устранение обрыва `wssize_fixer` в Circular (`circular-builder.lua`, `uci2config`):** при использовании `wssize_fixer` в Circular-связке теперь выставляется `--out-range=a` вместо `--out-range=-s34228` (плюс `uci2config` автоматически правит `--out-range=-s34228` → `--out-range=a` при активном `wssize_fixer`), чтобы `wssize_fixer` видел соединение до конца TCP-потока и восстанавливал `wsize * 2^(orig_scale-scale)` без потери скорости после 34 КБ.
+- **Защита слабых CPU (`etc/config/zapret2wizard`, `uci2config`, `blockcheckw-helper`):** добавлена опция `option wssize_fixer 'auto'` (`0`/`1`/`auto`), которая автоматически активирует `wssize_fixer` на `aarch64`/`arm64`/`x86_64`/`amd64`/`armv7`/`armv8` с `>= 2` ядрами CPU, а на слабых роутерах (`mips`/`mipsel` или `1` ядро) откатывает `wssize_fixer:` на обычный `wssize:` с `--out-range=-s34228`. В `cmd_diag` добавлена строка `Wssize Fixer:`.
+- **Сужение keepalive-правил nftables и балансировка `apply_all` (`init.d/zapret2wizard`, `blockcheckw-helper`):** правило `wssize_fixer keepalive` без `ct original packets 1-25` ограничено только `tcp dport 443`, а порты `{ 80, 853, 1024-65535 }` возвращены под `ct original packets 1-25`; в `apply_all` медленные `wssize_fixer`-стратегии не навязываются поверх >= 2x более быстрых 3/3 кандидатов без `wssize`.
+
 ## [0.52.8] (2026-12-17)
 - **Устранение долгих стартов и зависаний YouTube в Circular (`circular-builder.lua`, `blockcheckw-helper`):** живая проверка на GGC-узлах (`googlevideo.com` / `.c.youtube.com`) показала, что `temporal_choke` и `hostfakesplit` / `seqovl` проходят на `www.youtube.com`, но регулярно зависают на `ServerHello` у видео-кластеров. Для YouTube `circular-builder.lua` и `apply_all` теперь ставят в приоритет `wssize_fixer`, `multidisorder+fake` и `data_phase_shield`, а `circular` использует `fails=2:time=30:retrans=2`.
 - **Перехват тихих post-ACK зависаний GGC и строгий `dead_ggc` (`zapret-wizard-dpi.lua`, `dead_clusters.lua`, `blockcheckw-helper`):**

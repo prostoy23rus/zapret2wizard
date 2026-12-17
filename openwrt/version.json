@@ -1,11 +1,11 @@
 {
-  "version": "0.52.8",
+  "version": "0.52.9",
   "release_date": "2026-12-17",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(youtube,circular): для пресета YouTube `circular-builder.lua` и `apply_all` теперь ставят `wssize_fixer`, `multidisorder+fake` и `data_phase_shield` перед ненадёжными на GGC `temporal_choke`/`hostfakesplit`/`seqovl`, а `circular` на YouTube использует `fails=2:time=30:retrans=2` (вместо 3×3 подвисаний)",
-    "fix(ggc,nat): `ggc_stall_guard` ловит тихие post-ACK блокировки `ServerHello` по таймеру `wiz_ggc_t0 >= 2с` и корректно сбрасывает upstream-сокеты на NAT (`POSTNAT=1`), а `dead_clusters_conntrack_tick` проверяет до 8 IP в строгом режиме `2/2` (`<=1.3с`), отсеивая плавающие `.c.youtube.com` кластеры",
-    "fix(probe,overlap): `probe_youtube_video_host` поддерживает новый путь `player_es6_tcl.vflset/.../base.js` для 2-МБ гейта, а `service_overlap` теперь видит перехват поддоменов `Steer` (учитывая `/etc/zm-steer/user/exclude.lst`)"
+    "fix(wssize_fixer,circular): при использовании `wssize_fixer` в Circular `circular-builder.lua` и `uci2config` выставляют `--out-range=a` вместо `-s34228`, чтобы фиксер доживал до конца TCP-потока и восстанавливал окно без потери скорости",
+    "feat(wssize_fixer,cpu): добавлена защита слабых CPU `option wssize_fixer 'auto'` — на `aarch64`/`arm64`/`x86_64`/`armv7` с >= 2 ядрами включается `wssize_fixer`, а на `mips`/`mipsel` и 1-ядерных роутерах автоматически используется `wssize` (выводится в `cmd_diag`)",
+    "fix(nft,apply_all): правило `wssize_fixer keepalive` в `init.d/zapret2wizard` ограничено только `tcp dport 443` (порт 80 возвращён под `ct original packets 1-25`), а `apply_all` не навязывает медленный `wssize_fixer` поверх >=2x более быстрых 3/3 кандидатов"
   ]
 }

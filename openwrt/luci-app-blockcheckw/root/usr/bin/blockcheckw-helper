@@ -5159,12 +5159,16 @@ ORDLUA
             elif [ "$s_ok" -eq "$best_ok" ]; then
                 if [ "$_cand_dp" -gt "$_best_dp" ]; then
                     # Для YouTube стратегия с защитой data-фазы (wssize_fixer > wssize/data_phase_shield)
-                    # предпочтительнее голой ClientHello-нарезки, если не медленнее >2x.
-                    if [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -le 2500 ] || [ "$ms" -le $((best_ms * 2)) ]; then
+                    # предпочтительнее голой ClientHello-нарезки, если не существенно медленнее (+350мс).
+                    if [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -le $((best_ms + 350)) ]; then
                         is_better=1
                     fi
                 elif [ "$_cand_dp" -lt "$_best_dp" ]; then
-                    is_better=0
+                    if [ "$ms" -gt 0 ] && [ "$ms" -le 600 ] && [ "$best_ms" -gt $((ms * 2)) ]; then
+                        is_better=1
+                    else
+                        is_better=0
+                    fi
                 elif [ "$ms" -gt 0 ] && { [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -lt "$best_ms" ]; }; then
                     is_better=1
                 fi
@@ -13312,6 +13316,11 @@ elseif quic_target ~= "" then
 end
 local ggc_guard_cfg = run_cmd("uci -q get zapret2wizard.main.ggc_stall_guard")
 local ggc_guard_status = (ggc_guard_cfg == "0") and "Disabled" or "Enabled (retrans=2, ban_ttl=600s, heal=1)"
+local wssize_fixer_cfg = run_cmd("uci -q get zapret2wizard.main.wssize_fixer")
+if wssize_fixer_cfg == "" then wssize_fixer_cfg = "auto" end
+local cpu_cores = run_cmd("grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1")
+local cpu_arch = run_cmd("uname -m 2>/dev/null || echo unknown")
+local wssize_fixer_status = string.format("mode=%s (arch=%s, cores=%s)", wssize_fixer_cfg, cpu_arch, cpu_cores)
 local flow_offload_sw = run_cmd("uci -q get firewall.@defaults[0].flow_offloading")
 local flow_offload_hw = run_cmd("uci -q get firewall.@defaults[0].flow_offloading_hw")
 local flow_status = "Disabled"
@@ -13390,6 +13399,7 @@ local report_lines = {
     "GGC Cluster Mapping: " .. (ggc_diag ~= "" and ggc_diag or "Unavailable / Not detected"),
     "Reject-QUIC Status:  " .. quic_status,
     "GGC Stall Guard:     " .. ggc_guard_status,
+    "Wssize Fixer:        " .. wssize_fixer_status,
     "",
     "--- Configured Zapret2 Strategies (UCI) ---",
     zapret_uci ~= "" and zapret_uci or "  (none configured)",

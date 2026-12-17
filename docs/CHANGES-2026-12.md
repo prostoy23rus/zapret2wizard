@@ -283,3 +283,16 @@
   - `probe_youtube_video_host()` обновлена под путь `player_es6_tcl.vflset/.../base.js` (2-МБ `probe_volume_gate` снова выполняется и не пропускается как `no asset`).
   - `cmd_service_overlap_audit()` и `service_overlap.lua` научились проверять `Steer` (`/etc/zm-steer/sec/*/custom.lst` за вычетом `/etc/zm-steer/user/exclude.lst`), выявляя перехват `clients4.google.com` / `googleapis.com`.
 - **Тесты:** расширен `tools/test_youtube_optimizations.sh` и добавлен `test_v0528_youtube_circular_priority_silent_stall_and_steer_overlap` в `tools/test_v050_redesign.py` (69 unittest + `test_youtube_optimizations.sh` + `test_service_overlap.sh` + `test_zapret2_v109.sh`).
+
+## 30. Полнопоточный `--out-range=a` для `wssize_fixer`, защита слабых CPU и keepalive только на TCP 443 (`v0.52.9`)
+
+- **Устранение конфликта `--out-range=-s34228` с `wssize_fixer` (`circular-builder.lua`, `uci2config`):**
+  - `build_circular()` при наличии `wssize_fixer` в списке стратегий теперь излучает `--out-range=a` вместо `--out-range=-s34228`, чтобы `wssize_fixer` не отключался после 34 КБ исходящего трафика и успевал выполнить компенсацию окна `wsize * 2^(orig_scale-scale)` после TLS handshake.
+  - `uci2config` при активном `wssize_fixer` также перезаписывает существующий `--out-range=-s34228` перед `--lua-desync=circular` на `--out-range=a`.
+- **Защита слабых CPU (`etc/config/zapret2wizard`, `uci2config`, `blockcheckw-helper`):**
+  - Добавлена настройка `option wssize_fixer 'auto'` (`0` / `1` / `auto`) и функция `_wssize_fixer_supported()` (учитывает архитектуру и число ядер CPU через `/proc/cpuinfo` с тестовыми override `BCW_ARCH_OVERRIDE` / `BCW_CORES_OVERRIDE`): на `aarch64`/`arm64`/`x86_64`/`amd64`/`armv7`/`armv8` с `>= 2` ядрами используется `wssize_fixer`, а на `mips`/`mipsel` или одноядерных устройствах `wssize_fixer:` откатывается на `wssize:`.
+  - В `cmd_diag()` добавлена строка диагностики `Wssize Fixer:        mode=... (arch=..., cores=...)`.
+- **Сужение nftables keepalive до `tcp dport 443` и отказ от принудительного выбора медленного `wssize_fixer` (`init.d/zapret2wizard`, `blockcheckw-helper`):**
+  - В `apply_nft_firewall()` правило `wssize_fixer keepalive` без `ct original packets 1-25` оставлено только для `tcp dport 443`, тогда как порты `{ 80, 853, 1024-65535 }` снова фильтруются по `ct original packets 1-25`.
+  - В `apply_all` (`is_better`) устранено принудительное навязывание медленных стратегий с `wssize_fixer` поверх >= 2x более быстрых `3/3` кандидатов без `wssize`.
+- **Тесты:** расширены `tools/test_zapret2_v109.sh` и `tools/test_v050_redesign.py` (`test_v0529_wssize_fixer_circular_out_range_and_weak_cpu_guard` с реальным прогоном `nfqws2 --dry-run --debug=1` для `range_out=a0-a0` и проверкой даунгрейда на `mips` / 1 ядре).

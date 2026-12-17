@@ -127,6 +127,12 @@ config_get_bool ENABLE_IPV6 main enable_ipv6 0
 
 config_get_bool GGC_STALL_GUARD main ggc_stall_guard 1
 
+config_get WSSIZE_FIXER_MODE main wssize_fixer "auto"
+case "$WSSIZE_FIXER_MODE" in
+    0|1|auto) ;;
+    *) WSSIZE_FIXER_MODE="auto" ;;
+esac
+
 config_get_bool FILTER_TTL_EXPIRED_ICMP main filter_ttl_expired_icmp 1
 
 config_get FLOWOFFLOAD main flowoffload "donttouch"
@@ -519,8 +525,30 @@ _process_strategy() {
     case "$hostlist_opts" in
         *zapret_hosts_youtube*) is_yt_profile=1 ;;
     esac
+    if [ -n "$script" ]; then
+        if _wssize_fixer_supported; then
+            if [ "$is_yt_profile" = "1" ]; then
+                script=$(printf '%s' "$script" | sed 's/--lua-desync=wssize:/--lua-desync=wssize_fixer:/g')
+            fi
+            # wssize_fixer must see packets until TCP end; Circular's -s34228 cuts it off mid-stream.
+            case "$script" in
+                *wssize_fixer:*--lua-desync=circular*|*--lua-desync=circular*wssize_fixer:*)
+                    case "$script" in
+                        *--out-range=-s34228*)
+                            script=$(printf '%s' "$script" | sed 's/--out-range=-s34228/--out-range=a/g')
+                            ;;
+                    esac
+                    ;;
+            esac
+        else
+            case "$script" in
+                *--lua-desync=wssize_fixer:*)
+                    script=$(printf '%s' "$script" | sed 's/--lua-desync=wssize_fixer:/--lua-desync=wssize:/g')
+                    ;;
+            esac
+        fi
+    fi
     if [ "$is_yt_profile" = "1" ] && [ -n "$script" ]; then
-        script=$(printf '%s' "$script" | sed 's/--lua-desync=wssize:/--lua-desync=wssize_fixer:/g')
         local _wiz_lua="${BCW_LUA_DIR:-/usr/share/zapret2wizard/lua}/zapret-wizard-dpi.lua"
         if [ "${GGC_STALL_GUARD:-1}" = "1" ] && { [ -r "$_wiz_lua" ] || printf '%s' "$NFQWS2_OPT" | grep -q 'zapret-wizard-dpi\.lua'; }; then
             case "$script" in
@@ -541,6 +569,21 @@ _process_strategy() {
     [ "$STRATEGY_NUM" -gt 0 ] && NFQWS2_OPT="$NFQWS2_OPT --new"
     NFQWS2_OPT="$NFQWS2_OPT $strategy_opts"
     STRATEGY_NUM=$((STRATEGY_NUM + 1))
+}
+
+_wssize_fixer_supported() {
+    local mode="${WSSIZE_FIXER_MODE:-auto}"
+    [ "$mode" = "1" ] && return 0
+    [ "$mode" = "0" ] && return 1
+    local arch="${BCW_ARCH_OVERRIDE:-$(uname -m 2>/dev/null || echo unknown)}"
+    local cores="${BCW_CORES_OVERRIDE:-$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)}"
+    case "$cores" in ''|*[!0-9]*) cores=1 ;; esac
+    case "$arch" in
+        aarch64*|arm64*|x86_64*|amd64*|armv7*|armv8*)
+            [ "$cores" -ge 2 ] && return 0
+            ;;
+    esac
+    return 1
 }
 
 # Process luascripts and blobs

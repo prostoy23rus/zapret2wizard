@@ -133,7 +133,7 @@ else
     fail "init.d plain nft rules unexpected"
 fi
 
-# Case B: with wssize_fixer -> TCP 80/443 without 1-25 packet cap
+# Case B: with wssize_fixer -> TCP 443 without 1-25 packet cap (port 80 remains capped)
 cat > "$TMP/cfg_fixer" <<'EOF'
 NFQWS2_OPT="--filter-tcp=443 --lua-desync=wssize_fixer:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld"
 EOF
@@ -150,9 +150,9 @@ nft() {
 . "'"$TMP"'/apply_nft.sh"
 apply_nft_firewall
 '
-if grep -q 'tcp dport { 80, 443 } meta mark set .* comment "wssize_fixer keepalive"' "$TMP/nft_fixer.txt" \
-   && grep -q 'tcp dport { 853, 1024-65535 } ct original packets 1-25' "$TMP/nft_fixer.txt"; then
-    ok "init.d enables TCP 80/443 keepalive when wssize_fixer is configured"
+if grep -q 'tcp dport 443 meta mark set .* comment "wssize_fixer keepalive"' "$TMP/nft_fixer.txt" \
+   && grep -q 'tcp dport { 80, 853, 1024-65535 } ct original packets 1-25' "$TMP/nft_fixer.txt"; then
+    ok "init.d enables TCP 443 keepalive when wssize_fixer is configured"
 else
     fail "init.d wssize_fixer nft rules unexpected: $(cat "$TMP/nft_fixer.txt")"
 fi
@@ -196,8 +196,11 @@ cat > "$TMP/circ_in.txt" <<'EOF'
 EOF
 CIRC_OUT="$(lua "$BUILDER" "$TMP/circ_in.txt" 3 20 2 loop tls_client_hello preset_youtube 3 exact)"
 case "$CIRC_OUT" in
-    *"--payload=all"*"--lua-desync=wssize_fixer:wsize=1:scale=6:strategy=1"*"tcp_seq=-#hs1"*"strategy=2"*)
-        ok "circular-builder.lua preserves --payload=all on wssize_fixer and -#hs1 on clone"
+    *"--out-range=a"*"--payload=all"*"--lua-desync=wssize_fixer:wsize=1:scale=6:strategy=1"*"tcp_seq=-#hs1"*"strategy=2"*)
+        case "$CIRC_OUT" in
+            *"--out-range=-s34228"*) fail "circular-builder.lua must not cap out-range when wssize_fixer is present: $CIRC_OUT" ;;
+            *) ok "circular-builder.lua uses --out-range=a and preserves --payload=all on wssize_fixer and -#hs1 on clone" ;;
+        esac
         ;;
     *)
         fail "circular-builder.lua output unexpected: $CIRC_OUT"

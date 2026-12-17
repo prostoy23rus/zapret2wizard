@@ -71,9 +71,9 @@ apply_nft_firewall() {
 	fi
 	local TCP_POSTNAT_RULE
 	if [ "$_wssize_fixer_on" = "1" ]; then
-		TCP_POSTNAT_RULE='meta nfproto ipv4 tcp dport { 80, 443 } meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300 comment "wssize_fixer keepalive"
-		meta nfproto ipv4 tcp dport { 853, 1024-65535 } ct original packets 1-25 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300'
-		logger -t zapret2wizard "nft: включён keepalive TCP 80/443 для wssize_fixer (полная скорость скачивания)"
+		TCP_POSTNAT_RULE='meta nfproto ipv4 tcp dport 443 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300 comment "wssize_fixer keepalive"
+		meta nfproto ipv4 tcp dport { 80, 853, 1024-65535 } ct original packets 1-25 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300'
+		logger -t zapret2wizard "nft: включён keepalive TCP 443 для wssize_fixer (полная скорость скачивания)"
 	else
 		TCP_POSTNAT_RULE='meta nfproto ipv4 tcp dport { 80, 443, 853, 1024-65535 } ct original packets 1-25 meta mark set meta mark | 0x20000000 ct mark set ct mark | 0x40000000 queue flags bypass to 300'
 	fi

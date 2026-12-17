@@ -346,9 +346,18 @@ local function build_circular(strategies, fails, maxtime, mode, payload, nld, pa
         maxtime = 30
         retrans = 2
     end
+    local has_wssize_fixer = false
+    for _, strat in ipairs(strategies) do
+        if tostring(strat or ""):lower():find("wssize_fixer", 1, true) then
+            has_wssize_fixer = true
+            break
+        end
+    end
     local lines = {
         -- Отсекаем хвост потока: детектор успеха живёт до s32768 + 1 пакет.
-        "--out-range=-s34228",
+        -- Исключение: wssize_fixer обязан получать все исходящие пакеты до конца TCP
+        -- для компенсации th_win на всём скачивании (--out-range=a).
+        has_wssize_fixer and "--out-range=a" or "--out-range=-s34228",
         -- Входящие нужны только самому circular (RST/редирект и inseq).
         -- В обычном режиме retrans=3 (одиночная потеря в Wi-Fi не считается блокировкой),
         -- в режиме rotor (TSPU 3.0 анти-адаптив) — fails=1:time=30:retrans=2.
