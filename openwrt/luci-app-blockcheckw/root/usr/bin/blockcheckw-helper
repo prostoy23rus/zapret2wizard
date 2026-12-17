@@ -5015,9 +5015,9 @@ for _, a in ipairs(pool) do
     buckets[fam][#buckets[fam] + 1] = a
 end
 if is_yt then
-    local prio = { wssize = 1, wizard_shield = 2, multidisorder = 3, fake = 4, wizard_shadow = 5, wizard_recpoison = 6, wizard_poly = 7, tcp_md5 = 8, autottl = 9, multisplit = 10, hostfake = 80, seqovl = 85, wizard_temporal = 95 }
+    local prio = { wssize = 1, wizard_shield = 2, wizard_temporal = 999 }
     table.sort(fam_order, function(x, y)
-        local px, py = prio[x] or 40, prio[y] or 40
+        local px, py = prio[x] or 50, prio[y] or 50
         if px ~= py then return px < py end
         return (fam_pos[x] or 0) < (fam_pos[y] or 0)
     end)

@@ -328,15 +328,15 @@ local function strip_tags(token)
     return token
 end
 
-local function build_circular(strategies, fails, maxtime, mode, payload, nld, payload_map, target)
+local function build_circular(strategies, fails, maxtime, mode, payload, nld, payload_map, target, exact_mode)
     fails = fails or 2
     maxtime = maxtime or 15
     payload = payload or "tls_client_hello"
     nld = (nld == 3) and 3 or 2
     local tlow = tostring(target or ""):lower()
     local is_youtube = (tlow:find("youtube") ~= nil or tlow:find("googlevideo") ~= nil)
-    local retrans = is_youtube and 2 or 3
-    if is_youtube then
+    local retrans = (is_youtube and not exact_mode) and 2 or 3
+    if is_youtube and not exact_mode then
         if fails > 2 then fails = 2 end
         if maxtime < 30 then maxtime = 30 end
     end
@@ -451,6 +451,6 @@ else
         diverse = select_orthogonal(strats, max_count, target)
     end
 end
-local script = build_circular(diverse, fails, maxtime, circ_mode, payload, nld, payload_map, target)
+local script = build_circular(diverse, fails, maxtime, circ_mode, payload, nld, payload_map, target, exact_mode)
 
 print(script)
