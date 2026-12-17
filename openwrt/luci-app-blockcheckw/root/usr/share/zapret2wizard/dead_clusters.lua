@@ -129,22 +129,24 @@ function M.parse_conntrack_ggc(text, exclude_ips, max_ips)
         if is_tcp and not is_v6 and line:find("dport=443", 1, true) then
             local stuck = (line:find("SYN_SENT", 1, true) ~= nil)
                 or (line:find("[UNREPLIED]", 1, true) ~= nil)
-            if not stuck and (
-                line:find("ESTABLISHED", 1, true) ~= nil
-                or line:find("FIN_WAIT", 1, true) ~= nil
-                or line:find("CLOSE_WAIT", 1, true) ~= nil
-                or line:find("LAST_ACK", 1, true) ~= nil
-                or line:find("CLOSE", 1, true) ~= nil
-            ) then
-                local stats = {}
-                for pkts, bytes in line:gmatch("packets=(%d+)%s+bytes=(%d+)") do
-                    stats[#stats + 1] = { pkts = tonumber(pkts) or 0, bytes = tonumber(bytes) or 0 }
-                end
-                if #stats >= 2 then
-                    local orig, rep = stats[1], stats[2]
-                    if (orig.pkts >= 2 and rep.pkts <= 2 and rep.bytes <= 1600)
-                        or (orig.pkts >= 3 and rep.bytes <= 600) then
-                        stuck = true
+            if not stuck then
+                local is_est = line:find("ESTABLISHED", 1, true) ~= nil
+                local is_closing = (line:find("FIN_WAIT", 1, true) ~= nil)
+                    or (line:find("CLOSE_WAIT", 1, true) ~= nil)
+                    or (line:find("LAST_ACK", 1, true) ~= nil)
+                    or (line:find("CLOSE", 1, true) ~= nil)
+                if is_est or is_closing then
+                    local stats = {}
+                    for pkts, bytes in line:gmatch("packets=(%d+)%s+bytes=(%d+)") do
+                        stats[#stats + 1] = { pkts = tonumber(pkts) or 0, bytes = tonumber(bytes) or 0 }
+                    end
+                    if #stats >= 2 then
+                        local orig, rep = stats[1], stats[2]
+                        if is_est and orig.pkts >= 2 and rep.pkts <= 2 and rep.bytes <= 1600 then
+                            stuck = true
+                        elseif is_closing and orig.pkts >= 4 and rep.pkts <= 4 and rep.bytes <= 300 then
+                            stuck = true
+                        end
                     end
                 end
             end

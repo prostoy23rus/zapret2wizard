@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.8] (2026-12-17)
+- **Устранение долгих стартов и зависаний YouTube в Circular (`circular-builder.lua`, `blockcheckw-helper`):** живая проверка на GGC-узлах (`googlevideo.com` / `.c.youtube.com`) показала, что `temporal_choke` и `hostfakesplit` / `seqovl` проходят на `www.youtube.com`, но регулярно зависают на `ServerHello` у видео-кластеров. Для YouTube `circular-builder.lua` и `apply_all` теперь ставят в приоритет `wssize_fixer`, `multidisorder+fake` и `data_phase_shield`, а `circular` использует `fails=2:time=30:retrans=2`.
+- **Перехват тихих post-ACK зависаний GGC и строгий `dead_ggc` (`zapret-wizard-dpi.lua`, `dead_clusters.lua`, `blockcheckw-helper`):**
+  - `ggc_stall_guard` дополнен таймером `wiz_ggc_t0 >= 2с` на случай, когда TCP-ACK на `ClientHello` пришёл без ретрансмитов, а `ServerHello` отброшен ТСПУ; `wiz_send_client_rst` в режиме `postrouting` NAT теперь также отправляет upstream `TCP RST` через `ifout`.
+  - `dead_clusters.lua` сузил фильтр `FIN_WAIT`/`CLOSE_WAIT`/`LAST_ACK`/`CLOSE` до `rep.bytes <= 300`, `dead_clusters_core_exclude_ips()` исключает все A-записи фронтенда Google, а `dead_clusters_conntrack_tick` проверяет до `8` IP за тик в строгом режиме `2/2` (`<= 1.3с`), мгновенно отправляя нестабильные `.c.youtube.com` кластеры в `table inet dead_ggc`.
+- **Восстановление 2-МБ гейта YouTube и аудит `Steer` (`blockcheckw-helper`, `service_overlap.lua`):** обновлена маска `base.js` (`player_es6_tcl.vflset`) в `probe_youtube_video_host()`, а анализатор конфликтов сервисов научился проверять активные списки `Steer` (`/etc/zm-steer/sec/*/custom.lst`) с учётом пользовательских исключений `/etc/zm-steer/user/exclude.lst`.
+
 ## [0.52.7] (2026-12-17)
 - **Синхронизация статуса службы во время подбора и перебора (`main.js`):** добавлен статус `.bcw-status-pill.paused` (`На паузе (подбор)` / `Подбор стратегий…` / `Перебор стратегий…`) в шапке, синхронизированы карточка движка (`⏸ На паузе (подбор)`) и бейдж автопилота (`Подбор · сторож на паузе`), заблокирован случайный запуск по клику на приостановленную пилюлю, а сам баннер `renderRepairBanner()` при скане перекрашен в нейтрально-бирюзовый стиль вместо красного.
 - **Устранение залипания баннера «Идёт подбор» после завершения скана (`main.js`):** `resetScanUI()`, `stopScan()` и ветки завершения `startPolling()` (`done` / `idle` / `error`) теперь сбрасывают `scanRunningOnLoad` и устаревший `doctorInfo`, мгновенно убирают плашку и дотягивают актуальный статус службы + `getDoctor()`.

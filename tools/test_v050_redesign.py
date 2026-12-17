@@ -1274,6 +1274,73 @@ _scan_status_stale && echo STALE || echo ACTIVE
         self.assertIn("getDoctor().then(function(d) { doctorInfo = d; renderRepairBanner(); })", poll_body)
         self.assertIn("st.status === 'error'", poll_body)
 
+    def test_v0528_youtube_circular_priority_silent_stall_and_steer_overlap(self):
+        cb_path = ROOT / "openwrt/luci-app-blockcheckw/root/usr/bin/circular-builder.lua"
+        tdir = Path(tempfile.mkdtemp(prefix="bcw-yt-circ-"))
+        self.addCleanup(shutil.rmtree, tdir, True)
+        # Ensure circular-builder for YouTube demotes temporal_choke/hostfakesplit
+        # below wssize + multidisorder + fake and tightens retrans=2, fails=2.
+        cand_file = tdir / "cands.txt"
+        cand_file.write_text(
+            "\n".join([
+                "--payload=tls_client_hello --lua-desync=temporal_choke:pos=midsld:delay=18",
+                "--payload=tls_client_hello --lua-desync=hostfakesplit:host=ozon.ru:tcp_seq=0:badsum",
+                "--payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1 --lua-desync=fake:blob=blob_tls_clienthello_www_google_com:badsum:repeat=4",
+                "--payload=all --lua-desync=wssize:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,midsld",
+                "--payload=all --lua-desync=data_phase_shield:wsize=1:scale=6:data_pkts=4:split=2:badsum --lua-desync=multidisorder:pos=1,midsld",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        r = subprocess.run([LUA, str(cb_path), str(cand_file), "3", "20", "3", "loop", "tls_client_hello", "preset_youtube", "3"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = r.stdout
+        self.assertIn("circular:fails=2:time=30:retrans=2:nld=3:reset", out)
+        # Slot 1 must be wssize+multidisorder (NOT temporal_choke or hostfakesplit)
+        self.assertIn("wssize:wsize=1:scale=6:strategy=1", out)
+        self.assertNotIn("temporal_choke", out)
+        self.assertNotIn("hostfakesplit", out)
+
+        # Verify silent post-ACK stall timer in ggc_stall_guard
+        dpi_lua = (ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/lua/zapret-wizard-dpi.lua").read_text(encoding="utf-8")
+        self.assertIn("wiz_ggc_t0", dpi_lua)
+        self.assertIn("is_silent_stall", dpi_lua)
+
+        # Verify probe_youtube_video_host handles modern player_es6_tcl.vflset base.js
+        helper_txt = HELPER.read_text(encoding="utf-8")
+        self.assertIn("/s/player/[^\"\\\\]*/base\\.js", helper_txt)
+        self.assertIn('dead_clusters_probe "$probe_host" "$ip" strict', helper_txt)
+
+        # Verify service_overlap detects Steer googleapis.com and respects exclude.lst
+        ov_lua = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/service_overlap.lua"
+        steer_lst = tdir / "custom.lst"
+        steer_lst.write_text("googleapis.com\ngvt1.com\n", encoding="utf-8")
+        excl_lst = tdir / "exclude.lst"
+        excl_lst.write_text("", encoding="utf-8")
+        tsv = tdir / "steer.tsv"
+        tsv.write_text(
+            "\n".join([
+                "WAN|eth1",
+                "SERVICE|Steer|proxy|nft inet steer",
+                f"PROXY_CFG|Steer|{steer_lst}",
+                f"PROXY_EXCL|{excl_lst}",
+                "PRESET|preset_youtube|YouTube|1",
+                "PROBE|preset_youtube|www.youtube.com|142.251.152.4|eth1|200|55|160||",
+                "PROBE|preset_youtube|youtubei.googleapis.com|172.217.114.4|eth1|405|57|240||",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        r_ov = subprocess.run([LUA, str(ov_lua), "analyze", str(tsv)], capture_output=True, text=True)
+        self.assertEqual(r_ov.returncode, 0, r_ov.stderr + r_ov.stdout)
+        ov_data = json.loads(r_ov.stdout)
+        self.assertEqual(ov_data["summary"]["conflicts"], 1, ov_data)
+        self.assertEqual(ov_data["presets"][0]["status"], "partial_conflict", ov_data)
+
+        excl_lst.write_text("youtubei.googleapis.com\n", encoding="utf-8")
+        r_ov2 = subprocess.run([LUA, str(ov_lua), "analyze", str(tsv)], capture_output=True, text=True)
+        self.assertEqual(r_ov2.returncode, 0, r_ov2.stderr + r_ov2.stdout)
+        ov_data2 = json.loads(r_ov2.stdout)
+        self.assertEqual(ov_data2["presets"][0]["status"], "clean", ov_data2)
+
 
 if __name__ == "__main__":
     unittest.main()

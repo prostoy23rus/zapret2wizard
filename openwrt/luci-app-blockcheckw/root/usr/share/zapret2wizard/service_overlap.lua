@@ -183,9 +183,11 @@ function M.parse_proxy_config_hints(service_name, text)
             end
         end
     end
-    -- Explicit domain names mentioned in config
+    -- Explicit domain names mentioned in config (including custom lists like Steer's googleapis.com)
     for dom in tl:gmatch("([a-z0-9][a-z0-9%-%.]+%.[a-z][a-z]+)") do
         if dom:find("youtube", 1, true) or dom:find("googleapis", 1, true) or dom:find("googlevideo", 1, true)
+            or dom:find("ytimg", 1, true) or dom:find("ggpht", 1, true)
+            or dom:find("googleusercontent", 1, true) or dom == "gvt1.com"
             or dom:find("discord", 1, true) or dom:find("instagram", 1, true) or dom:find("twimg", 1, true)
             or dom:find("twitch", 1, true) or dom == "x.com" or dom == "google.com" then
             add(dom, "домен " .. dom)
@@ -285,6 +287,10 @@ function M.classify_domain(p, wan_dev, dnsmasq_rules, proxy_hints)
         status = "proxy"
         via = dns_hit.service .. " (" .. dns_hit.kind .. ")"
         detail = "правило dnsmasq " .. dns_hit.kind .. "=/" .. dns_hit.domain .. "/" .. dns_hit.target
+    elseif cfg_hit and cfg_hit.service == "Steer" and not (p.proxy_excluded == true) then
+        status = "proxy"
+        via = cfg_hit.service .. " (" .. cfg_hit.rule .. ")"
+        detail = "домен попадает в активный список прокси/маршрутизации " .. cfg_hit.service .. " (" .. cfg_hit.rule .. ")"
     else
         status = "direct"
         via = "напрямую (Zapret2Wizard)"
@@ -401,7 +407,7 @@ function M.analyze_tsv(path)
     local raw = read_file(path, 1048576)
     local wan_dev = ""
     local detected_services, seen_svc = {}, {}
-    local dnsmasq_rules, proxy_hints = {}, {}
+    local dnsmasq_rules, proxy_hints, proxy_excludes = {}, {}, {}
     local preset_order, presets_meta, probes_by_preset = {}, {}, {}
 
     for line in raw:gmatch("[^\r\n]+") do
@@ -429,6 +435,15 @@ function M.analyze_tsv(path)
             for _, h in ipairs(M.parse_proxy_config_hints(svc, txt)) do
                 proxy_hints[#proxy_hints + 1] = h
             end
+        elseif tag == "PROXY_EXCL" then
+            local fpath = trim(cols[2])
+            local txt = read_file(fpath, 131072)
+            for line in txt:gmatch("[^\r\n]+") do
+                local ed = lower(line):gsub("^%.", "")
+                if ed ~= "" and ed:sub(1, 1) ~= "#" and ed:find(".", 1, true) then
+                    proxy_excludes[#proxy_excludes + 1] = ed
+                end
+            end
         elseif tag == "PRESET" then
             local pid, pname, pen = trim(cols[2]), trim(cols[3]), trim(cols[4])
             if pid ~= "" and not presets_meta[pid] then
@@ -453,6 +468,13 @@ function M.analyze_tsv(path)
         end
     end
 
+    local function is_proxy_excluded(dom)
+        for _, ex in ipairs(proxy_excludes) do
+            if domain_matches_suffix(dom, ex) then return true end
+        end
+        return false
+    end
+
     local preset_results = {}
     local by_target = {}
     local c_conflict, c_dns, c_tunnel, c_clean = 0, 0, 0, 0
@@ -460,6 +482,7 @@ function M.analyze_tsv(path)
         local meta = presets_meta[pid]
         local classified = {}
         for _, pr in ipairs(probes_by_preset[pid] or {}) do
+            pr.proxy_excluded = is_proxy_excluded(pr.domain)
             classified[#classified + 1] = M.classify_domain(pr, wan_dev, dnsmasq_rules, proxy_hints)
         end
         local res = M.summarize_preset(pid, meta.name, meta.enabled, classified)

@@ -30,6 +30,8 @@ local function classify(strat)
         return "send_echo"
     elseif strat:find("badsum:pos=2:nodrop") then
         return "data_badsum"
+    elseif strat:find("wssize") then
+        return "wssize"
     elseif strat:find("hostfakesplit") or strat:find("hostfake") then
         return "hostfake"
     elseif strat:find("pos=8,12") or strat:find("pos=1,8,12") or strat:find("8,12") then
@@ -48,8 +50,6 @@ local function classify(strat)
         return "oob"
     elseif strat:find("syndata") then
         return "syndata"
-    elseif strat:find("wssize") then
-        return "wssize"
     elseif strat:find("ipfrag") then
         return "ipfrag"
     elseif strat:find("multisplit") or strat:find("fakedsplit") then
@@ -160,21 +160,50 @@ end
 
 local function select_orthogonal(strategies, max_count, target)
     max_count = max_count or 3
-    local is_discord = (target and target:lower():find("discord") ~= nil)
+    local tlow = target and target:lower() or ""
+    local is_discord = (tlow:find("discord") ~= nil)
+    local is_youtube = (tlow:find("youtube") ~= nil or tlow:find("googlevideo") ~= nil)
     local selected = {}
     local used_fams = {}
 
-    -- Порядок берём из отчёта сканера: он уже отранжирован по успеху.
-    -- По одной технике на семейство — три варианта одного приёма не
-    -- добавят шансов, когда DPI меняет правило.
-    for _, s in ipairs(strategies) do
+    local ordered = {}
+    for idx, s in ipairs(strategies) do
         if is_usable_for_target(s, is_discord) then
             local fam = classify(s)
-            if not used_fams[fam] then
-                used_fams[fam] = true
-                table.insert(selected, s)
-                if #selected >= max_count then break end
+            local slow = s:lower()
+            local prio = 50
+            if is_youtube then
+                -- Empirically on Rostelecom/TSPU: hostfake/seqovl pass www.youtube.com
+                -- but fail on local/foreign GGC; temporal_choke stalls ServerHello silently.
+                -- Put wssize / fake+multidisorder / wizard_shield / wizard_shadow first.
+                if fam == "wssize" then prio = 1
+                elseif fam == "multidisorder" and (slow:find("fake:", 1, true) or slow:find("badsum", 1, true)) then prio = 2
+                elseif fam == "wizard_shield" then prio = 3
+                elseif fam == "wizard_shadow" then prio = 4
+                elseif fam == "multidisorder" then prio = 5
+                elseif fam == "fake" then prio = 8
+                elseif fam == "wizard_temporal" then prio = 95
+                elseif fam == "hostfake" or fam == "seqovl" then prio = 90
+                end
             end
+            ordered[#ordered + 1] = { s = s, fam = fam, prio = prio, idx = idx }
+        end
+    end
+    if is_youtube then
+        table.sort(ordered, function(a, b)
+            if a.prio ~= b.prio then return a.prio < b.prio end
+            return a.idx < b.idx
+        end)
+    end
+
+    -- Порядок берём из отчёта сканера (с приоритетом GGC-устойчивых приёмов для YouTube).
+    -- По одной технике на семейство — три варианта одного приёма не
+    -- добавят шансов, когда DPI меняет правило.
+    for _, item in ipairs(ordered) do
+        if not used_fams[item.fam] then
+            used_fams[item.fam] = true
+            table.insert(selected, item.s)
+            if #selected >= max_count then break end
         end
     end
     return selected
@@ -299,12 +328,18 @@ local function strip_tags(token)
     return token
 end
 
-local function build_circular(strategies, fails, maxtime, mode, payload, nld, payload_map)
+local function build_circular(strategies, fails, maxtime, mode, payload, nld, payload_map, target)
     fails = fails or 2
     maxtime = maxtime or 15
     payload = payload or "tls_client_hello"
     nld = (nld == 3) and 3 or 2
-    local retrans = 3
+    local tlow = tostring(target or ""):lower()
+    local is_youtube = (tlow:find("youtube") ~= nil or tlow:find("googlevideo") ~= nil)
+    local retrans = is_youtube and 2 or 3
+    if is_youtube then
+        if fails > 2 then fails = 2 end
+        if maxtime < 30 then maxtime = 30 end
+    end
     local is_final = (mode == "final" or mode == true)
     if mode == "rotor" then
         fails = 1
@@ -416,6 +451,6 @@ else
         diverse = select_orthogonal(strats, max_count, target)
     end
 end
-local script = build_circular(diverse, fails, maxtime, circ_mode, payload, nld, payload_map)
+local script = build_circular(diverse, fails, maxtime, circ_mode, payload, nld, payload_map, target)
 
 print(script)

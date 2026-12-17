@@ -116,20 +116,35 @@ local function wiz_send_client_rst(desync)
 	if type(deepcopy) ~= "function" or type(dis_reverse) ~= "function" or type(rawsend_dissect) ~= "function" then
 		return false
 	end
-	local dis = deepcopy(desync.dis)
-	dis.payload = nil
-	dis_reverse(dis)
-	dis.tcp.th_flags = TH_RST or 4
-	local rtcp = desync.track and desync.track.pos and desync.track.pos.reverse and desync.track.pos.reverse.tcp
-	dis.tcp.th_win = (rtcp and rtcp.winsize) or 64
-	dis.tcp.options = nil
-	if dis.ip6 then
-		local rev6 = desync.track and desync.track.pos and desync.track.pos.reverse and desync.track.pos.reverse.ip6_flow
-		dis.ip6.ip6_flow = rev6 or 0x60000000
+	local sent = false
+	-- In postrouting SNAT mode (ifout=wan, ifin=nil), ip_src is already router WAN IP.
+	-- Only send client-side RST when we have an incoming interface/pre-NAT path;
+	-- always send server-side RST via ifout to clear stalled upstream sockets cleanly.
+	if desync.ifin and desync.ifin ~= "" and desync.ifin ~= 0 then
+		local dis = deepcopy(desync.dis)
+		dis.payload = nil
+		dis_reverse(dis)
+		dis.tcp.th_flags = TH_RST or 4
+		local rtcp = desync.track and desync.track.pos and desync.track.pos.reverse and desync.track.pos.reverse.tcp
+		dis.tcp.th_win = (rtcp and rtcp.winsize) or 64
+		dis.tcp.options = nil
+		if dis.ip6 then
+			local rev6 = desync.track and desync.track.pos and desync.track.pos.reverse and desync.track.pos.reverse.ip6_flow
+			dis.ip6.ip6_flow = rev6 or 0x60000000
+		end
+		if b_debug then DLOG("ggc_stall_guard: sending local RST to break stalled GGC flow") end
+		rawsend_dissect(dis, { ifout = desync.ifin })
+		sent = true
 	end
-	if b_debug then DLOG("ggc_stall_guard: sending local RST to break stalled GGC flow") end
-	rawsend_dissect(dis, { ifout = desync.ifin })
-	return true
+	if desync.ifout and desync.ifout ~= "" and desync.ifout ~= 0 then
+		local sdis = deepcopy(desync.dis)
+		sdis.payload = nil
+		sdis.tcp.th_flags = TH_RST or 4
+		sdis.tcp.options = nil
+		rawsend_dissect(sdis, { ifout = desync.ifout })
+		sent = true
+	end
+	return sent
 end
 
 local function wiz_shallow_copy_desync(desync, new_arg)
@@ -587,8 +602,16 @@ function ggc_stall_guard(ctx, desync)
 
 	local maxseq = wiz_clamp(desync.arg and desync.arg.maxseq, 4096, 262144, 65536)
 	local out_seq = (type(pos_get) == "function") and (pos_get(desync, "s") or 0) or 0
-	if #data > 0 and out_seq <= maxseq and type(is_retransmission) == "function" and is_retransmission(desync) then
-		local rev_seq = (type(pos_get) == "function") and (pos_get(desync, "s", true) or 0) or 0
+	if #data > 0 and st and not st.wiz_ggc_t0 then
+		st.wiz_ggc_t0 = now
+	end
+	local rev_seq_now = (type(pos_get) == "function") and (pos_get(desync, "s", true) or 0) or 0
+	local is_retrans = (#data > 0 and out_seq <= maxseq and type(is_retransmission) == "function" and is_retransmission(desync))
+	-- Detect silent post-ACK ServerHello blackholes (ClientHello ACKed, ServerHello dropped -> 0 retrans)
+	local is_silent_stall = (#data > 0 and out_seq <= maxseq and rev_seq_now <= 1600 and st and st.wiz_ggc_t0 and (now - st.wiz_ggc_t0) >= 2 and (not st.wiz_ggc_silent_ts or (now - st.wiz_ggc_silent_ts) >= 2))
+	if is_retrans or is_silent_stall then
+		if is_silent_stall and st then st.wiz_ggc_silent_ts = now end
+		local rev_seq = rev_seq_now
 		if rev_seq <= 1600 then
 			local is_first_piece = (type(replay_first) ~= "function") or replay_first(desync)
 			local cnt = (st and st.wiz_ggc_retrans) or 0

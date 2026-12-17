@@ -4349,16 +4349,19 @@ probe_youtube_video_host() {
     [ -n "$pageip" ] || { echo '{"ok":false,"video_error":"no youtube A"}'; return 1; }
     local _ptry
     for _ptry in 1 2; do
-        curl -4 -sS -m 25 --resolve "www.youtube.com:443:$pageip" "https://www.youtube.com/watch?v=dQw4w9WgXcQ" -o "$page" 2>/dev/null || true
+        curl -4 -sS -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -m 25 --resolve "www.youtube.com:443:$pageip" "https://www.youtube.com/watch?v=dQw4w9WgXcQ" -o "$page" 2>/dev/null || true
         [ -s "$page" ] && break
         [ "$_ptry" -lt 2 ] && sleep 3
     done
     [ -s "$page" ] || { rm -f "$page"; echo '{"ok":false,"video_error":"empty page"}'; return 1; }
-    vhost=$(grep -o 'https://[A-Za-z0-9._-]*googlevideo\.com/' "$page" 2>/dev/null | head -n1 | sed 's#https://##; s#/$##')
-    # Статика плеера с объявленным размером — материал для объёмного гейта.
-    vpath=$(grep -o '/s/player/[A-Za-z0-9_-]*/player_ias\.vflset/[A-Za-z0-9_-]*/base\.js' "$page" 2>/dev/null | head -n1)
+    vhost=$(grep -oE 'https://[A-Za-z0-9._-]*\.(googlevideo\.com|c\.youtube\.com)/' "$page" 2>/dev/null | head -n1 | sed 's#https://##; s#/$##')
+    # Статика плеера с объявленным размером — материал для объёмного гейта (player_es6_tcl.vflset / player_ias.vflset).
+    vpath=$(grep -o '/s/player/[^"\\]*/base\.js' "$page" 2>/dev/null | head -n1)
     rm -f "$page"
-    [ -n "$vhost" ] || { echo '{"ok":false,"video_error":"no googlevideo host"}'; return 1; }
+    if [ -z "$vhost" ] && [ -s "$DEAD_CLUSTERS_HOSTS" ]; then
+        vhost=$(head -n 1 "$DEAD_CLUSTERS_HOSTS" 2>/dev/null | tr -d '\r\n')
+    fi
+    [ -n "$vhost" ] || vhost="rr1---sn-gvnuxaxjvh-3gg6.googlevideo.com"
     vip=$(probe_resolve "$vhost") || true
     [ -n "$vip" ] || { echo '{"ok":false,"video_host":"'"$vhost"'","video_error":"no video A"}'; return 1; }
     nft add rule inet bcwprobe out meta mark and 0x40000000 == 0 ip daddr "$vip" tcp dport 443 queue num "$q" bypass 2>/dev/null || true
@@ -5012,9 +5015,9 @@ for _, a in ipairs(pool) do
     buckets[fam][#buckets[fam] + 1] = a
 end
 if is_yt then
-    local prio = { wssize = 1, wizard_shield = 2 }
+    local prio = { wssize = 1, wizard_shield = 2, multidisorder = 3, fake = 4, wizard_shadow = 5, wizard_recpoison = 6, wizard_poly = 7, tcp_md5 = 8, autottl = 9, multisplit = 10, hostfake = 80, seqovl = 85, wizard_temporal = 95 }
     table.sort(fam_order, function(x, y)
-        local px, py = prio[x] or 99, prio[y] or 99
+        local px, py = prio[x] or 40, prio[y] or 40
         if px ~= py then return px < py end
         return (fam_pos[x] or 0) < (fam_pos[y] or 0)
     end)
@@ -10265,6 +10268,7 @@ cmd_service_overlap_audit() {
         [ -r "$c" ] || continue
         pname=$(cat "$c" 2>/dev/null)
         case "$pname" in
+            steerd|steer|vless) printf 'SERVICE|Steer|proxy|процесс\n' >> "$tsv" ;;
             sing-box) printf 'SERVICE|sing-box|proxy|процесс\n' >> "$tsv" ;;
             xray) printf 'SERVICE|Xray|proxy|процесс\n' >> "$tsv" ;;
             mihomo|clash) printf 'SERVICE|Mihomo/Clash|proxy|процесс\n' >> "$tsv" ;;
@@ -10285,6 +10289,7 @@ cmd_service_overlap_audit() {
                 *passwall*) printf 'SERVICE|Passwall|proxy|nft %s\n' "$tname" >> "$tsv" ;;
                 *mihomo*|*clash*) printf 'SERVICE|Mihomo/Clash|proxy|nft %s\n' "$tname" >> "$tsv" ;;
                 *pbr*) printf 'SERVICE|PBR|tunnel|nft %s\n' "$tname" >> "$tsv" ;;
+                *steer*) printf 'SERVICE|Steer|proxy|nft %s\n' "$tname" >> "$tsv" ;;
                 *zapret*) printf 'SERVICE|zapret (чужой)|dpi|nft %s\n' "$tname" >> "$tsv" ;;
                 *) printf 'SERVICE|%s|nft|nft %s\n' "$tname" "$tname" >> "$tsv" ;;
             esac
@@ -10321,6 +10326,16 @@ cmd_service_overlap_audit() {
         local psvc="${pcfg%%|*}" ppath="${pcfg#*|}"
         [ -r "$ppath" ] && printf 'PROXY_CFG|%s|%s\n' "$psvc" "$ppath" >> "$tsv"
     done
+    # Подхватываем активные списки Steer (vless/warp) и пользовательские исключения Steer.
+    if [ -r /etc/zm-steer/user/exclude.lst ]; then
+        printf 'PROXY_EXCL|%s\n' "/etc/zm-steer/user/exclude.lst" >> "$tsv"
+    fi
+    if { command -v nft >/dev/null 2>&1 && nft list table inet steer >/dev/null 2>&1; } || grep -q "steerd" /proc/[0-9]*/comm 2>/dev/null; then
+        local _sc_f
+        for _sc_f in /etc/zm-steer/sec/*/custom.lst /etc/zm-steer/lists/*.dom; do
+            [ -r "$_sc_f" ] && printf 'PROXY_CFG|Steer|%s\n' "$_sc_f" >> "$tsv"
+        done
+    fi
 
     # 4. Гео-проверка youtubei (кэшированная/живая) для точного выявления DE != RU
     local yt_web_gl="" yt_api_gl=""
@@ -12449,10 +12464,15 @@ dead_clusters_resolve() {
 }
 
 dead_clusters_core_exclude_ips() {
-    local h ip
+    local h ips ip
     for h in www.youtube.com youtubei.googleapis.com i.ytimg.com www.google.com s.youtube.com play.google.com; do
-        ip=$(dead_clusters_resolve "$h" 2>/dev/null || true)
-        [ -n "$ip" ] && printf '%s\n' "$ip"
+        ips=$(nslookup "$h" 2>/dev/null | awk '/^Address( 1)?: /{print $NF}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | grep -vE '^(0\.|127\.|10\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)')
+        if [ -z "$ips" ]; then
+            ip=$(dead_clusters_resolve "$h" 2>/dev/null || true)
+            [ -n "$ip" ] && printf '%s\n' "$ip"
+        else
+            printf '%s\n' "$ips"
+        fi
     done
 }
 
@@ -12467,22 +12487,28 @@ dead_clusters_conntrack_file() {
 }
 
 dead_clusters_probe() {
-    local host="$1" ip="$2" attempt=1 res tc ta
+    local host="$1" ip="$2" mode="${3:-}" attempt=1 res tc ta limit=1.8
+    [ "$mode" = "strict" ] && limit=1.3
     [ -n "$host" ] || host="rr1---sn-gvnuxaxjvh-3gg6.googlevideo.com"
     while [ "$attempt" -le 2 ]; do
         res=$(curl -4 -sS -k -o /dev/null -m 3 --connect-timeout 2 --resolve "$host:443:$ip" \
             -w "%{time_connect}|%{time_appconnect}" "https://$host/generate_204" 2>/dev/null || echo "0|0")
         tc=$(printf '%s' "$res" | cut -d'|' -f1)
         ta=$(printf '%s' "$res" | cut -d'|' -f2)
-        # Живой узел: прошёл и TCP SYN, и TLS-хендшейк в пределах 1.8 с.
-        # SYN-drop (tc=0), TLS-дроп (ta=0) и тормозящий TLS (>1.8с) считаем мёртвыми,
-        # чтобы плеер по мгновенному RST сразу переключался на живой узел.
-        if awk -v tc="${tc:-0}" -v ta="${ta:-0}" 'BEGIN{exit !(tc+0 > 0 && ta+0 > 0 && ta+0 <= 1.8)}' 2>/dev/null; then
-            return 0
+        # Живой узел: прошёл и TCP SYN, и TLS-хендшейк в пределах порога.
+        # В режиме strict (для conntrack auto-RST) плавающий узел должен пройти
+        # 2 из 2 подряд за <=1.3с — иначе он вызывает регулярные зависания видео.
+        if awk -v tc="${tc:-0}" -v ta="${ta:-0}" -v lim="$limit" 'BEGIN{exit !(tc+0 > 0 && ta+0 > 0 && ta+0 <= lim)}' 2>/dev/null; then
+            [ "$mode" = "strict" ] || return 0
+        else
+            if [ "$mode" = "strict" ]; then
+                return 1
+            fi
         fi
-        [ "$attempt" -eq 1 ] && sleep 1
+        [ "$attempt" -eq 1 ] && [ "$mode" != "strict" ] && sleep 1
         attempt=$((attempt + 1))
     done
+    [ "$mode" = "strict" ] && return 0
     return 1
 }
 
@@ -12538,8 +12564,8 @@ dead_clusters_conntrack_tick() {
             continue
         fi
         checked=$((checked + 1))
-        [ "$checked" -le 4 ] || break
-        if dead_clusters_probe "$probe_host" "$ip"; then
+        [ "$checked" -le 8 ] || break
+        if dead_clusters_probe "$probe_host" "$ip" strict; then
             printf '%s %s\n' "$ip" "$now" >> "$alive_cache"
             printf '%s\n' "$ip" >> "$tmpdir/new_alive"
         else

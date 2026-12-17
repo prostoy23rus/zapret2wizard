@@ -270,3 +270,16 @@
 - **Мгновенное скрытие плашки после окончания/ошибки/остановки скана (`main.js`):**
   - `resetScanUI()`, `stopScan()` и обработчики `done`/`idle`/`error` в `startPolling()` сбрасывают все флаги (`activeScanInProgress`, `isRunning`, `scanRunningOnLoad`), очищают устаревший `doctorInfo`, обновляют статус службы с повторным допросом после перезапуска `nfqws2` и вызывают `getDoctor()` + `renderRepairBanner()`.
 - **Тесты:** добавлен `test_v0527_scan_banner_clears_and_service_pill_syncs` в `tools/test_v050_redesign.py` (68 unittest + `node --check`).
+
+## 29. Лечение долгих стартов и зависаний YouTube: приоритет GGC-устойчивых стратегий, строгий `dead_ggc` и аудит `Steer` (`v0.52.8`)
+
+- **YouTube Circular и `apply_all` (`circular-builder.lua`, `blockcheckw-helper`):**
+  - Приоритет выбора и сборки для YouTube перестроен: `wssize`, `multidisorder` с `fake`/`badsum`, `data_phase_shield` и `sni_shadow_overlap` ставятся в слот #1, тогда как `temporal_choke`, `hostfakesplit` и `seqovl` (которые проходят `www.youtube.com`, но массово зависают на `googlevideo.com` / `.c.youtube.com`) понижены в хвост (`prio = 80..95`).
+  - Для YouTube в `circular-builder.lua` лимиты переключения сжаты до `fails=2:time=30:retrans=2`.
+- **Анти-залипание GGC и conntrack (`zapret-wizard-dpi.lua`, `dead_clusters.lua`, `blockcheckw-helper`):**
+  - `ggc_stall_guard` отслеживает `wiz_ggc_t0` для детекции тихого сброса `ServerHello` после TCP ACK (`now - wiz_ggc_t0 >= 2с`), а `wiz_send_client_rst` в `postrouting` NAT дополнительно шлёт upstream `TCP RST` на `ifout`.
+  - `dead_clusters.lua` уточнил фильтр закрывающихся потоков до `orig.pkts >= 4, rep.pkts <= 4, rep.bytes <= 300`, `dead_clusters_core_exclude_ips()` собирает все A-записи, а `dead_clusters_conntrack_tick` проверяет до 8 IP за тик в строгом режиме `2/2` (`<= 1.3с`).
+- **2-МБ гейт YouTube и аудит `Steer` (`blockcheckw-helper`, `service_overlap.lua`):**
+  - `probe_youtube_video_host()` обновлена под путь `player_es6_tcl.vflset/.../base.js` (2-МБ `probe_volume_gate` снова выполняется и не пропускается как `no asset`).
+  - `cmd_service_overlap_audit()` и `service_overlap.lua` научились проверять `Steer` (`/etc/zm-steer/sec/*/custom.lst` за вычетом `/etc/zm-steer/user/exclude.lst`), выявляя перехват `clients4.google.com` / `googleapis.com`.
+- **Тесты:** расширен `tools/test_youtube_optimizations.sh` и добавлен `test_v0528_youtube_circular_priority_silent_stall_and_steer_overlap` в `tools/test_v050_redesign.py` (69 unittest + `test_youtube_optimizations.sh` + `test_service_overlap.sh` + `test_zapret2_v109.sh`).

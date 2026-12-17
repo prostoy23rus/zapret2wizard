@@ -1,10 +1,11 @@
 {
-  "version": "0.52.7",
+  "version": "0.52.8",
   "release_date": "2026-12-17",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "fix(luci,ui): устранено залипание плашки «Идёт подбор» после завершения или ошибки скана (`scanRunningOnLoad`, сброс устаревшего `doctorInfo` и мгновенный `renderRepairBanner()`)",
-    "fix(luci,ui): синхронизирована пилюля статуса в шапке (`paused` / «На паузе (подбор)» / «Подбор стратегий…»), плитка движка и бейдж сторожа во время подбора и пакетного перебора (не показывает зелёный «Служба активна» при приостановленном `nfqws2`)"
+    "fix(youtube,circular): для пресета YouTube `circular-builder.lua` и `apply_all` теперь ставят `wssize_fixer`, `multidisorder+fake` и `data_phase_shield` перед ненадёжными на GGC `temporal_choke`/`hostfakesplit`/`seqovl`, а `circular` на YouTube использует `fails=2:time=30:retrans=2` (вместо 3×3 подвисаний)",
+    "fix(ggc,nat): `ggc_stall_guard` ловит тихие post-ACK блокировки `ServerHello` по таймеру `wiz_ggc_t0 >= 2с` и корректно сбрасывает upstream-сокеты на NAT (`POSTNAT=1`), а `dead_clusters_conntrack_tick` проверяет до 8 IP в строгом режиме `2/2` (`<=1.3с`), отсеивая плавающие `.c.youtube.com` кластеры",
+    "fix(probe,overlap): `probe_youtube_video_host` поддерживает новый путь `player_es6_tcl.vflset/.../base.js` для 2-МБ гейта, а `service_overlap` теперь видит перехват поддоменов `Steer` (учитывая `/etc/zm-steer/user/exclude.lst`)"
   ]
 }
