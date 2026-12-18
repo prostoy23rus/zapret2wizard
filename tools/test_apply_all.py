@@ -411,6 +411,51 @@ mem() {{ echo "MEM:$*" >> "$EVENTS"; }}
         events_fb = (self.work / "events.log").read_text().splitlines()
         self.assertNotIn("RESTART", events_fb, "Active fallback must not trigger rollback restart")
 
+    def test_youtube_dual_tls_wave_and_winner_beats_tls13_only_phantom_twin(self):
+        s_pt = "--payload=all --lua-desync=phantom_twin:dual=1:sabr_split=2:near_hops=6:badsum"
+        s_ws = "--lua-desync=wssize:wsize=1:scale=6 --payload=tls_client_hello --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1"
+        s_hf = "--payload=tls_client_hello --lua-desync=hostfakesplit:host=avito.ru:tcp_ts=-600000"
+        results_json = json.dumps({"strategies": [
+            {"protocols": ["TLS1.3"], "args": s_pt},
+            {"protocols": ["TLS1.2 + TLS1.3"], "args": s_hf},
+            {"protocols": ["TLS1.2 + TLS1.3"], "args": s_ws},
+        ]})
+        stubs = rf'''
+LOG_FILE={shlex.quote(str(self.work / "run.log"))}
+EVENTS={shlex.quote(str(self.work / "events.log"))}
+scan_busy() {{ return 1; }}
+_svc_running() {{ return 0; }}
+restart_dpi_service() {{ echo RESTART >> "$EVENTS"; }}
+_strategy_pkg() {{ echo zapret2wizard; }}
+target_domain() {{ echo www.youtube.com; }}
+domain_ip() {{ echo 142.251.150.4; }}
+uci() {{ return 0; }}
+cmd_results() {{ printf '%s\n' {shlex.quote(results_json)}; }}
+cmd_apply() {{
+    local tgt="" sc="" t="3.60" t12="true"
+    while [ "$#" -gt 0 ]; do case "$1" in --target) tgt="$2"; shift 2;; --script) sc="$2"; shift 2;; *) shift;; esac; done
+    echo "APPLY:$sc" >> "$EVENTS"
+    case "$sc" in
+        *phantom_twin*) t="3.30"; t12="false" ;;
+        *hostfakesplit*) t="3.50"; t12="true" ;;
+    esac
+    printf '{{"success":true,"accepted":true,"all_ok":true,"rolled_back":false,"target":"%s","accepted_recipe":"%s","size_bytes":3000000,"time_sec":"%s","video":{{"ok":true,"tls12_ok":%s}}}}\n' "$tgt" "$sc" "$t" "$t12"
+}}
+cmd_stability() {{ echo '{{"ok":3,"total":3}}'; }}
+cmd_test() {{ echo '{{"time_sec":"3.60","all_ok":true}}'; }}
+mem() {{ echo "MEM:$*" >> "$EVENTS"; }}
+'''
+        res = self._run_helper(stubs, "cmd_apply_all --target preset_youtube --limit 3 --mode best\ncmd_apply_all_status\n")
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        status = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertEqual(status["result"], "applied", f"{res.stdout} | {res.stderr}")
+        self.assertEqual(status["best_fam"], "multidisorder", f"status={status}")
+        events = (self.work / "events.log").read_text().splitlines()
+        applied = [l[len("APPLY:"):] for l in events if l.startswith("APPLY:")]
+        # Wave 1 must test dual-TLS candidates (s_hf, s_ws) before TLS1.3-only s_pt (Wave 2);
+        # s_ws (_cand_dp=1, 3.60s <= 3.50+0.35s) beats s_hf and must stay winner over faster TLS1.3-only s_pt (3.30s).
+        self.assertEqual(applied, [s_hf, s_ws, s_pt, s_ws], f"applied={applied}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

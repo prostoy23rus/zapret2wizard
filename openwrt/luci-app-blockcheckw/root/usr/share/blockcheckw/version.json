@@ -1,11 +1,11 @@
 {
-  "version": "0.53.1",
+  "version": "0.53.2",
   "release_date": "2026-12-18",
   "repo": "prostoy23rus/zapret2wizard",
   "branch": "main",
   "changelog": [
-    "feat(diag,youtube): добавлен движок глубокой диагностики `dpi_diagnostics.lua` — реальный тест видеопотока YouTube (Innertube ANDROID/IOS + 256 КБ Range с замером TTFB, Goodput и залипаний >= 500 мс), детектор TCP 16–20 КБ (окно 12–24 КБ), матрица HTTP/TLS 1.2/TLS 1.3 (RST_CH vs RST_POST) и раздельная сверка DNS A/AAAA с DoH",
-    "feat(ui,diag): карточки «Класс ТСПУ провайдера» и «Глубокая диагностика DPI и видеопотока YouTube» объединены в единую панель диагностики с 3 кнопками запуска, адаптивной таблицей TLS-матрицы и кнопкой быстрого теста видеопотока GGC в замере скорости",
-    "feat(helper,hostlist): добавлены команды `deep_diag` и `yt_delivery`, вывод глубокой диагностики в отчёт `diag`, адаптивная приоритизация data-фазных стратегий при `TCP16_DROP`/`RST_POST` в `apply_all`, домены `clients6.google.com` и `video.google.com` в списке YouTube, а также 9 оффлайн-тестов в CI"
+    "fix(apply_all,youtube): разделён перебор на 2 волны (TLS 1.2 + TLS 1.3 перед single-TLS), dual-TLS всегда побеждает при равной стабильности 3/3, убран искусственный буст phantom_twin поверх wssize_fixer, а в probe_youtube_video_host добавлен быстрый сигнал tls12_ok",
+    "fix(dead_ggc): отключено агрессивное схлопывание /24 подсетей (режим no_collapse в dead_clusters.lua и очистка старых /24 при слиянии), расширены исключения ядра и снят strict с conntrack-тика — устранены ложные ERR_CONNECTION_REFUSED по живым GGC-соседям",
+    "fix(lua,uci2config,steer): uci2config выставляет --in-range=-s4096 для phantom_twin (входящие RST доходят до WIZ_PT_CLEAN_IPS), убрана мутация desync.arg, ggc_stall_guard при сбое phantom_twin ортогонально переключается на бесфейковый multidisorder, а service_overlap_audit научился проверять nft-наборы Steer (steer-vpn)"
   ]
 }

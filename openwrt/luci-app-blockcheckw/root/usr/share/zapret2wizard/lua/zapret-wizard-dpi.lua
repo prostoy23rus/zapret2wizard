@@ -638,7 +638,10 @@ function phantom_twin(ctx, desync)
 
 	if desync.l7payload == "tls_client_hello" then
 		local data = desync.reasm_data or desync.dis.payload or ""
-		if #data >= 16 and replay_first(desync) then
+		local is_twin_retrans = (st and st.wiz_pt_mode == "twin"
+			and type(is_retransmission) == "function" and is_retransmission(desync))
+		local force_heal = (desync.arg and tostring(desync.arg.force_heal or "") == "1")
+		if #data >= 16 and (replay_first(desync) or is_twin_retrans or force_heal) then
 			local hr = resolve_range(data, desync.l7payload, "host,endhost-1", true)
 			if not hr or hr[1] <= 1 or hr[2] < hr[1] or hr[2] > #data then
 				if type(multidisorder) == "function" then
@@ -665,6 +668,13 @@ function phantom_twin(ctx, desync)
 			local clean_rec = ip and wiz_pt_clean_get(ip) or nil
 			local use_clean = (near_lim > 0 and hops ~= nil and hops <= near_lim)
 				or (clean_rec ~= nil and clean_rec.clean_until > os.time())
+			if is_twin_retrans then
+				if ip then wiz_pt_clean_mark(ip, 300) end
+				use_clean = true
+				if b_debug then
+					DLOG("phantom_twin: retransmit on twin flow -> auto-healed to Mode A clean for " .. tostring(ip))
+				end
+			end
 
 			if use_clean then
 				local seen_cut, cuts = {}, {}
@@ -723,6 +733,12 @@ function phantom_twin(ctx, desync)
 			local opts_fake
 			if wiz_has_fooling(desync.arg) then
 				opts_fake = wiz_opts_fake(desync)
+				if opts_fake.fooling and desync.arg.badsum ~= nil and desync.arg.tcp_ack == nil and desync.arg.tcp_seq == nil then
+					local nf = {}
+					for k, v in pairs(opts_fake.fooling) do nf[k] = v end
+					nf.tcp_ack = -66000
+					opts_fake.fooling = nf
+				end
 			else
 				opts_fake = {
 					rawsend = rawsend_opts(desync),
@@ -753,7 +769,7 @@ function phantom_twin(ctx, desync)
 					reconstruct = {},
 					ipfrag = {},
 					ipid = desync.arg,
-					fooling = { tcp_ts = -600000 },
+					fooling = { tcp_ts = -600000, tcp_ack = -66000 },
 				}
 				local s_off, shadow
 				if h1 <= 1200 then
@@ -900,9 +916,14 @@ function ggc_stall_guard(ctx, desync)
 			return VERDICT_DROP
 		else
 			if desync.l7payload == "tls_client_hello" then
-				if not (st and st.wiz_ggc_esc) then
+				if st and st.wiz_pt_mode then
+					if type(multidisorder) == "function" then
+						return multidisorder(ctx, wiz_shallow_copy_desync(desync, { pos = "1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1" }))
+					end
+					return tls_rec_poison(ctx, wiz_shallow_copy_desync(desync, { style = "ccs", order = "rev", tcp_ts = -600000 }))
+				elseif not (st and st.wiz_ggc_esc) then
 					if st then st.wiz_ggc_esc = 1 end
-					return phantom_twin(ctx, wiz_shallow_copy_desync(desync, { badsum = true, dual = 1, near_hops = 6, split = "midsld", sabr_split = 2 }))
+					return phantom_twin(ctx, wiz_shallow_copy_desync(desync, { badsum = true, dual = 1, near_hops = 6, split = "midsld", sabr_split = 2, force_heal = "1" }))
 				else
 					local hops = wiz_estimate_hops(desync)
 					if hops ~= nil and hops <= 6 and type(multidisorder) == "function" then
@@ -943,8 +964,15 @@ function ggc_stall_guard(ctx, desync)
 			local retrans_lim = wiz_clamp(desync.arg and desync.arg.retrans, 1, 5, 2)
 			if cnt == 1 and heal == 1 then
 				if desync.l7payload == "tls_client_hello" then
+					if st and st.wiz_pt_mode then
+						if b_debug then DLOG("ggc_stall_guard: retrans #1 after phantom_twin -> orthogonal multidisorder") end
+						if type(multidisorder) == "function" then
+							return multidisorder(ctx, wiz_shallow_copy_desync(desync, { pos = "1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1" }))
+						end
+						return tls_rec_poison(ctx, wiz_shallow_copy_desync(desync, { style = "ccs", order = "rev", tcp_ts = -600000 }))
+					end
 					if b_debug then DLOG("ggc_stall_guard: retrans #1 -> orthogonal phantom_twin heal") end
-					return phantom_twin(ctx, wiz_shallow_copy_desync(desync, { badsum = true, dual = 1, near_hops = 6, split = "midsld", sabr_split = 2 }))
+					return phantom_twin(ctx, wiz_shallow_copy_desync(desync, { badsum = true, dual = 1, near_hops = 6, split = "midsld", sabr_split = 2, force_heal = "1" }))
 				elseif #data >= 6 and string.byte(data, 1) == 0x17 then
 					local opts_orig = wiz_opts_orig(desync)
 					if b_debug then DLOG("ggc_stall_guard: SABR stall (rev=" .. rev_seq .. ") -> 2B AppData split") end

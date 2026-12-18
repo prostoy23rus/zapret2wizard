@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.53.2] (2026-12-18)
+- **Приоритет dual-TLS стратегий YouTube в переборе (`blockcheckw-helper`):**
+  - В `cmd_apply_all` кандидаты из `cmd_results` теперь упорядочиваются в 2 волны: сначала стратегии с подтверждённой поддержкой **`TLS 1.2 + TLS 1.3`**, и только затем single-TLS (`TLS 1.3`-only). При равной стабильности (`s_ok == best_ok`) dual-TLS кандидат всегда побеждает single-TLS, а с `phantom_twin` снят искусственный приоритет (`_cand_dp=3`) поверх `wssize_fixer` (`_cand_dp=2`), чтобы TLS1.3-only `phantom_twin` не вытеснял стабильный dual-TLS `wssize_fixer + multidisorder`.
+  - В `probe_youtube_video_host` добавлен быстрый нефатальный сигнал `tls12_ok` по живому рукопожатию TLS 1.2 к `www.youtube.com`, уточняющий статус dual-TLS во время живого перебора.
+- **Точечный `/32` карантин `dead_ggc` без схлопывания в `/24` (`dead_clusters.lua`, `blockcheckw-helper`):**
+  - В `dead_clusters.lua` (`M.build`, `M.merge_elements` и CLI `build`/`merge`) добавлен режим `no_collapse`: в `table inet dead_ggc` попадают только конкретные отказавшие IP `/32`, а устаревшие `/24` подсети автоматически вычищаются при слиянии; в `blockcheckw-helper` расширен список `dead_clusters_core_exclude_ips` и снят `strict` с `dead_clusters_conntrack_tick`. Это устранило массовые `net::ERR_CONNECTION_REFUSED` по живым соседним GGC-узлам.
+- **Устойчивость `phantom_twin` / `ggc_stall_guard` и детектор nft-перехвата `Steer` (`uci2config`, `zapret-wizard-dpi.lua`, `blockcheckw-helper`):**
+  - В `uci2config` для `phantom_twin` вместо `--in-range=x` выставляется `--in-range=-s4096 --out-range=a`, позволяя входящим `TCP RST` достигать авто-обучения `WIZ_PT_CLEAN_IPS`.
+  - В `zapret-wizard-dpi.lua` убрана мутация таблицы `desync.arg` в `phantom_twin`, добавлен `force_heal="1"`, а `ggc_stall_guard` при `cnt == 1` после `phantom_twin` ортогонально переключается на бесфейковый `multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1` вместо повторного вызова `phantom_twin`.
+  - В `cmd_service_overlap_audit` добавлена read-only проверка nft-наборов `Steer` (`steer-vpn`) для выявления скрытого увода `googleapis.com` / `google.com` в VPN-туннель.
+
 ## [0.53.1] (2026-12-18)
 - **Движок глубокой диагностики DPI и видеопотока YouTube (`dpi_diagnostics.lua`, `blockcheckw-helper`):**
   - Добавлен реальный тест доставки видеопотока YouTube (`yt_delivery`): динамическое извлечение `INNERTUBE_API_KEY`, запрос `ANDROID`/`IOS` потока с `videoplayback` на GGC (с честным откатом на `base.js` при `CIPHER_REQUIRED`), потоковое скачивание `Range: 0-262143` чанками без буферизации в tmpfs с замером **TTFB**, **Goodput**, **End-to-End Mbps**, максимальной паузы между чанками и счётчика залипаний (`>= 500 мс`), плюс автоповтор при замедлении и проверка `/generate_204` на активном GGC-узле.

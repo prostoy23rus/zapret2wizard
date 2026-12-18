@@ -1309,7 +1309,8 @@ _scan_status_stale && echo STALE || echo ACTIVE
         # Verify probe_youtube_video_host handles modern player_es6_tcl.vflset base.js
         helper_txt = HELPER.read_text(encoding="utf-8")
         self.assertIn("/s/player/[^\"\\\\]*/base\\.js", helper_txt)
-        self.assertIn('dead_clusters_probe "$probe_host" "$ip" strict', helper_txt)
+        self.assertIn('dead_clusters_probe "$probe_host" "$ip"', helper_txt)
+        self.assertIn('merge "${DEAD_CLUSTERS_ELEMENTS}" "$tmpdir/new_dead" "$tmpdir/new_alive" 512 no_collapse', helper_txt)
 
         # Verify service_overlap detects Steer googleapis.com and respects exclude.lst
         ov_lua = ROOT / "openwrt/luci-app-blockcheckw/root/usr/share/zapret2wizard/service_overlap.lua"

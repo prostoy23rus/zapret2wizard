@@ -4414,11 +4414,15 @@ probe_youtube_video_host() {
         vol_res=$(probe_volume_gate "https://www.youtube.com$vpath" "$q" 2>/dev/null || true)
         [ -n "$vol_res" ] && vol_json="$vol_res"
     fi
-    out=$(lua - "$out" "$vol_json" <<'EOF'
+    local _t12_code _t12_ok="false"
+    _t12_code=$(curl -4 -sS -k --tls-max 1.2 -m 3 --connect-timeout 2 --resolve "www.youtube.com:443:$pageip" -o /dev/null -w "%{http_code}" "https://www.youtube.com/generate_204" 2>/dev/null || echo "000")
+    [ -n "$_t12_code" ] && [ "$_t12_code" != "000" ] && _t12_ok="true"
+    out=$(lua - "$out" "$vol_json" "$_t12_ok" <<'EOF'
 local json = require("luci.jsonc")
 local v = json.parse(arg[1]) or {}
 local vol = json.parse(arg[2]) or {}
 v.volume = vol
+v.tls12_ok = (arg[3] == "true")
 if vol and vol.skipped == nil and vol.ok ~= true then v.ok = false end
 print(json.stringify(v))
 EOF
@@ -4994,6 +4998,23 @@ do
     end
 end
 
+local function is_dual_tls(x)
+    if type(x) ~= "table" then return 0 end
+    local p = x.protocols
+    local h12, h13 = false, false
+    if type(p) == "table" then
+        for _, v in ipairs(p) do
+            local s = tostring(v or "")
+            if s:find("1.2", 1, true) then h12 = true end
+            if s:find("1.3", 1, true) then h13 = true end
+        end
+    elseif type(p) == "string" then
+        if p:find("1.2", 1, true) then h12 = true end
+        if p:find("1.3", 1, true) then h13 = true end
+    end
+    return (h12 and h13) and 1 or 0
+end
+
 local active_norm = norm(active_raw)
 local seen, unbanned = {}, {}
 local skipped_banned, skipped_active = 0, 0
@@ -5001,44 +5022,55 @@ for _, x in ipairs(d.strategies or {}) do
     local a = (type(x) == "table" and x.args) or x
     if type(a) == "string" then
         a = norm(a)
+        local dual = is_dual_tls(x)
         local al = a:lower()
         local http_only = al:find("--payload=http_req", 1, true)
             and not al:find("tls_client_hello", 1, true)
             and not al:find("--payload=all", 1, true)
             and not al:find("--new", 1, true)
-        if a:sub(1, 2) == "--" and not http_only and not seen[a] then
-            seen[a] = true
-            if banned[mem_hash(a)] then
-                skipped_banned = skipped_banned + 1
-            else
-                unbanned[#unbanned + 1] = a
+        if a:sub(1, 2) == "--" and not http_only then
+            if not seen[a] then
+                if banned[mem_hash(a)] then
+                    seen[a] = true
+                    skipped_banned = skipped_banned + 1
+                else
+                    local entry = { args = a, dual = dual }
+                    seen[a] = entry
+                    unbanned[#unbanned + 1] = entry
+                end
+            elseif type(seen[a]) == "table" and dual == 1 then
+                seen[a].dual = 1
             end
         end
     end
 end
 
 local pool = {}
-for _, a in ipairs(unbanned) do
-    if skip_active and active_norm ~= "" and a == active_norm and #unbanned > 1 then
+for _, item in ipairs(unbanned) do
+    if skip_active and active_norm ~= "" and item.args == active_norm and #unbanned > 1 then
         skipped_active = skipped_active + 1
     else
-        pool[#pool + 1] = a
+        pool[#pool + 1] = item
     end
 end
 
--- Round-robin чередование по семействам DPI: 1-й проход берёт по одному
--- лучшему представителю каждого приёма, затем 2-й круг и т.д.
--- Для YouTube ставим семейства с защитой data-фазы (wssize / data_phase_shield / poly_rotor)
--- в начало очереди, чтобы не обрывался Onesie-поток Shorts.
-local fam_order, fam_pos, buckets = {}, {}, {}
-for _, a in ipairs(pool) do
-    local fam = classify_fam(a)
-    if not buckets[fam] then
-        buckets[fam] = {}
+-- Round-robin чередование по семействам DPI: сначала волна dual-TLS (TLS1.2 + TLS1.3),
+-- затем волна single-TLS. Для YouTube ставим семейства с защитой data-фазы (wssize / data_phase_shield)
+-- в начало очереди, чтобы не обрывался Onesie-поток Shorts и не зависал TLS 1.2.
+local fam_order, fam_pos, buckets_dual, buckets_single = {}, {}, {}, {}
+for _, item in ipairs(pool) do
+    local fam = classify_fam(item.args)
+    if not fam_pos[fam] then
         fam_order[#fam_order + 1] = fam
         fam_pos[fam] = #fam_order
+        buckets_dual[fam] = {}
+        buckets_single[fam] = {}
     end
-    buckets[fam][#buckets[fam] + 1] = a
+    if item.dual == 1 then
+        buckets_dual[fam][#buckets_dual[fam] + 1] = item
+    else
+        buckets_single[fam][#buckets_single[fam] + 1] = item
+    end
 end
 if is_yt then
     local prio = { wssize = 1, wizard_shield = 2, wizard_temporal = 999 }
@@ -5072,18 +5104,20 @@ else
 end
 
 print(string.format("META|%d|%d", skipped_banned, skipped_active))
-local depth = 1
-local emitted = true
-while emitted do
-    emitted = false
-    for _, fam in ipairs(fam_order) do
-        local item = buckets[fam][depth]
-        if item then
-            print(fam .. "|" .. item)
-            emitted = true
+for _, wave in ipairs({ { buckets = buckets_dual, dual = 1 }, { buckets = buckets_single, dual = 0 } }) do
+    local depth = 1
+    local emitted = true
+    while emitted do
+        emitted = false
+        for _, fam in ipairs(fam_order) do
+            local item = wave.buckets[fam][depth]
+            if item then
+                print(string.format("%s|%d|%s", fam, wave.dual, item.args))
+                emitted = true
+            end
         end
+        depth = depth + 1
     end
-    depth = depth + 1
 end
 ORDLUA
 )
@@ -5100,7 +5134,7 @@ ORDLUA
     case "$skipped_active" in ''|*[!0-9]*) skipped_active=0 ;; esac
 
     local args_list total
-    args_list=$(printf '%s\n' "$ordered_raw" | grep '^[a-z0-9_]*|--' || true)
+    args_list=$(printf '%s\n' "$ordered_raw" | grep -E '^[a-z0-9_]*\|([01]\|)?--' || true)
     total=$(printf '%s\n' "$args_list" | grep -c '|--')
     total=${total:-0}
     if [ "$total" -eq 0 ]; then
@@ -5123,8 +5157,8 @@ ORDLUA
     } > "$run_log" 2>/dev/null || true
     _apply_all_write_state "$state_file" "$target" "$mode" 0 "$total" "running" "" "$skipped_banned" "$skipped_active" "" "" 0
 
-    local idx=0 row fam cand res apply_rc passed_cnt=0
-    local best_cand="" best_fam="" best_ok=0 best_tot="$stab_rounds" best_ms=999999 best_bytes=0
+    local idx=0 row fam cand_dual cand res apply_rc passed_cnt=0 _rest
+    local best_cand="" best_fam="" best_ok=0 best_tot="$stab_rounds" best_ms=999999 best_bytes=0 best_dual=0
     local last_applied="" last_fam="" last_ok=0 last_tot="$stab_rounds" last_ms=0
     local tmp_out="/tmp/bcw_applyall_out.$$"
     local tmp_rc="/tmp/bcw_applyall_rc.$$"
@@ -5134,7 +5168,10 @@ ORDLUA
     while IFS= read -r row; do
         [ -n "$row" ] || continue
         fam="${row%%|*}"
-        cand="${row#*|}"
+        _rest="${row#*|}"
+        cand_dual="${_rest%%|*}"
+        cand="${_rest#*|}"
+        case "$cand_dual" in 0|1) ;; *) cand="$_rest"; cand_dual=0 ;; esac
         [ -n "$cand" ] || continue
         [ "$limit" -gt 0 ] && [ "$idx" -ge "$limit" ] && break
         if [ -f "$stop_file" ]; then
@@ -5191,24 +5228,30 @@ ORDLUA
             _apply_all_append_log "$log_jsonl" "$idx" "$fam" "$status_lbl" "${s_ok}/${s_tot}" "$ms" "$sz" "$cand" ""
 
             local is_better=0
+            case "$res" in
+                *'"tls12_ok":false'*) cand_dual=0 ;;
+                *'"tls12_ok":true'*) cand_dual=1 ;;
+            esac
             local _cand_dp=0 _best_dp=0
             if [ "$target" = "preset_youtube" ] || [ "$target" = "youtube" ]; then
                 case "$cand" in
-                    *phantom_twin*) _cand_dp=3 ;;
                     *wssize_fixer*) _cand_dp=2 ;;
-                    *wssize*|*data_phase_shield*) _cand_dp=1 ;;
+                    *wssize*|*data_phase_shield*|*phantom_twin*) _cand_dp=1 ;;
                 esac
                 case "$best_cand" in
-                    *phantom_twin*) _best_dp=3 ;;
                     *wssize_fixer*) _best_dp=2 ;;
-                    *wssize*|*data_phase_shield*) _best_dp=1 ;;
+                    *wssize*|*data_phase_shield*|*phantom_twin*) _best_dp=1 ;;
                 esac
             fi
             if [ -z "$best_cand" ] || [ "$s_ok" -gt "$best_ok" ]; then
                 is_better=1
             elif [ "$s_ok" -eq "$best_ok" ]; then
-                if [ "$_cand_dp" -gt "$_best_dp" ]; then
-                    # Для YouTube стратегия с защитой data-фазы (wssize_fixer > wssize/data_phase_shield)
+                if [ "$cand_dual" -gt "$best_dual" ]; then
+                    is_better=1
+                elif [ "$cand_dual" -lt "$best_dual" ]; then
+                    is_better=0
+                elif [ "$_cand_dp" -gt "$_best_dp" ]; then
+                    # Для YouTube стратегия с защитой data-фазы (wssize_fixer > wssize/data_phase_shield/phantom_twin)
                     # предпочтительнее голой ClientHello-нарезки, если не существенно медленнее (+350мс).
                     if [ "$best_ms" -eq 999999 ] || [ "$best_ms" -le 0 ] || [ "$ms" -le $((best_ms + 350)) ]; then
                         is_better=1
@@ -5224,7 +5267,7 @@ ORDLUA
                 fi
             fi
             if [ "$is_better" = "1" ]; then
-                best_cand="$cand"; best_fam="$fam"; best_ok="$s_ok"; best_tot="$s_tot"; best_ms="$ms"; best_bytes="$sz"
+                best_cand="$cand"; best_fam="$fam"; best_ok="$s_ok"; best_tot="$s_tot"; best_ms="$ms"; best_bytes="$sz"; best_dual="$cand_dual"
             fi
             if [ "$status_lbl" = "ok" ]; then
                 _apply_all_log_line "$run_log" "OK   [$idx/$total] [$fam] ${s_ok}/${s_tot} · ${ms} мс · ${sz} Б$([ "$is_better" = "1" ] && echo " ★ лидер") · $cand"
@@ -10409,6 +10452,25 @@ cmd_service_overlap_audit() {
         targets="$targets $cp_id"
     done
 
+    : > "$tmpdir/steer_vpn_ips.txt" 2>/dev/null || true
+    if command -v nft >/dev/null 2>&1 && nft list table inet steer >/dev/null 2>&1; then
+        nft list table inet steer 2>/dev/null | awk '
+            /^[[:space:]]*set[[:space:]]+/ { s=$2; next }
+            /^[[:space:]]*\}/ { s=""; next }
+            s ~ /^zm_(vpn|warp)/ {
+                for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/) {
+                    gsub(/,/, "", $i); sub(/\/.*/, "", $i); vpn[$i]=1
+                }
+            }
+            s ~ /^zm_direct/ {
+                for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/) {
+                    gsub(/,/, "", $i); sub(/\/.*/, "", $i); dir[$i]=1
+                }
+            }
+            END { for (ip in vpn) if (!(ip in dir)) print ip }
+        ' > "$tmpdir/steer_vpn_ips.txt" 2>/dev/null || true
+    fi
+
     local tgt sec en pname doms d ip rdev meta hcode tc ta conn_ms tls_ms gw ga
     for tgt in $targets; do
         sec=$(_strategy_section "$tgt")
@@ -10460,6 +10522,9 @@ cmd_service_overlap_audit() {
             rdev=""
             if [ -n "$ip" ] && [ "$ip" != "0.0.0.0" ] && [ "$ip" != "127.0.0.1" ] && command -v ip >/dev/null 2>&1; then
                 rdev=$(ip -4 route get "$ip" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+            fi
+            if [ -n "$ip" ] && [ -s "$tmpdir/steer_vpn_ips.txt" ] && grep -Fxq "$ip" "$tmpdir/steer_vpn_ips.txt" 2>/dev/null; then
+                rdev="steer-vpn"
             fi
             hcode="000"; conn_ms="0"; tls_ms="0"
             case "$ip" in
@@ -12628,7 +12693,7 @@ dead_clusters_resolve() {
 
 dead_clusters_core_exclude_ips() {
     local h ips ip
-    for h in www.youtube.com youtubei.googleapis.com i.ytimg.com www.google.com s.youtube.com play.google.com; do
+    for h in www.youtube.com youtubei.googleapis.com i.ytimg.com s.ytimg.com www.google.com s.youtube.com play.google.com clients4.google.com clients6.google.com jnn-pa.googleapis.com youtube.googleapis.com yt3.ggpht.com; do
         ips=$(nslookup "$h" 2>/dev/null | awk '/^Address( 1)?: /{print $NF}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | grep -vE '^(0\.|127\.|10\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)')
         if [ -z "$ips" ]; then
             ip=$(dead_clusters_resolve "$h" 2>/dev/null || true)
@@ -12721,14 +12786,9 @@ dead_clusters_conntrack_tick() {
         [ -n "$first_h" ] && probe_host="$first_h"
     fi
     for ip in $cands; do
-        # Пропускаем, если /24 уже заблокирована в elements
-        local net="${ip%.*}.0/24"
-        if [ -f "$DEAD_CLUSTERS_ELEMENTS" ] && grep -Fxq "$net" "$DEAD_CLUSTERS_ELEMENTS" 2>/dev/null; then
-            continue
-        fi
         checked=$((checked + 1))
         [ "$checked" -le 8 ] || break
-        if dead_clusters_probe "$probe_host" "$ip" strict; then
+        if dead_clusters_probe "$probe_host" "$ip"; then
             printf '%s %s\n' "$ip" "$now" >> "$alive_cache"
             printf '%s\n' "$ip" >> "$tmpdir/new_alive"
         else
@@ -12739,7 +12799,7 @@ dead_clusters_conntrack_tick() {
     if [ -s "$tmpdir/new_dead" ]; then
         if dead_clusters_lock_acquire; then
             local m_out="$tmpdir/merge"
-            if lua "$DEAD_CLUSTERS_MODULE" merge "${DEAD_CLUSTERS_ELEMENTS}" "$tmpdir/new_dead" "$tmpdir/new_alive" 512 > "$m_out" 2>/dev/null; then
+            if lua "$DEAD_CLUSTERS_MODULE" merge "${DEAD_CLUSTERS_ELEMENTS}" "$tmpdir/new_dead" "$tmpdir/new_alive" 512 no_collapse > "$m_out" 2>/dev/null; then
                 sed -n 's/^element=//p' "$m_out" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?$' > "$tmpdir/elements"
                 if dead_clusters_apply_file "$tmpdir/elements"; then
                     mkdir -p "$DEAD_CLUSTERS_DIR" 2>/dev/null || true
@@ -12870,7 +12930,7 @@ cmd_dead_clusters_scan_impl() {
         error="disabled"
     fi
     if [ "$frozen" -eq 0 ] && [ -z "$error" ]; then
-        lua "$DEAD_CLUSTERS_MODULE" build "$tmp/dead" "$tmp/alive" 512 > "$tmp/build" 2>/dev/null || { error="build_failed"; frozen=1; }
+        lua "$DEAD_CLUSTERS_MODULE" build "$tmp/dead" "$tmp/alive" 512 no_collapse > "$tmp/build" 2>/dev/null || { error="build_failed"; frozen=1; }
         if [ "$frozen" -eq 0 ]; then
             alive=$(sed -n "s/^alive=//p" "$tmp/build" | head -n1); [ -n "$alive" ] && alive_n="$alive"
             dead=$(sed -n "s/^dead=//p" "$tmp/build" | head -n1); [ -n "$dead" ] && dead_n="$dead"

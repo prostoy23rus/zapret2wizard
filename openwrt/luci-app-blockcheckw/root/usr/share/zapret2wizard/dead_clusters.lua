@@ -163,11 +163,12 @@ function M.parse_conntrack_ggc(text, exclude_ips, max_ips)
     return out
 end
 
--- A /24 is blocked only when it has >=2 dead IPs and 0 alive IPs.
+-- A /24 is blocked only when it has >=2 dead IPs and 0 alive IPs (unless no_collapse is true).
 -- All other dead IPs are blocked as /32. Freeze is decided by the caller
 -- (this function has no side effects and never invents liveness).
-function M.build(dead, alive, max_elements)
+function M.build(dead, alive, max_elements, no_collapse)
     max_elements = tonumber(max_elements) or 512
+    local skip_24 = (no_collapse == true or no_collapse == 1 or no_collapse == "1" or no_collapse == "no_collapse")
     local seen_d, dl = {}, {}
     for _, ip in ipairs(dead or {}) do
         if not seen_d[ip] then seen_d[ip] = true; dl[#dl + 1] = ip end
@@ -188,15 +189,17 @@ function M.build(dead, alive, max_elements)
     end
 
     local subnets, singles = {}, {}
-    for net, count in pairs(dead_by24) do
-        if count >= 2 and (alive_by24[net] or 0) == 0 then
-            subnets[#subnets + 1] = net .. ".0/24"
+    if not skip_24 then
+        for net, count in pairs(dead_by24) do
+            if count >= 2 and (alive_by24[net] or 0) == 0 then
+                subnets[#subnets + 1] = net .. ".0/24"
+            end
         end
+        table.sort(subnets)
     end
-    table.sort(subnets)
     for _, ip in ipairs(dl) do
         local net = ip:match("^(%d+%.%d+%.%d+)%.")
-        if not (dead_by24[net] >= 2 and (alive_by24[net] or 0) == 0) then
+        if skip_24 or not (dead_by24[net] >= 2 and (alive_by24[net] or 0) == 0) then
             singles[#singles + 1] = ip
         end
     end
@@ -217,9 +220,10 @@ function M.build(dead, alive, max_elements)
 end
 
 -- Merge existing nft elements (/24 or /32) with newly discovered dead IPs while
--- dropping any element invalidated by freshly verified alive IPs.
-function M.merge_elements(existing, add_dead, alive, max_elements)
+-- dropping any element invalidated by freshly verified alive IPs (and dropping legacy /24 when no_collapse).
+function M.merge_elements(existing, add_dead, alive, max_elements, no_collapse)
     max_elements = tonumber(max_elements) or 512
+    local skip_24 = (no_collapse == true or no_collapse == 1 or no_collapse == "1" or no_collapse == "no_collapse")
     local alive_set, alive_by24 = {}, {}
     for _, ip in ipairs(alive or {}) do
         if is_ipv4(ip) then
@@ -232,7 +236,7 @@ function M.merge_elements(existing, add_dead, alive, max_elements)
     for _, e in ipairs(existing or {}) do
         local net = tostring(e):match("^(%d+%.%d+%.%d+)%.0/24$")
         if net then
-            if not alive_by24[net] and not kept_sub_map[net] then
+            if not skip_24 and not alive_by24[net] and not kept_sub_map[net] then
                 kept_sub_map[net] = true
                 kept_subnets[#kept_subnets + 1] = net .. ".0/24"
             end
@@ -250,7 +254,7 @@ function M.merge_elements(existing, add_dead, alive, max_elements)
             end
         end
     end
-    local built, stats = M.build(dead_singles, alive, max_elements)
+    local built, stats = M.build(dead_singles, alive, max_elements, skip_24)
     local merged_subnets, merged_singles = {}, {}
     local sub_seen = {}
     for _, s in ipairs(kept_subnets) do
@@ -325,7 +329,7 @@ elseif mode == "merge" then
     local existing = M.read_elements(arg[2] or "")
     local new_dead = M.read_list(arg[3] or "")
     local alive = (arg[4] and arg[4] ~= "" and arg[4] ~= "-") and M.read_list(arg[4]) or {}
-    local elements, s = M.merge_elements(existing, new_dead, alive, arg[5])
+    local elements, s = M.merge_elements(existing, new_dead, alive, arg[5], arg[6])
     print("alive=" .. tostring(s.alive))
     print("dead=" .. tostring(s.dead))
     print("subnets=" .. tostring(s.subnets))
@@ -336,7 +340,7 @@ elseif mode == "merge" then
 elseif mode == "build" then
     local dead = M.read_list(arg[2] or "")
     local alive = M.read_list(arg[3] or "")
-    local elements, s = M.build(dead, alive, arg[4])
+    local elements, s = M.build(dead, alive, arg[4], arg[5])
     print("alive=" .. tostring(s.alive))
     print("dead=" .. tostring(s.dead))
     print("subnets=" .. tostring(s.subnets))

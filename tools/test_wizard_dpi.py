@@ -142,6 +142,7 @@ function rawsend_dissect(dis, r_opts, rec_opts)
     table.insert(_G._sent, {{
         payload = dis.payload or "",
         seq = dis.tcp.th_seq,
+        ack = dis.tcp.th_ack,
         fake = is_fake,
         delayed = false,
     }})
@@ -413,6 +414,13 @@ for _, s in ipairs(_G._sent) do
 end
 assert(late_paws, "PQ late-SNI PAWS shadow should target compact SNI window")
 
+-- 6e. phantom_twin Mode B hardens badsum & PAWS with tcp_ack=-66000
+for _, s in ipairs(_G._sent) do
+    if s.fake then
+        assert(s.ack ~= 500, "Mode B fake/PAWS segment must offset th_ack=-66000")
+    end
+end
+
 -- 6c. ggc_stall_guard ("SABR Pulse") in postnat mode (ifin == nil)
 TH_RST = TH_RST or 4
 function is_retransmission(desync) return _G._retrans end
@@ -451,6 +459,83 @@ d_ggc2.track = ggc_track
 d_ggc2.track.lua_state.replay_drop = nil
 assert(ggc_stall_guard({{}}, d_ggc2) == VERDICT_DROP)
 assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "ggc_stall_guard postnat retrans #2 must escalate to tls_rec_poison, not drop")
+
+-- 6f. phantom_twin retransmit on Mode B (twin) flow auto-heals immediately to Mode A (0 fakes) & marks IP clean
+WIZ_PT_CLEAN_IPS = {{ order = {{}}, map = {{}} }}
+_G._sent = {{}}
+_G._retrans = false
+local d_ret = make_desync(ch1, {{ dual = "1", near_hops = "6", sabr_split = "2", badsum = "" }}, 42009, "tls_client_hello")
+d_ret.target = {{ ip = "173.194.164.209" }}
+d_ret.track = {{ hostname = "www.youtube.com", incoming_ttl = 119, pos = {{ direct = {{ pcounter = 2 }} }}, lua_state = {{}} }}
+assert(phantom_twin({{}}, d_ret) == VERDICT_DROP)
+assert(d_ret.track.lua_state.wiz_pt_mode == "twin")
+_G._sent = {{}}
+_G._retrans = true
+local d_ret2 = make_desync(ch1, d_ret.arg, 42009, "tls_client_hello")
+d_ret2.target = d_ret.target
+d_ret2.track = d_ret.track
+assert(phantom_twin({{}}, d_ret2) == VERDICT_DROP)
+assert(d_ret2.track.lua_state.wiz_pt_mode == "clean", "retransmit on twin flow must switch immediately to Mode A clean")
+local ret_fakes = 0
+for _, s in ipairs(_G._sent) do if s.fake then ret_fakes = ret_fakes + 1 end end
+assert(ret_fakes == 0, "retransmit Mode A heal must send 0 fakes")
+assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "retransmit Mode A heal must preserve exact ClientHello")
+_G._retrans = false
+
+-- 6g. phantom_twin must not mutate caller desync.arg; ggc_stall_guard escalates orthogonally after phantom_twin and forces heal on non-first piece
+assert(d_pt.arg.tcp_ack == nil, "phantom_twin must not mutate desync.arg.tcp_ack in place")
+WIZ_GGC_STALL_IPS = {{ order = {{}}, map = {{}} }}
+_G._sent = {{}}
+_G._retrans = true
+local pt_guard_track = {{
+    hostname = "rr4---sn-gvnuxaxjvh-3ggl.googlevideo.com",
+    incoming_ttl = 118,
+    pos = {{ direct = {{ pcounter = 4 }} }},
+    lua_state = {{ wiz_pt_mode = "twin" }},
+}}
+local d_pt_guard = make_desync(ch1, {{ retrans = "2", ban_ttl = "600", ban_fails = "2", heal = "1", sabr_ok = "32768" }}, 42010, "tls_client_hello")
+d_pt_guard.ifin = nil
+d_pt_guard.ifout = "eth1"
+d_pt_guard.target = {{ ip = "173.194.151.66" }}
+d_pt_guard.track = pt_guard_track
+assert(ggc_stall_guard({{}}, d_pt_guard) == VERDICT_DROP)
+local guard_fakes = 0
+for _, s in ipairs(_G._sent) do if s.fake then guard_fakes = guard_fakes + 1 end end
+assert(guard_fakes == 0, "ggc_stall_guard after phantom_twin must escalate to zero-fake multidisorder, got " .. guard_fakes .. " fakes")
+assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "orthogonal multidisorder heal must preserve exact ClientHello")
+
+_G._sent = {{}}
+local fh_track = {{
+    hostname = "rr5---sn-gvnuxaxjvh-3ggz.googlevideo.com",
+    incoming_ttl = 123,
+    pos = {{ direct = {{ pcounter = 3 }} }},
+    lua_state = {{}},
+}}
+local d_fh_force = make_desync(ch1, {{ dual = "1", near_hops = "6", sabr_split = "2", force_heal = "1", badsum = "" }}, 42011, "tls_client_hello")
+d_fh_force.replay = true
+d_fh_force.replay_piece = 2
+d_fh_force.target = {{ ip = "188.128.79.16" }}
+d_fh_force.track = fh_track
+assert(phantom_twin({{}}, d_fh_force) == VERDICT_DROP)
+assert(fh_track.lua_state.wiz_pt_mode == "clean", "phantom_twin with force_heal=1 must execute Mode A even when replay_first is false")
+assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "force_heal Mode A must preserve exact ClientHello")
+
+_G._sent = {{}}
+local fh_guard_track = {{
+    hostname = "rr5---sn-gvnuxaxjvh-3ggz.googlevideo.com",
+    incoming_ttl = 123,
+    pos = {{ direct = {{ pcounter = 3 }} }},
+    lua_state = {{}},
+}}
+local d_fh = make_desync(ch1, {{ retrans = "2", ban_ttl = "600", ban_fails = "2", heal = "1", sabr_ok = "32768" }}, 42012, "tls_client_hello")
+d_fh.ifin = nil
+d_fh.ifout = "eth1"
+d_fh.target = {{ ip = "188.128.79.16" }}
+d_fh.track = fh_guard_track
+assert(ggc_stall_guard({{}}, d_fh) == VERDICT_DROP)
+assert(fh_guard_track.lua_state.wiz_pt_mode == "clean", "ggc_stall_guard retrans #1 must engage phantom_twin Mode A on local hop")
+assert(reassemble_orig(_G._sent, 1000, #ch1) == ch1, "ggc_stall_guard Mode A heal must preserve exact ClientHello")
+_G._retrans = false
 
 print("LUA_PRIMITIVES_OK")
 '''

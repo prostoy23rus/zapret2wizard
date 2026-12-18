@@ -108,6 +108,25 @@ class DeadClusters(unittest.TestCase):
             "rr4---sn-jvhnu5g-c35e.googlevideo.com 173.194.20.30",
         ])
 
+    def test_no_collapse_keeps_exact_32_and_purges_legacy_24(self):
+        # 1) build with no_collapse keeps multiple dead IPs in same /24 as /32 singles
+        p_b = run("build", str(self.write("dead_nc.txt", ["74.125.111.98", "74.125.111.99"])),
+                  str(self.write("alive_nc.txt", ["1.1.1.1"])), "512", "no_collapse")
+        self.assertEqual(p_b.returncode, 0, p_b.stderr)
+        elems_b = [l.split("=", 1)[1] for l in p_b.stdout.splitlines() if l.startswith("element=")]
+        self.assertEqual(elems_b, ["74.125.111.98", "74.125.111.99"])
+        self.assertIn("subnets=0", p_b.stdout)
+
+        # 2) merge with no_collapse drops legacy /24 subnets and keeps exact /32 IPs only
+        p_m = run("merge", str(self.write("existing_nc.txt", ["74.125.111.0/24", "173.194.151.66"])),
+                  str(self.write("add_nc.txt", ["173.194.164.209", "173.194.164.210"])),
+                  str(self.write("alive_nc2.txt", [])), "512", "no_collapse")
+        self.assertEqual(p_m.returncode, 0, p_m.stderr)
+        elems_m = [l.split("=", 1)[1] for l in p_m.stdout.splitlines() if l.startswith("element=")]
+        self.assertEqual(elems_m, ["173.194.151.66", "173.194.164.209", "173.194.164.210"])
+        self.assertNotIn("74.125.111.0/24", elems_m)
+        self.assertIn("subnets=0", p_m.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
