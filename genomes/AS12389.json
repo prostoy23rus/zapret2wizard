@@ -3,7 +3,7 @@
   "generator": "zapret2wizard",
   "asn": "AS12389",
   "provider": "AS12389_PJSC_Rostelecom",
-  "exported_at": 1797730041,
+  "exported_at": 1797759139,
   "count": 24,
   "genomes": [
     {
@@ -11,6 +11,13 @@
       "ok": 5,
       "fail": 0,
       "best": 943476,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=poly_rotor:mode=stealth:delay_max=22:tcp_md5",
+      "ok": 4,
+      "fail": 0,
+      "best": 921616,
       "stability": 100
     },
     {
@@ -25,13 +32,6 @@
       "ok": 3,
       "fail": 0,
       "best": 940940,
-      "stability": 100
-    },
-    {
-      "args": "--payload=tls_client_hello --lua-desync=poly_rotor:mode=stealth:delay_max=22:tcp_md5",
-      "ok": 3,
-      "fail": 0,
-      "best": 921616,
       "stability": 100
     },
     {
