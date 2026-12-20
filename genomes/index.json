@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "updated_at": 1797469840,
+  "updated_at": 1797730041,
   "providers": {
     "AS12389": {
       "file": "AS12389.json",
       "provider": "AS12389_PJSC_Rostelecom",
-      "count": 20,
-      "exported_at": 1797469840
+      "count": 24,
+      "exported_at": 1797730041
     },
     "AS25490": {
       "file": "AS25490.json",
