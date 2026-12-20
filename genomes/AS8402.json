@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "generator": "zapret2wizard",
+  "asn": "AS8402",
+  "provider": "AS8402_PJSC",
+  "exported_at": 1797738066,
+  "count": 10,
+  "genomes": [
+    {
+      "args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host=alfabank.ru:tcp_ts=-600000",
+      "ok": 4,
+      "fail": 0,
+      "best": 917682,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=4 --lua-desync=multidisorder:pos=1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1",
+      "ok": 3,
+      "fail": 0,
+      "best": 918313,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=multisplit:pos=midsld:seqovl=681:seqovl_pattern=fake_default_tls",
+      "ok": 4,
+      "fail": 1,
+      "best": 914398,
+      "stability": 88
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=2 --lua-desync=multidisorder:pos=8,12:seqovl=1",
+      "ok": 3,
+      "fail": 1,
+      "best": 163950,
+      "stability": 85
+    },
+    {
+      "args": "--payload=all --lua-desync=phantom_twin:dual=0:sabr_split=2:tcp_md5",
+      "ok": 1,
+      "fail": 0,
+      "best": 915261,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host=vk.com:tcp_ts=-600000 --lua-desync=multisplit:pos=host+1,midsld",
+      "ok": 1,
+      "fail": 0,
+      "best": 163962,
+      "stability": 100
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=multisplit:pos=1,midsld:seqovl=1",
+      "ok": 2,
+      "fail": 1,
+      "best": 956959,
+      "stability": 83
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=2 --lua-desync=multidisorder:pos=sld:seqovl=1",
+      "ok": 2,
+      "fail": 1,
+      "best": 163950,
+      "stability": 80
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=hostfakesplit:host=www.google.com:tcp_md5:midhost=midsld:disorder_after:ip_id=zero",
+      "ok": 2,
+      "fail": 3,
+      "best": 163950,
+      "stability": 57
+    },
+    {
+      "args": "--payload=tls_client_hello --lua-desync=fakeddisorder:pos=midsld:tcp_md5",
+      "ok": 1,
+      "fail": 3,
+      "best": 958429,
+      "stability": 50
+    }
+  ]
+}

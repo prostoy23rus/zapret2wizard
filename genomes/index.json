@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": 1797730041,
+  "updated_at": 1797738066,
   "providers": {
     "AS12389": {
       "file": "AS12389.json",
@@ -25,6 +25,12 @@
       "provider": "AS50427",
       "count": 16,
       "exported_at": 1796881368
+    },
+    "AS8402": {
+      "file": "AS8402.json",
+      "provider": "AS8402_PJSC",
+      "count": 10,
+      "exported_at": 1797738066
     }
   }
 }
